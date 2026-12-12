@@ -442,20 +442,24 @@ def import_storygraph_csv(db: Database, content: bytes) -> ImportResult:
 
 
 def import_kindle_clippings(db: Database, content: bytes) -> ImportResult:
-    """Import book titles & authors from a Kindle `My Clippings.txt` file."""
+    """Import books AND highlight quotes from a Kindle `My Clippings.txt` file."""
+    import hashlib
+
     text = _decode_bytes(content)
     blocks = text.split("==========")
     seen_books: dict[str, tuple[str, str]] = {}
-    total = 0
+    highlights_saved = 0
+    total_blocks = 0
 
     for block in blocks:
-        lines = [ln.strip() for ln in block.strip().splitlines() if ln.strip()]
+        raw_lines = [ln.strip() for ln in block.strip().splitlines()]
+        lines = [ln for ln in raw_lines if ln]
         if not lines:
             continue
         header = lines[0].lstrip("\ufeff").strip()
         if not header:
             continue
-        total += 1
+        total_blocks += 1
         # Format is usually "Book Title (Author Name)"
         m = re.match(r"^(.+?)\s*\(([^()]+)\)\s*$", header)
         if m:
@@ -468,6 +472,24 @@ def import_kindle_clippings(db: Database, content: bytes) -> ImportResult:
             title, author = header, ""
         key = f"{title.lower()}::{author.lower()}"
         seen_books[key] = (title, author)
+
+        # Extract the highlight / note body (lines after the "- Your Highlight ..." metadata line)
+        if len(lines) >= 3:
+            meta_line = lines[1]
+            # Skip bookmarks (they have no quote body)
+            if "bookmark" not in meta_line.lower():
+                quote = "\n".join(lines[2:]).strip()
+                if len(quote) >= 8:
+                    norm_q = re.sub(r"\s+", " ", quote.lower()).strip()
+                    dedup = hashlib.sha256(f"{title.lower()}::{norm_q}".encode("utf-8")).hexdigest()
+                    if db.upsert_clipping(
+                        dedup_hash=dedup,
+                        book_title=title,
+                        book_author=author,
+                        quote=quote,
+                        metadata_line=meta_line,
+                    ):
+                        highlights_saved += 1
 
     imported = updated = 0
     samples: list[str] = []
@@ -487,6 +509,7 @@ def import_kindle_clippings(db: Database, content: bytes) -> ImportResult:
         if len(samples) < 6:
             samples.append(f"{book['title']} — {book['author']}" if book["author"] else book["title"])
 
+    total_clippings = db.count_clippings()
     return ImportResult(
         source="kindle_clippings",
         imported=imported,
@@ -494,7 +517,10 @@ def import_kindle_clippings(db: Database, content: bytes) -> ImportResult:
         skipped=0,
         total_seen=len(seen_books),
         sample_titles=samples,
-        notes=[f"Parsed {total} highlights across {len(seen_books)} unique books."],
+        notes=[
+            f"Parsed {total_blocks} clippings across {len(seen_books)} unique books "
+            f"({highlights_saved} new highlights saved, {total_clippings} total)."
+        ],
     )
 
 

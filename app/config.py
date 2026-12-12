@@ -15,9 +15,14 @@ class Settings(BaseSettings):
 
     # App & Personalization
     app_name: str = "FOIR — Fuck Off I'm Reading"
-    reader_name: str = ""
-    gift_note: str = ""
-    gift_note_from: str = ""
+    reader_name: str = "Stefanie"
+    gift_note: str = (
+        "Merry Christmas, Stefanie! Built you your own quiet corner of the internet "
+        "to find your next obsession. Now tell everyone to fuck off — you're reading."
+    )
+    gift_note_from: str = "Love, James."
+    christmas_greeting_enabled: bool = True
+    show_random_clipping: bool = True
     data_dir: Path = Path("./data")
     books_dir: Path = Path("./books")
     host: str = "0.0.0.0"
@@ -87,6 +92,23 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = ""
     smtp_use_tls: bool = True
+
+    # Remote access & device pairing auth (e.g. behind Cloudflare Tunnel)
+    device_auth_enabled: bool = False
+    device_session_days: int = 365
+    pair_code_ttl_minutes: int = 15
+    allow_localhost_bypass: bool = True
+    public_url: str = ""
+
+    # T3 Code in-app change requests (host-side bridge)
+    t3_bridge_url: str = ""
+    t3_bridge_token: str = ""
+    t3_provider: str = ""
+    t3_model: str = ""
+
+    # Admin console (/admin) password & session TTL
+    admin_password: str = ""
+    admin_session_days: int = 30
 
     @property
     def db_path(self) -> Path:

@@ -6,6 +6,7 @@ import asyncio
 import io
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -76,6 +77,42 @@ class FakeSource(BookSource):
 
     async def fetch_epub(self, file_id, url, client, db):  # type: ignore[override]
         return self._payload, "book.epub"
+
+
+class MultiFakeSource(BookSource):
+    """Several candidates keyed by file_id, returned in insertion order."""
+
+    source_id = "multifake"
+    display_name = "Multi Fake Source"
+    supports_epub_download = True
+
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self._payloads = payloads
+
+    async def find_options(self, query, client, db):  # type: ignore[override]
+        return [
+            SourceOption(
+                source_id=self.source_id,
+                source_name=self.display_name,
+                kind="epub",
+                label=f"Fake {fid}",
+                url=f"https://fake.example/{fid}.epub",
+                file_id=fid,
+                format="epub",
+                can_send_to_kindle=True,
+                details=query.title,
+            )
+            for fid in self._payloads
+        ]
+
+    async def fetch_epub(self, file_id, url, client, db):  # type: ignore[override]
+        return self._payloads[file_id], f"{file_id}.epub"
+
+
+def _unregister(source_id: str) -> None:
+    from app.sources import registry as reg
+
+    reg._SOURCES[:] = [s for s in reg._SOURCES if s.source_id != source_id]
 
 
 @pytest.mark.parametrize(
@@ -290,3 +327,99 @@ def test_opds_follows_subsection_entry_document(tmp_path: Path) -> None:
         assert filename.endswith(".epub")
 
     asyncio.run(run())
+
+
+def test_fetch_epub_marks_candidate_and_exclude_fetches_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One grab returns one marked candidate; excluding it yields the next."""
+    test_db = Database(db_path=tmp_path / "grab.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    register_source(
+        MultiFakeSource(
+            {
+                "aaa": make_epub("Pride and Prejudice", "Jane Austen"),
+                "bbb": make_epub("Pride and Prejudice (Annotated)", "Jane Austen"),
+                "ccc": make_epub("Pride and Prejudice (Deluxe Edition)", "Jane Austen"),
+            }
+        )
+    )
+    try:
+        client = TestClient(main_module.app)
+        base = {"title": "Pride and Prejudice", "author": "Jane Austen", "source": "multifake"}
+
+        r1 = client.get("/api/fetch-epub", params=base)
+        assert r1.status_code == 200, r1.text
+        assert validate_epub(r1.content).title == "Pride and Prejudice"
+        # The response marks exactly which candidate was grabbed.
+        assert unquote(r1.headers["x-foir-candidate"]) == "multifake|aaa"
+        assert unquote(r1.headers["x-foir-source-name"]) == "Multi Fake Source"
+        assert unquote(r1.headers["x-foir-epub-creator"]) == "Jane Austen"
+        assert r1.headers["x-foir-epub-title"] == "Pride and Prejudice"
+
+        # "Try another": exclude the grabbed candidate, get the next one.
+        r2 = client.get("/api/fetch-epub", params={**base, "exclude": "multifake|aaa"})
+        assert r2.status_code == 200, r2.text
+        assert validate_epub(r2.content).title == "Pride and Prejudice (Annotated)"
+        assert unquote(r2.headers["x-foir-candidate"]) == "multifake|bbb"
+
+        r3 = client.get(
+            "/api/fetch-epub",
+            params=[("title", base["title"]), ("author", base["author"]), ("source", "multifake"),
+                    ("exclude", "multifake|aaa"), ("exclude", "multifake|bbb")],
+        )
+        assert r3.status_code == 200, r3.text
+        assert validate_epub(r3.content).title == "Pride and Prejudice (Deluxe Edition)"
+
+        # Everything tried: clean 404, and tried[] shows the exclusions.
+        r4 = client.get(
+            "/api/fetch-epub",
+            params=[("title", base["title"]), ("author", base["author"]), ("source", "multifake"),
+                    ("exclude", "multifake|aaa"), ("exclude", "multifake|bbb"),
+                    ("exclude", "multifake|ccc")],
+        )
+        assert r4.status_code == 404, r4.text
+        assert "untried" in r4.json()["detail"]
+        assert {t["status"] for t in r4.json()["tried"]} == {"excluded"}
+    finally:
+        _unregister("multifake")
+
+
+def test_fetch_epub_excluded_candidates_do_not_count_toward_per_source_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 3-downloads-per-source cap counts only fresh candidates.
+
+    First three candidates are the wrong book, so a plain grab fails; once
+    they are excluded, the fourth candidate is reachable.
+    """
+    test_db = Database(db_path=tmp_path / "grab-cap.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    register_source(
+        MultiFakeSource(
+            {
+                "w1": make_epub("Emma", "Jane Austen"),
+                "w2": make_epub("Emma", "Jane Austen"),
+                "w3": make_epub("Emma", "Jane Austen"),
+                "good": make_epub("Pride and Prejudice", "Jane Austen"),
+            }
+        )
+    )
+    try:
+        client = TestClient(main_module.app)
+        base = {"title": "Pride and Prejudice", "author": "Jane Austen", "source": "multifake"}
+
+        r = client.get("/api/fetch-epub", params=base)
+        assert r.status_code == 422, r.text
+
+        r2 = client.get(
+            "/api/fetch-epub",
+            params=[("title", base["title"]), ("author", base["author"]), ("source", "multifake"),
+                    ("exclude", "multifake|w1"), ("exclude", "multifake|w2"),
+                    ("exclude", "multifake|w3")],
+        )
+        assert r2.status_code == 200, r2.text
+        assert validate_epub(r2.content).title == "Pride and Prejudice"
+        assert unquote(r2.headers["x-foir-candidate"]) == "multifake|good"
+    finally:
+        _unregister("multifake")

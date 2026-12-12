@@ -28,6 +28,7 @@ Query parameters (all optional individually; at least one identifier required):
 | `id`     | string | alternative to `code`  | Alias of `code`. |
 | `source` | string | no                     | Pin to one server source id. Discover ids via `GET /api/sources`; omit to let the server choose. Do not hardcode ids you have not discovered. |
 | `save`   | bool   | no, default `false`    | If `true`, server also stores the file in its library dir. Clients normally leave this `false` and save the response body themselves. |
+| `exclude` | string, repeatable | no          | Candidate keys to skip — values of the `X-FOIR-Candidate` response header, percent-decoded. Repeat the param to skip several. Use this to fetch the *next* candidate ("try another") without re-downloading one the user already rejected. Excluded candidates do not count toward the per-source download cap. |
 
 At least one of `title`, `code`, `isbn`, `id` must be non-empty.
 
@@ -56,6 +57,13 @@ The response body **is the EPUB file itself** (not JSON).
 | `X-FOIR-Validated` | `epub-structure-ok` |
 | `X-FOIR-Match-Score` | Match confidence, `0.000`–`1.000` |
 | `X-FOIR-Epub-Title` | Title read from inside the EPUB (may be absent) |
+| `X-FOIR-Candidate` | Percent-encoded opaque key identifying exactly this candidate. Pass it back percent-decoded as `exclude` to get the next candidate instead. |
+| `X-FOIR-Source-Name` | Percent-encoded display name of the supplying source |
+| `X-FOIR-Epub-Creator` | Percent-encoded author read from inside the EPUB (may be absent) |
+| `X-FOIR-Option-Label` | Percent-encoded source label for this candidate (may be absent) |
+| `X-FOIR-Option-Details` | Percent-encoded source-supplied description (e.g. year/size; may be absent) |
+
+Percent-encoded headers: apply `urllib.parse.unquote` (or `decodeURIComponent`) before display—and before sending a candidate key back as `exclude`.
 
 Guarantees on a `200`:
 

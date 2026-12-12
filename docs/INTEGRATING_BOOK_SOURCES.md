@@ -6,10 +6,10 @@ FOIR uses a pluggable **`BookSource`** architecture (`app/sources/`) so every re
 
 1. Every source subclasses `BookSource` in [`app/sources/base.py`](../app/sources/base.py).
 2. Active sources are registered in [`app/sources/registry.py`](../app/sources/registry.py).
-3. Whenever FOIR displays recommendations (or when the user clicks **Get / Kindle** on a shelved book), `registry.find_all_options()` queries every configured source in parallel and attaches its `SourceOption` buttons to the book card.
+3. Whenever FOIR displays recommendations, `registry.find_all_options()` queries every configured source in parallel and attaches its `SourceOption`s to the book card. Shelved books skip that lookup: their single **↓ Grab Book** button goes straight to `GET /api/fetch-epub`, which searches the EPUB sources in priority order.
 4. Sources come in two flavors:
    - **`kind="link"`**: Opens an external page (e.g., Amazon Kindle Store, Libby).
-   - **`kind="epub"` with `can_send_to_kindle=True`**: Returns an EPUB reference (`file_id` and/or `url`). When the user clicks **Send to Kindle**, FOIR calls `source.fetch_epub(file_id, url, client, db)` and emails the EPUB attachment to the configured `@kindle.com` address via SMTP (`app/services/kindle_delivery.py`).
+   - **`kind="epub"` with `can_send_to_kindle=True`**: Returns an EPUB reference (`file_id` and/or `url`). The card's **↓ Grab Book** button fetches one validated candidate, marks which one it grabbed (response headers), and lets the user send that file to Kindle (SMTP delivery to the configured `@kindle.com` address via `app/services/kindle_delivery.py`), download it in the browser, or exclude it and grab the next candidate.
 
 ## Built-in Sources
 
@@ -135,7 +135,7 @@ _SOURCES: list[BookSource] = [
    ```bash
    curl "http://localhost:8000/api/sources/lookup?title=Pride+and+Prejudice&author=Jane+Austen"
    ```
-4. If `supports_epub_download = True` and `can_send_to_kindle = True`, the **Send to Kindle** button automatically appears on matching books and routes through `POST /api/kindle/send` → `source.fetch_epub(...)` → SMTP delivery to `@kindle.com`.
+4. If `supports_epub_download = True` and `can_send_to_kindle = True`, a single **↓ Grab Book** button automatically appears on matching books. Grabbing fetches one validated candidate via `GET /api/fetch-epub` (the response headers mark exactly which candidate it was); from there the user can send that file to Kindle (`POST /api/kindle/send-upload` → SMTP delivery to `@kindle.com`), download it in the browser, or exclude the candidate and grab the next one (`?exclude=<X-FOIR-Candidate>`). `POST /api/kindle/send` remains available for API clients that want to send a specific option (`source_id`/`file_id`/`url` from `/api/sources/lookup`) in one call.
 
 ## Setting Up Send-to-Kindle (SMTP)
 

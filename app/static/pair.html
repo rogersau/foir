@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pair Device — FOIR</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FOIR" />
+  <meta name="theme-color" id="theme-color-meta" content="#f3f0e8" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("foir-theme");
+      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.getElementById("theme-color-meta");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
+    })();
+  </script>
+  <style>
+    .pair-shell {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .pair-card {
+      width: min(440px, 100%);
+      padding: 2rem 1.75rem;
+    }
+    .pair-header {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      margin-bottom: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--rule);
+    }
+    .pair-code-input {
+      font-family: var(--font-mono);
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 0.85rem 1rem;
+    }
+    .pair-tip {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--rule-soft);
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <main class="pair-shell">
+    <section class="card pair-card stack">
+      <div class="pair-header">
+        <div class="brand-mark" aria-hidden="true">§</div>
+        <div>
+          <h1 style="margin: 0; font-size: 1.5rem;">FOIR</h1>
+          <p class="tagline" style="margin: 0;">Pair this device</p>
+        </div>
+      </div>
+
+      <p class="muted small" style="margin: 0;">
+        Enter the one-time pairing code to unlock FOIR on this device. You'll stay signed in automatically — no passwords to remember.
+      </p>
+
+      <div id="pair-banner" class="banner hidden"></div>
+
+      <form id="pair-form" class="stack" style="margin-top: 0.5rem;">
+        <div class="field-group">
+          <label class="field-label" for="pair-code">Pairing Code</label>
+          <input
+            type="text"
+            id="pair-code"
+            class="pair-code-input"
+            placeholder="ABCD-1234"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="12"
+            required
+          />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="pair-device-name">Device Name <span class="muted">(optional)</span></label>
+          <input
+            type="text"
+            id="pair-device-name"
+            placeholder="e.g. Sarah's iPhone"
+            maxlength="80"
+          />
+        </div>
+
+        <button type="submit" id="pair-submit" class="btn btn-primary btn-lg">Pair Device</button>
+      </form>
+
+      <div class="pair-tip">
+        <strong>Phone tip:</strong> On iPhone or Android, add this page to your <strong>Home Screen</strong> first, then open the FOIR icon and enter the code once so your Home Screen app stays paired for a full year.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const codeInput = document.getElementById("pair-code");
+      const nameInput = document.getElementById("pair-device-name");
+      const form = document.getElementById("pair-form");
+      const btn = document.getElementById("pair-submit");
+      const banner = document.getElementById("pair-banner");
+
+      function formatCode(val) {
+        const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+        return clean.length > 4 ? clean.slice(0, 4) + "-" + clean.slice(4) : clean;
+      }
+
+      function showBanner(msg, isError) {
+        banner.textContent = msg;
+        banner.className = "banner " + (isError ? "banner-error" : "banner-success");
+        banner.classList.remove("hidden");
+      }
+
+      codeInput.addEventListener("input", () => {
+        codeInput.value = formatCode(codeInput.value);
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      const urlCode = params.get("code");
+      if (urlCode) {
+        codeInput.value = formatCode(urlCode);
+      }
+      codeInput.focus();
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const code = codeInput.value.trim();
+        if (!code) return;
+        btn.disabled = true;
+        btn.textContent = "Pairing…";
+        banner.classList.add("hidden");
+
+        try {
+          const res = await fetch("/api/auth/pair", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              code: code,
+              device_name: nameInput.value.trim(),
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || "Invalid or expired pairing code.");
+          }
+          showBanner("Device paired! Opening FOIR…", false);
+          window.location.replace("/");
+        } catch (err) {
+          showBanner(err.message || "Could not pair device.", true);
+          btn.disabled = false;
+          btn.textContent = "Pair Device";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

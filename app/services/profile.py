@@ -161,6 +161,12 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
         for name, cnt in genre_counter.most_common(12)
     ]
 
+    series_names = {
+        (b.get("series_name") or "").strip().lower()
+        for b in books
+        if (b.get("series_name") or "").strip()
+    }
+
     return TasteProfileOut(
         preferences=prefs,
         ai_summary=ai_summary,
@@ -174,6 +180,7 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             "rated": len(rated),
             "avg_rating": avg_rating,
             "total_pages_read": total_pages_read,
+            "series_count": len(series_names),
         },
         year_in_review=_build_year_in_review(read_books, requested_year=year),
         top_authors=author_scores[:12],

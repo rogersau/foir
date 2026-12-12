@@ -25,6 +25,15 @@
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.getElementById("theme-color-meta");
       if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
+
+      var validTabs = { discover: 1, shelves: 1, import: 1, profile: 1, settings: 1 };
+      var hashTab = (window.location.hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
+      var savedTab = null;
+      try { savedTab = localStorage.getItem("foir-active-tab"); } catch (e) {}
+      var initialTab = validTabs[hashTab] ? hashTab : (validTabs[savedTab] ? savedTab : "discover");
+      if (initialTab !== "discover") {
+        document.documentElement.setAttribute("data-initial-tab", initialTab);
+      }
     })();
   </script>
 </head>
@@ -67,9 +76,13 @@
           </button>
           <button class="nav-tab" data-tab="settings" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/></svg>
-            <span class="tab-long">Settings</span><span class="tab-short">Settings</span>
+            <span class="tab-long">Preferences</span><span class="tab-short">Prefs</span>
           </button>
         </nav>
+        <button type="button" class="theme-toggle change-req-trigger" id="open-change-request-btn" title="Describe a change or new feature for FOIR" aria-label="Request a change">
+          <span aria-hidden="true">✎</span>
+          <span id="change-request-btn-label">Request</span>
+        </button>
         <button type="button" class="theme-toggle" id="theme-toggle-btn" title="Switch between Paper and Night Reading mode" aria-label="Toggle dark mode">
           <span id="theme-toggle-icon">☾</span>
           <span id="theme-toggle-label">Night</span>
@@ -89,6 +102,19 @@
         </div>
         <p class="gift-note-text" id="gift-note-text"></p>
         <div class="gift-signoff" id="gift-signoff"></div>
+      </div>
+
+      <!-- Optional Random Kindle Highlight Card (shown on each visit when enabled) -->
+      <div id="clipping-card" class="clipping-card hidden">
+        <div class="clipping-card-top">
+          <div class="eyebrow" style="margin-bottom: 0;">From Your Kindle · Highlight</div>
+          <div class="clipping-card-actions">
+            <button type="button" class="link-btn" id="next-clipping-btn" title="Show another highlight">↻ Another</button>
+            <button type="button" class="icon-btn" id="dismiss-clipping-btn" title="Hide for now">×</button>
+          </div>
+        </div>
+        <blockquote class="clipping-quote" id="clipping-quote-text"></blockquote>
+        <div class="clipping-source" id="clipping-quote-source"></div>
       </div>
 
       <div class="hero-card">
@@ -226,7 +252,7 @@
             <button type="button" class="btn btn-secondary btn-lg" id="tbr-mood-btn" title="Pick from books already on your To Be Read shelf matching tonight's mood">
               § Pick From My TBR
             </button>
-            <button type="button" class="btn btn-ghost" id="tbr-spin-btn" title="Pure random serendipity pick from your TBR shelf">
+            <button type="button" class="btn btn-ghost btn-lg" id="tbr-spin-btn" title="Pure random serendipity pick from your TBR shelf">
               ↻ Spin TBR Roulette
             </button>
           </div>
@@ -257,6 +283,7 @@
           <p class="muted">Books marked Read, DNF, or Currently Reading are automatically excluded from future recommendations.</p>
         </div>
         <div class="header-actions">
+          <button type="button" class="btn btn-secondary" id="detect-series-btn" title="Automatically pair books into series using Hardcover, fuzzy matching, and AI">✦ Pair Series</button>
           <button type="button" class="btn btn-secondary" id="enrich-library-btn" title="Fetch missing covers, page counts, and genres from Open Library & Google Books">✦ Enrich Covers &amp; Genres</button>
           <button type="button" class="btn btn-secondary" id="shelves-tbr-spin-btn">↻ Spin TBR</button>
           <button type="button" class="btn btn-primary" id="open-add-book-btn">+ Add a Book</button>
@@ -272,8 +299,9 @@
           <button class="filter-pill" data-shelf="read">Read</button>
           <button class="filter-pill" data-shelf="currently-reading">Reading</button>
           <button class="filter-pill" data-shelf="dnf">DNF / Skip</button>
+          <button type="button" class="filter-pill series-toggle-pill active" id="group-series-toggle" aria-pressed="true" title="Group books by series in reading order">◫ Group Series</button>
         </div>
-        <input type="search" id="shelf-search" class="search-input" placeholder="Search title, author, genre..." />
+        <input type="search" id="shelf-search" class="search-input" placeholder="Search title, author, series, genre..." />
       </div>
 
       <div id="shelves-list" class="shelf-grid"></div>
@@ -296,7 +324,9 @@
           <div class="card-badge">Live API Sync · New Releases &amp; Shelves</div>
           <h3>Hardcover.app Library Sync</h3>
           <p class="muted">Pulls your Read, Want to Read, Currently Reading, and DNF shelves plus ratings directly from your Hardcover account (add your API token in <strong>Settings</strong> first).</p>
-          <button type="button" id="hardcover-sync-btn" class="btn btn-primary">↻ Sync Hardcover Library</button>
+          <div class="import-actions">
+            <button type="button" id="hardcover-sync-btn" class="btn btn-primary">↻ Sync Hardcover Library</button>
+          </div>
         </div>
 
         <div class="card import-card featured-import">
@@ -311,15 +341,15 @@
               <li>Come back here and import.</li>
             </ol>
           </details>
-          <div class="row-between">
-            <select id="zlib-history-shelf" style="width:auto;" aria-label="Shelf for imported books">
+          <p class="small muted">Downloading a book isn't reading it, so imports land on To Be Read by default; books already marked Read stay Read.</p>
+          <div class="import-actions">
+            <select id="zlib-history-shelf" aria-label="Shelf for imported books">
               <option value="to-read">Mark as To Be Read</option>
               <option value="read">Mark as Read</option>
               <option value="currently-reading">Currently Reading</option>
             </select>
             <button type="button" id="zlib-history-sync-btn" class="btn btn-primary">↻ Import Z-Library History</button>
           </div>
-          <p class="small muted">Downloading a book isn't reading it, so imports land on To Be Read by default; books already marked Read stay Read.</p>
         </div>
 
         <div class="card import-card featured-import">
@@ -379,16 +409,14 @@
         <div class="card import-card">
           <h3>Quick Paste Book List</h3>
           <p class="muted">One book per line: <code>Title - Author</code> or <code>Title by Author</code>.</p>
-          <form id="quick-list-form" class="stack">
+          <form id="quick-list-form" class="upload-form">
             <textarea id="quick-list-text" rows="4" placeholder="Fourth Wing - Rebecca Yarros&#10;Book Lovers - Emily Henry&#10;The House in the Cerulean Sea by TJ Klune"></textarea>
-            <div class="row-between">
-              <select id="quick-list-shelf" style="width:auto;">
-                <option value="read">Mark as Read</option>
-                <option value="to-read">Mark as To Be Read</option>
-                <option value="currently-reading">Currently Reading</option>
-              </select>
-              <button type="submit" class="btn btn-secondary">Import List</button>
-            </div>
+            <select id="quick-list-shelf" aria-label="Shelf for imported books">
+              <option value="read">Mark as Read</option>
+              <option value="to-read">Mark as To Be Read</option>
+              <option value="currently-reading">Currently Reading</option>
+            </select>
+            <button type="submit" class="btn btn-secondary">Import List</button>
           </form>
         </div>
 
@@ -522,197 +550,82 @@
       </div>
     </section>
 
-    <!-- ==================== SETTINGS TAB ==================== -->
+    <!-- ==================== PREFERENCES TAB ==================== -->
     <section id="tab-settings" class="tab-panel">
       <div class="panel-header">
         <div>
-          <div class="eyebrow">Chapter V · Colophon</div>
-          <h2>Settings &amp; Book Sources</h2>
-          <p class="muted">Personalize the bookplate, configure your recommendation engine, book sources, and Send-to-Kindle email.</p>
+          <div class="eyebrow">Chapter V · Preferences</div>
+          <h2>Your Preferences</h2>
+          <p class="muted">Personalize your reading room, bookplate, and Kindle delivery email.</p>
         </div>
       </div>
 
       <div id="settings-banner" class="banner hidden"></div>
 
-      <div class="card" style="margin-bottom: 1.5rem;">
-        <h3>Active Book Sources</h3>
-        <p class="muted">FOIR checks every configured book source when displaying recommendations. See <code>docs/INTEGRATING_BOOK_SOURCES.md</code> to add your own custom source plugin.</p>
-        <div id="sources-status-list" class="sources-grid"></div>
-      </div>
-
       <form id="settings-form" class="settings-grid">
         <div class="card stack full-span">
-          <h3>Personalization &amp; Gift Bookplate</h3>
-          <p class="muted small">Personalizes the <em>Ex Libris</em> bookplate, colophon, and an optional welcome dedication card on the home page.</p>
+          <h3>Reading Appearance</h3>
+          <p class="muted small">Choose between warm Paper mode for daytime and soft Night mode for late-night reading.</p>
+          <div class="cta-buttons" style="justify-content: flex-start;">
+            <button type="button" class="btn btn-secondary" id="pref-theme-light">☀ Paper (Light)</button>
+            <button type="button" class="btn btn-secondary" id="pref-theme-dark">☾ Night (Dark)</button>
+          </div>
+        </div>
+
+        <div class="card stack full-span">
+          <h3>Personalization &amp; Bookplate</h3>
+          <p class="muted small">Personalizes your <em>Ex Libris</em> bookplate, colophon, and welcome note on the home page.</p>
           <div class="two-col">
             <div class="field-group">
-              <label class="field-label">Reader's Name (Ex Libris)</label>
-              <input type="text" id="set-reader-name" placeholder="e.g. Sarah" />
+              <label class="field-label">Your Name (Ex Libris)</label>
+              <input type="text" id="set-reader-name" placeholder="e.g. Stefanie" />
             </div>
             <div class="field-group">
               <label class="field-label">Dedication Signed From</label>
-              <input type="text" id="set-gift-from" placeholder="e.g. Merry Christmas — Love, James" />
+              <input type="text" id="set-gift-from" placeholder="e.g. Love, James." />
             </div>
           </div>
+          <label class="checkbox-pill">
+            <input type="checkbox" id="set-christmas-greeting-enabled" />
+            <span>Show Christmas greeting on Find a Book</span>
+          </label>
           <div class="field-group">
-            <label class="field-label">Welcome / Christmas Dedication Note</label>
-            <textarea id="set-gift-note" rows="2" placeholder="e.g. Built you your own quiet corner of the internet to find your next obsession. Now tell everyone to fuck off — you're reading."></textarea>
+            <label class="field-label">Christmas / Welcome Note</label>
+            <textarea id="set-gift-note" rows="2" placeholder="A little note shown at the top of Find a Book..."></textarea>
           </div>
         </div>
 
-        <div class="card stack">
-          <h3>Recommendation Engine (LLM)</h3>
-          <div class="field-group">
-            <label class="field-label">Provider</label>
-            <select id="set-llm-provider">
-              <option value="auto">Auto (use first configured key)</option>
-              <option value="openai">OpenAI / OpenAI-Compatible</option>
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="ollama">Local Ollama</option>
-              <option value="none">Free Catalog Only (Open Library + Google Books)</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label class="field-label">OpenAI API Key <span class="secret-badge" id="badge-openai_api_key"></span></label>
-            <input type="password" id="set-openai-key" placeholder="sk-... (leave blank to keep existing)" />
-          </div>
-          <div class="two-col">
-            <div class="field-group">
-              <label class="field-label">OpenAI Base URL</label>
-              <input type="text" id="set-openai-url" placeholder="https://api.openai.com/v1" />
-            </div>
-            <div class="field-group">
-              <label class="field-label">OpenAI Model</label>
-              <input type="text" id="set-openai-model" placeholder="gpt-4o-mini" />
-            </div>
-          </div>
-          <div class="two-col">
-            <div class="field-group">
-              <label class="field-label">Anthropic Key <span class="secret-badge" id="badge-anthropic_api_key"></span></label>
-              <input type="password" id="set-anthropic-key" placeholder="sk-ant-..." />
-            </div>
-            <div class="field-group">
-              <label class="field-label">Anthropic Model</label>
-              <input type="text" id="set-anthropic-model" placeholder="claude-3-5-sonnet-latest" />
-            </div>
-          </div>
-          <div class="two-col">
-            <div class="field-group">
-              <label class="field-label">Gemini API Key <span class="secret-badge" id="badge-gemini_api_key"></span></label>
-              <input type="password" id="set-gemini-key" placeholder="AIza..." />
-            </div>
-            <div class="field-group">
-              <label class="field-label">Gemini Model</label>
-              <input type="text" id="set-gemini-model" placeholder="gemini-2.0-flash" />
-            </div>
-          </div>
-          <div class="two-col">
-            <div class="field-group">
-              <label class="field-label">Ollama URL</label>
-              <input type="text" id="set-ollama-url" placeholder="http://host.docker.internal:11434" />
-            </div>
-            <div class="field-group">
-              <label class="field-label">Ollama Model</label>
-              <input type="text" id="set-ollama-model" placeholder="llama3.1" />
-            </div>
-          </div>
-
-          <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.4rem 0;" />
-          <div class="field-group">
-            <label class="field-label">
-              Hardcover.app API Token (Live New Releases &amp; Shelf Sync)
-              <span class="secret-badge" id="badge-hardcover_api_key"></span>
-            </label>
-            <input type="password" id="set-hardcover-key" placeholder="Paste your Hardcover Bearer token (leave blank to keep existing)" />
-            <div class="row-between" style="margin-top: 0.4rem; gap: 0.5rem; flex-wrap: wrap;">
-              <span class="small muted" id="hardcover-status-text">
-                Get a free token at <a href="https://hardcover.app/account/api" target="_blank" rel="noopener">hardcover.app/account/api</a>. Works with or without an LLM.
-              </span>
-              <button type="button" class="btn btn-secondary btn-sm" id="test-hardcover-btn">Test Hardcover</button>
-            </div>
-          </div>
+        <div class="card stack full-span">
+          <h3>Kindle Highlights</h3>
+          <p class="muted small" id="clippings-pref-hint">Show a random quote from your Kindle highlights every time you open FOIR.</p>
+          <label class="checkbox-pill">
+            <input type="checkbox" id="set-show-random-clipping" />
+            <span>Show a random Kindle clipping each time I open FOIR</span>
+          </label>
         </div>
 
-        <div class="stack">
-          <div class="card stack">
-            <h3>Store &amp; OPDS Book Sources</h3>
-            <div class="field-group">
-              <label class="field-label">Amazon Store Domain</label>
-              <input type="text" id="set-amazon-domain" placeholder="amazon.com (or amazon.com.au, amazon.co.uk)" />
-            </div>
-            <div class="field-group">
-              <label class="field-label">OPDS Catalog URL (Calibre-Web / Kavita / Standard Ebooks)</label>
-              <input type="text" id="set-opds-url" placeholder="http://calibre-web:8083/opds" />
-            </div>
-            <div class="two-col">
-              <div class="field-group">
-                <label class="field-label">OPDS Username</label>
-                <input type="text" id="set-opds-user" placeholder="optional" />
-              </div>
-              <div class="field-group">
-                <label class="field-label">OPDS Password <span class="secret-badge" id="badge-opds_password"></span></label>
-                <input type="password" id="set-opds-pass" placeholder="optional" />
-              </div>
-            </div>
-          </div>
-
-          <div class="card stack">
-            <h3>Z-Library (zlib CLI)</h3>
-            <p class="muted small">Searches and downloads EPUBs through the <code>zlib</code> CLI using the session saved by <code>zlib login</code>. FOIR never handles your password.</p>
-            <label class="checkbox-pill">
-              <input type="checkbox" id="set-zlib-cli-enabled" />
-              <span>Use Z-Library as a book source</span>
-            </label>
-            <div class="two-col">
-              <div class="field-group">
-                <label class="field-label">Binary Path</label>
-                <input type="text" id="set-zlib-cli-path" placeholder="zlib (found on PATH)" />
-              </div>
-              <div class="field-group">
-                <label class="field-label">Language Filter</label>
-                <input type="text" id="set-zlib-cli-language" placeholder="english (optional)" />
-              </div>
-            </div>
-            <p class="small muted" id="zlib-cli-status">Checking the zlib CLI…</p>
-          </div>
-
-          <div class="card stack">
-            <h3>Send-to-Kindle (SMTP)</h3>
-            <p class="muted small">Approve the sender email inside <strong>Amazon → Manage Your Content and Devices → Preferences → Personal Document Settings</strong>.</p>
+        <div class="card stack full-span">
+          <h3>Kindle &amp; Bookstore</h3>
+          <p class="muted small">Where FOIR sends books when you tap <strong>Send to Kindle</strong>, and which Amazon store to open.</p>
+          <div class="two-col">
             <div class="field-group">
               <label class="field-label">Kindle Email Address</label>
               <input type="email" id="set-kindle-email" placeholder="yourname_123@kindle.com" />
             </div>
-            <div class="two-col">
-              <div class="field-group">
-                <label class="field-label">SMTP Host</label>
-                <input type="text" id="set-smtp-host" placeholder="smtp.gmail.com" />
-              </div>
-              <div class="field-group">
-                <label class="field-label">SMTP Port</label>
-                <input type="number" id="set-smtp-port" placeholder="587" />
-              </div>
-            </div>
-            <div class="two-col">
-              <div class="field-group">
-                <label class="field-label">SMTP Username</label>
-                <input type="text" id="set-smtp-user" placeholder="you@gmail.com" />
-              </div>
-              <div class="field-group">
-                <label class="field-label">SMTP Password / App Password <span class="secret-badge" id="badge-smtp_password"></span></label>
-                <input type="password" id="set-smtp-pass" placeholder="app password" />
-              </div>
-            </div>
             <div class="field-group">
-              <label class="field-label">From Email</label>
-              <input type="email" id="set-smtp-from" placeholder="you@gmail.com" />
+              <label class="field-label">Amazon Store</label>
+              <select id="set-amazon-domain">
+                <option value="amazon.com">Amazon US (amazon.com)</option>
+                <option value="amazon.com.au">Amazon Australia (amazon.com.au)</option>
+                <option value="amazon.co.uk">Amazon UK (amazon.co.uk)</option>
+                <option value="amazon.ca">Amazon Canada (amazon.ca)</option>
+              </select>
             </div>
           </div>
         </div>
 
         <div class="full-span">
-          <button type="submit" class="btn btn-primary btn-lg">Save Settings</button>
+          <button type="submit" class="btn btn-primary btn-lg">Save Preferences</button>
         </div>
       </form>
     </section>
@@ -734,7 +647,7 @@
         <h3>Add a Book to Your Shelves</h3>
         <button type="button" class="icon-btn" id="close-modal-btn" aria-label="Close">×</button>
       </div>
-      <div class="custom-chip-row" style="margin-top: 0.75rem;">
+      <div class="search-row" style="margin-top: 0.75rem;">
         <input type="text" id="catalog-search-input" placeholder="Search by title, author, or ISBN..." />
         <button type="button" class="btn btn-primary" id="catalog-search-btn">Search</button>
       </div>
@@ -755,6 +668,66 @@
         <input type="text" id="mood-name-input" placeholder="e.g. Rainy Autumn Fantasy" maxlength="60" required />
         <button type="submit" class="btn btn-primary">Save Mood Preset</button>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== REQUEST A CHANGE MODAL ==================== -->
+  <div id="change-request-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="change-request-modal-title">
+    <div class="modal-backdrop" id="close-change-request-backdrop"></div>
+    <div class="modal-card change-request-modal-card">
+      <div class="row-between nowrap">
+        <div>
+          <div class="eyebrow" style="margin-bottom: 0.25rem;">Marginalia · Wish List</div>
+          <h3 id="change-request-modal-title">Request a Change</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-change-request-btn" aria-label="Close">×</button>
+      </div>
+      <p class="muted small" style="margin-top: 0.45rem;">
+        Describe anything you'd like tweaked, fixed, or added in plain English. We'll build it and update the app for you.
+      </p>
+
+      <div id="change-request-status-bar" class="change-request-status-bar">
+        <span class="small muted" id="change-request-conn-text">Checking availability…</span>
+        <span class="source-status off" id="change-request-conn-pill">Checking…</span>
+      </div>
+
+      <div id="change-request-reload-banner" class="banner banner-success hidden" style="margin-top: 0.75rem;">
+        <div class="row-between">
+          <span>Your change is finished and live! Reload to see it.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="reload-after-change-btn">Reload FOIR</button>
+        </div>
+      </div>
+
+      <form id="change-request-form" class="stack" style="margin-top: 0.85rem;">
+        <div class="change-request-starters">
+          <button type="button" class="chip change-starter-chip" data-prefix="On this page, could you ">On this page…</button>
+          <button type="button" class="chip change-starter-chip" data-prefix="Add a feature so I can ">Add a feature…</button>
+          <button type="button" class="chip change-starter-chip" data-prefix="Fix an issue where ">Fix a bug…</button>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="change-request-input">What would you like changed?</label>
+          <textarea
+            id="change-request-input"
+            rows="4"
+            placeholder="e.g. Add a filter on My Shelves for 5-star reads, or make the book titles a little bigger on mobile..."
+            required
+          ></textarea>
+        </div>
+        <div class="row-between">
+          <span class="small muted" id="change-request-context-hint"></span>
+          <button type="submit" class="btn btn-primary" id="submit-change-request-btn">Send Request</button>
+        </div>
+      </form>
+
+      <hr style="margin: 1.1rem 0;" />
+
+      <div class="row-between" style="margin-bottom: 0.55rem;">
+        <span class="field-label">Recent Requests</span>
+        <button type="button" class="link-btn" id="refresh-change-requests-btn">Refresh status</button>
+      </div>
+      <div id="change-requests-list" class="change-requests-list">
+        <p class="small muted">No change requests yet.</p>
+      </div>
     </div>
   </div>
 

@@ -148,6 +148,77 @@ def _extract_isbn(book: dict[str, Any]) -> str:
     return ""
 
 
+def _extract_series_info(book: dict[str, Any]) -> tuple[str, float | None, int | None, int | None]:
+    """Extract (series_name, position, series_id, series_total) from Hardcover book/search node."""
+    # 1. Typesense search doc: featured_series object
+    fs = book.get("featured_series")
+    if isinstance(fs, dict):
+        s_obj = fs.get("series") if isinstance(fs.get("series"), dict) else {}
+        s_name = str(s_obj.get("name") or "").strip()
+        s_id = s_obj.get("id")
+        s_total = s_obj.get("primary_books_count") or s_obj.get("books_count")
+        pos = fs.get("position")
+        if pos is None:
+            pos = book.get("featured_series_position")
+        try:
+            pos_f = float(pos) if pos is not None and str(pos).strip() != "" else None
+        except (TypeError, ValueError):
+            pos_f = None
+        if s_name:
+            return (
+                s_name,
+                pos_f,
+                int(s_id) if isinstance(s_id, (int, float)) else None,
+                int(s_total) if isinstance(s_total, (int, float)) and s_total > 0 else None,
+            )
+
+    # 2. Hasura GraphQL node: book_series list
+    bs_list = book.get("book_series")
+    if isinstance(bs_list, list) and bs_list:
+        chosen = next(
+            (b for b in bs_list if isinstance(b, dict) and b.get("featured")),
+            bs_list[0],
+        )
+        if isinstance(chosen, dict):
+            s_obj = chosen.get("series") if isinstance(chosen.get("series"), dict) else {}
+            s_name = str(s_obj.get("name") or "").strip()
+            s_id = s_obj.get("id")
+            s_total = s_obj.get("primary_books_count") or s_obj.get("books_count")
+            pos = chosen.get("position")
+            try:
+                pos_f = float(pos) if pos is not None and str(pos).strip() != "" else None
+            except (TypeError, ValueError):
+                pos_f = None
+            if s_name:
+                return (
+                    s_name,
+                    pos_f,
+                    int(s_id) if isinstance(s_id, (int, float)) else None,
+                    int(s_total) if isinstance(s_total, (int, float)) and s_total > 0 else None,
+                )
+
+    # 3. Fallback to Typesense series_names array
+    s_names = book.get("series_names")
+    if isinstance(s_names, list) and s_names:
+        s_name = str(s_names[0] or "").strip()
+        s_ids = book.get("series_ids")
+        s_id = s_ids[0] if isinstance(s_ids, list) and s_ids else None
+        pos = book.get("featured_series_position")
+        try:
+            pos_f = float(pos) if pos is not None and str(pos).strip() != "" else None
+        except (TypeError, ValueError):
+            pos_f = None
+        if s_name:
+            return (
+                s_name,
+                pos_f,
+                int(s_id) if isinstance(s_id, (int, float)) else None,
+                None,
+            )
+
+    return "", None, None, None
+
+
 def _normalize_book_node(book: dict[str, Any]) -> dict[str, Any]:
     title = str(book.get("title") or "").strip()
     author = _extract_author(book)
@@ -164,7 +235,10 @@ def _normalize_book_node(book: dict[str, Any]) -> dict[str, Any]:
             if ts and ts not in moods:
                 moods.append(ts)
 
+    series_name, series_position, series_id, series_total = _extract_series_info(book)
+
     return {
+        "hardcover_id": int(book["id"]) if str(book.get("id") or "").isdigit() else None,
         "title": title,
         "author": author,
         "isbn": _extract_isbn(book),
@@ -178,6 +252,10 @@ def _normalize_book_node(book: dict[str, Any]) -> dict[str, Any]:
         "warnings": warnings[:8],
         "rating": float(book["rating"]) if isinstance(book.get("rating"), (int, float)) else None,
         "users_count": int(book["users_count"]) if isinstance(book.get("users_count"), (int, float)) else 0,
+        "series_name": series_name,
+        "series_position": series_position,
+        "series_id": series_id,
+        "series_total": series_total,
         "verified": True,
     }
 
@@ -241,6 +319,11 @@ async def sync_hardcover_library(db: Database) -> ImportResult:
             image { url }
             contributions { author { name } }
             editions(limit: 2) { isbn_13 isbn_10 }
+            book_series(limit: 3) {
+              position
+              featured
+              series { id name primary_books_count books_count }
+            }
           }
         }
       }
@@ -299,6 +382,10 @@ async def sync_hardcover_library(db: Database) -> ImportResult:
                 "page_count": norm["page_count"],
                 "genres": norm["genres"],
                 "tropes": norm["moods"][:6],
+                "series_name": norm.get("series_name") or "",
+                "series_position": norm.get("series_position"),
+                "series_id": norm.get("series_id"),
+                "series_total": norm.get("series_total"),
                 "source_origin": "hardcover",
             }
         )
@@ -579,3 +666,103 @@ async def discover_hardcover_candidates(
 
     scored.sort(key=lambda x: x[0], reverse=True)
     return [c for _, c in scored[:target_limit]]
+
+
+async def fetch_hardcover_series_books(
+    db: Database,
+    series_id: int,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any] | None:
+    """Fetch canonical ordered books in a Hardcover series, deduplicating translations & audio splits."""
+    token = get_hardcover_token(db)
+    if not token or not series_id:
+        return None
+
+    query = """
+    query SeriesBooks($sid: Int!) {
+      series_by_pk(id: $sid) {
+        id
+        name
+        primary_books_count
+        book_series(
+          where: { featured: { _eq: true }, book: { compilation: { _eq: false } } }
+          order_by: [{ position: asc }, { book: { users_count: desc } }]
+          limit: 80
+        ) {
+          position
+          details
+          featured
+          book {
+            id
+            title
+            release_date
+            pages
+            users_count
+            image { url }
+            contributions { author { name } }
+          }
+        }
+      }
+    }
+    """
+    try:
+        data = await _graphql(token, query, variables={"sid": int(series_id)}, client=client)
+        series = data.get("series_by_pk")
+        if not isinstance(series, dict) or not series.get("name"):
+            return None
+
+        # Deduplicate by position, keeping the highest users_count canonical edition.
+        # Skip GraphicAudio split entries like ".1"/".2" ("Part 1 of 2").
+        by_pos: dict[float, dict[str, Any]] = {}
+        for item in series.get("book_series") or []:
+            if not isinstance(item, dict):
+                continue
+            raw_pos = item.get("position")
+            book = item.get("book")
+            if raw_pos is None or not isinstance(book, dict) or not book.get("title"):
+                continue
+            try:
+                pos = round(float(raw_pos), 2)
+            except (TypeError, ValueError):
+                continue
+            if pos < 0:
+                continue
+            title = str(book.get("title") or "").strip()
+            # Filter out GraphicAudio multi-part splits (e.g., 1.1 "Part 1 of 2")
+            frac = round(pos - int(pos), 2)
+            if frac not in (0.0, 0.5) and re.search(r"\bpart\s+\d+\s+of\s+\d+\b", title, re.IGNORECASE):
+                continue
+            users_count = int(book.get("users_count") or 0)
+            existing = by_pos.get(pos)
+            if existing is None or users_count > existing["users_count"]:
+                img = book.get("image")
+                cover_url = str(img.get("url") or "").strip() if isinstance(img, dict) else ""
+                by_pos[pos] = {
+                    "position": pos,
+                    "title": title,
+                    "author": _extract_author(book),
+                    "release_date": str(book.get("release_date") or "").strip(),
+                    "published_year": _extract_year(book.get("release_date")),
+                    "page_count": int(book["pages"]) if isinstance(book.get("pages"), (int, float)) and book["pages"] else None,
+                    "cover_url": cover_url,
+                    "users_count": users_count,
+                }
+
+        ordered = [by_pos[p] for p in sorted(by_pos.keys())]
+        # Drop low-signal non-integer noise entries if there are already clean primary books
+        cleaned: list[dict[str, Any]] = []
+        for entry in ordered:
+            frac = round(entry["position"] - int(entry["position"]), 2)
+            if frac not in (0.0, 0.5) and entry["users_count"] < 25:
+                continue
+            cleaned.append(entry)
+
+        return {
+            "series_id": int(series["id"]),
+            "series_name": str(series["name"]).strip(),
+            "primary_books_count": int(series.get("primary_books_count") or len([b for b in cleaned if b["position"] == int(b["position"])])),
+            "books": cleaned,
+        }
+    except Exception:
+        return None

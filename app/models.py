@@ -25,6 +25,10 @@ class BookCreate(BaseModel):
     tropes: list[str] = Field(default_factory=list)
     notes: str = ""
     source_origin: str = "manual"
+    series_name: str = ""
+    series_position: float | None = None
+    series_id: int | None = None
+    series_total: int | None = None
 
 
 class BookUpdate(BaseModel):
@@ -36,6 +40,10 @@ class BookUpdate(BaseModel):
     notes: str | None = None
     tropes: list[str] | None = None
     genres: list[str] | None = None
+    series_name: str | None = None
+    series_position: float | None = None
+    series_id: int | None = None
+    series_total: int | None = None
 
 
 class BookOut(BaseModel):
@@ -55,6 +63,10 @@ class BookOut(BaseModel):
     tropes: list[str]
     notes: str
     source_origin: str
+    series_name: str = ""
+    series_position: float | None = None
+    series_id: int | None = None
+    series_total: int | None = None
     created_at: str
     updated_at: str
 
@@ -181,6 +193,8 @@ class AppSettingsUpdate(BaseModel):
     reader_name: str | None = None
     gift_note: str | None = None
     gift_note_from: str | None = None
+    christmas_greeting_enabled: bool | None = None
+    show_random_clipping: bool | None = None
     llm_provider: str | None = None
     openai_api_key: str | None = None
     openai_base_url: str | None = None
@@ -215,3 +229,55 @@ class AppSettingsUpdate(BaseModel):
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     smtp_use_tls: bool | None = None
+    t3_bridge_url: str | None = None
+    t3_bridge_token: str | None = None
+    t3_provider: str | None = None
+    t3_model: str | None = None
+
+
+class PairCodeCreateRequest(BaseModel):
+    label: str = Field(default="", max_length=80)
+    ttl_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class PairRedeemRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=32)
+    device_name: str = Field(default="", max_length=80)
+
+
+class ChangeRequestCreate(BaseModel):
+    description: str = Field(..., min_length=3, max_length=6000)
+    page_context: str = Field(default="", max_length=120)
+    requested_by: str = Field(default="", max_length=80)
+
+
+class ChangeRequestFollowUp(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+
+
+class ChangeRequestOut(BaseModel):
+    id: int
+    title: str
+    description: str
+    page_context: str
+    requested_by: str
+    thread_id: str
+    thread_link: str
+    status: str
+    last_reply: str
+    error: str
+    created_at: str
+    updated_at: str
+
+
+class AdminPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+class AdminSetupRequest(BaseModel):
+    password: str = Field(..., min_length=6, max_length=256)
+
+
+class AdminPasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=256)
+    new_password: str = Field(..., min_length=6, max_length=256)

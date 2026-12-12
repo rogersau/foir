@@ -97,10 +97,79 @@ class Database:
                     payload_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS device_pair_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code_hash TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    used_at TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS paired_devices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL DEFAULT 'Paired Device',
+                    user_agent TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_paired_devices_token ON paired_devices(token_hash);
+
+                CREATE TABLE IF NOT EXISTS change_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL,
+                    page_context TEXT NOT NULL DEFAULT '',
+                    requested_by TEXT NOT NULL DEFAULT '',
+                    thread_id TEXT NOT NULL DEFAULT '',
+                    thread_link TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'starting',
+                    last_reply TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_change_requests_created ON change_requests(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS admin_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    user_agent TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(token_hash);
+
+                CREATE TABLE IF NOT EXISTS clippings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    dedup_hash TEXT NOT NULL UNIQUE,
+                    book_title TEXT NOT NULL,
+                    book_author TEXT NOT NULL DEFAULT '',
+                    quote TEXT NOT NULL,
+                    metadata_line TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS series_cache (
+                    series_key TEXT PRIMARY KEY,
+                    series_id INTEGER,
+                    series_name TEXT NOT NULL,
+                    books_json TEXT NOT NULL DEFAULT '[]',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             now = _now_iso()
-            # Lightweight migration for existing databases missing enrichment_attempted_at
+            # Lightweight migrations for existing databases
             book_cols = {
                 row["name"]
                 for row in conn.execute("PRAGMA table_info(books)").fetchall()
@@ -109,6 +178,29 @@ class Database:
                 conn.execute(
                     "ALTER TABLE books ADD COLUMN enrichment_attempted_at TEXT NOT NULL DEFAULT ''"
                 )
+            if "series_name" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN series_name TEXT NOT NULL DEFAULT ''"
+                )
+            if "series_position" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN series_position REAL"
+                )
+            if "series_id" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN series_id INTEGER"
+                )
+            if "series_total" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN series_total INTEGER"
+                )
+            if "series_checked_at" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN series_checked_at TEXT NOT NULL DEFAULT ''"
+                )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_books_series_name ON books(series_name)"
+            )
             conn.execute(
                 """
                 INSERT OR IGNORE INTO profile_prefs (id, preferences_json, ai_summary, updated_at)
@@ -169,6 +261,7 @@ class Database:
 
     @staticmethod
     def _row_to_book(row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
         return {
             "id": row["id"],
             "title": row["title"],
@@ -186,6 +279,10 @@ class Database:
             "tropes": json.loads(row["tropes_json"] or "[]"),
             "notes": row["notes"],
             "source_origin": row["source_origin"],
+            "series_name": row["series_name"] if "series_name" in keys else "",
+            "series_position": row["series_position"] if "series_position" in keys else None,
+            "series_id": row["series_id"] if "series_id" in keys else None,
+            "series_total": row["series_total"] if "series_total" in keys else None,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -250,6 +347,10 @@ class Database:
                         genres_json = ?,
                         tropes_json = ?,
                         notes = ?,
+                        series_name = ?,
+                        series_position = ?,
+                        series_id = ?,
+                        series_total = ?,
                         updated_at = ?
                     WHERE id = ?
                     """,
@@ -268,6 +369,10 @@ class Database:
                         json.dumps(merged_genres),
                         json.dumps(merged_tropes),
                         data.get("notes") or existing["notes"],
+                        (data.get("series_name") or "").strip() or existing["series_name"],
+                        data["series_position"] if data.get("series_position") is not None else existing["series_position"],
+                        data["series_id"] if data.get("series_id") is not None else existing["series_id"],
+                        data["series_total"] if data.get("series_total") is not None else existing["series_total"],
                         now,
                         existing["id"],
                     ),
@@ -283,8 +388,9 @@ class Database:
                     norm_key, title, author, isbn, asin, shelf, rating, date_read,
                     cover_url, description, published_year, page_count,
                     genres_json, tropes_json, notes, source_origin,
+                    series_name, series_position, series_id, series_total,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     norm_key,
@@ -303,6 +409,10 @@ class Database:
                     json.dumps(data.get("tropes") or []),
                     (data.get("notes") or "").strip(),
                     data.get("source_origin") or "manual",
+                    (data.get("series_name") or "").strip(),
+                    data.get("series_position"),
+                    data.get("series_id"),
+                    data.get("series_total"),
                     now,
                     now,
                 ),
@@ -325,8 +435,8 @@ class Database:
             params.append(shelf)
         if search:
             like = f"%{search.strip()}%"
-            query += " AND (title LIKE ? OR author LIKE ? OR genres_json LIKE ? OR tropes_json LIKE ?)"
-            params.extend([like, like, like, like])
+            query += " AND (title LIKE ? OR author LIKE ? OR genres_json LIKE ? OR tropes_json LIKE ? OR series_name LIKE ?)"
+            params.extend([like, like, like, like, like])
         query += " ORDER BY updated_at DESC, id DESC LIMIT ?"
         params.append(limit)
         with self.connect() as conn:
@@ -344,10 +454,31 @@ class Database:
             return None
         fields: list[str] = []
         params: list[Any] = []
-        for col in ("title", "author", "shelf", "date_read", "notes"):
+        for col in ("title", "author", "shelf", "date_read", "notes", "series_name"):
             if col in patch and patch[col] is not None:
+                val = patch[col].strip() if col == "series_name" and isinstance(patch[col], str) else patch[col]
                 fields.append(f"{col} = ?")
-                params.append(patch[col])
+                params.append(val)
+        if "series_position" in patch:
+            # Allow clearing series_position when series_name is cleared or explicitly <= 0
+            pos = patch["series_position"]
+            if pos is not None:
+                fields.append("series_position = ?")
+                params.append(None if pos <= 0 else float(pos))
+        if "series_name" in patch and patch["series_name"] == "":
+            if "series_position" not in patch:
+                fields.append("series_position = ?")
+                params.append(None)
+            fields.append("series_id = ?")
+            params.append(None)
+            fields.append("series_total = ?")
+            params.append(None)
+        if "series_id" in patch and patch["series_id"] is not None:
+            fields.append("series_id = ?")
+            params.append(patch["series_id"])
+        if "series_total" in patch and patch["series_total"] is not None:
+            fields.append("series_total = ?")
+            params.append(patch["series_total"])
         if "rating" in patch and patch["rating"] is not None:
             fields.append("rating = ?")
             params.append(None if patch["rating"] == 0 else patch["rating"])
@@ -580,6 +711,527 @@ class Database:
             )
             row = conn.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
             return self._row_to_book(row)
+
+    # ---------- Series Detection & Cache ----------
+
+    def list_books_needing_series(
+        self, limit: int = 25, include_checked: bool = False
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return (books needing series check up to limit, total needing check)."""
+        where = (
+            "WHERE series_name = ''"
+            if include_checked
+            else "WHERE series_name = '' AND series_checked_at = ''"
+        )
+        with self.connect() as conn:
+            total = conn.execute(f"SELECT COUNT(*) FROM books {where}").fetchone()[0]
+            rows = conn.execute(
+                f"SELECT * FROM books {where} ORDER BY id ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [self._row_to_book(r) for r in rows], total
+
+    def apply_book_series(
+        self,
+        book_id: int,
+        *,
+        series_name: str,
+        series_position: float | None = None,
+        series_id: int | None = None,
+        series_total: int | None = None,
+        author: str | None = None,
+        cover_url: str | None = None,
+    ) -> dict[str, Any] | None:
+        existing = self.get_book(book_id)
+        if not existing:
+            return None
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE books SET
+                    series_name = ?,
+                    series_position = ?,
+                    series_id = ?,
+                    series_total = ?,
+                    author = ?,
+                    cover_url = ?,
+                    series_checked_at = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    series_name.strip(),
+                    series_position if series_position is not None else existing["series_position"],
+                    series_id if series_id is not None else existing["series_id"],
+                    series_total if series_total is not None else existing["series_total"],
+                    author if author else existing["author"],
+                    existing["cover_url"] or (cover_url or ""),
+                    now,
+                    now,
+                    book_id,
+                ),
+            )
+            row = conn.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+            return self._row_to_book(row)
+
+    def mark_book_series_checked(self, book_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET series_checked_at = ? WHERE id = ?",
+                (_now_iso(), book_id),
+            )
+
+    def reset_series_checks(self) -> int:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE books SET series_checked_at = '' WHERE series_checked_at != ''"
+            )
+            return cur.rowcount
+
+    def rename_series(
+        self,
+        old_name: str,
+        new_name: str,
+        *,
+        series_id: int | None = None,
+        series_total: int | None = None,
+    ) -> int:
+        now = _now_iso()
+        with self.connect() as conn:
+            if series_id is not None or series_total is not None:
+                cur = conn.execute(
+                    """
+                    UPDATE books SET
+                        series_name = ?,
+                        series_id = COALESCE(series_id, ?),
+                        series_total = COALESCE(series_total, ?),
+                        updated_at = ?
+                    WHERE LOWER(series_name) = LOWER(?)
+                    """,
+                    (new_name.strip(), series_id, series_total, now, old_name.strip()),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE books SET series_name = ?, updated_at = ? WHERE LOWER(series_name) = LOWER(?)",
+                    (new_name.strip(), now, old_name.strip()),
+                )
+            return cur.rowcount
+
+    def get_series_cache(self, series_key: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM series_cache WHERE series_key = ?", (series_key,)
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "series_key": row["series_key"],
+                "series_id": row["series_id"],
+                "series_name": row["series_name"],
+                "books": json.loads(row["books_json"] or "[]"),
+                "updated_at": row["updated_at"],
+            }
+
+    def upsert_series_cache(
+        self,
+        series_key: str,
+        series_name: str,
+        books: list[dict[str, Any]],
+        *,
+        series_id: int | None = None,
+    ) -> None:
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO series_cache (series_key, series_id, series_name, books_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(series_key) DO UPDATE SET
+                    series_id = COALESCE(excluded.series_id, series_cache.series_id),
+                    series_name = excluded.series_name,
+                    books_json = excluded.books_json,
+                    updated_at = excluded.updated_at
+                """,
+                (series_key, series_id, series_name.strip(), json.dumps(books), now),
+            )
+
+    def list_series_caches(self) -> dict[str, dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM series_cache").fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for row in rows:
+                out[row["series_key"]] = {
+                    "series_key": row["series_key"],
+                    "series_id": row["series_id"],
+                    "series_name": row["series_name"],
+                    "books": json.loads(row["books_json"] or "[]"),
+                    "updated_at": row["updated_at"],
+                }
+            return out
+
+    # ---------- Device Pairing & Sessions ----------
+
+    def create_pair_code(self, code_hash: str, label: str, expires_at: str) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO device_pair_codes (code_hash, label, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (code_hash, label.strip(), now, expires_at),
+            )
+            row = conn.execute(
+                "SELECT id, label, created_at, expires_at, used_at FROM device_pair_codes WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+
+    def consume_pair_code(self, code_hash: str, now_iso: str | None = None) -> dict[str, Any] | None:
+        now = now_iso or _now_iso()
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, label, created_at, expires_at, used_at
+                FROM device_pair_codes
+                WHERE code_hash = ? AND used_at = '' AND expires_at > ?
+                """,
+                (code_hash, now),
+            ).fetchone()
+            if not row:
+                return None
+            cur = conn.execute(
+                "UPDATE device_pair_codes SET used_at = ? WHERE id = ? AND used_at = ''",
+                (now, row["id"]),
+            )
+            if cur.rowcount == 0:
+                return None
+            return dict(row)
+
+    def list_active_pair_codes(self, now_iso: str | None = None) -> list[dict[str, Any]]:
+        now = now_iso or _now_iso()
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, label, created_at, expires_at
+                FROM device_pair_codes
+                WHERE used_at = '' AND expires_at > ?
+                ORDER BY created_at DESC
+                """,
+                (now,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_pair_code(self, code_id: int) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM device_pair_codes WHERE id = ? AND used_at = ''",
+                (code_id,),
+            )
+            return cur.rowcount > 0
+
+    def create_paired_device(
+        self,
+        token_hash: str,
+        name: str,
+        user_agent: str,
+        expires_at: str,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        clean_name = name.strip() or "Paired Device"
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO paired_devices (token_hash, name, user_agent, created_at, last_seen_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (token_hash, clean_name, user_agent[:240], now, now, expires_at),
+            )
+            row = conn.execute(
+                """
+                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
+                FROM paired_devices WHERE id = ?
+                """,
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+
+    def get_paired_device_by_token_hash(
+        self,
+        token_hash: str,
+        now_iso: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = now_iso or _now_iso()
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
+                FROM paired_devices
+                WHERE token_hash = ? AND revoked_at = '' AND expires_at > ?
+                """,
+                (token_hash, now),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def touch_paired_device(
+        self,
+        device_id: int,
+        expires_at: str,
+        user_agent: str = "",
+    ) -> None:
+        now = _now_iso()
+        with self.connect() as conn:
+            if user_agent:
+                conn.execute(
+                    """
+                    UPDATE paired_devices
+                    SET last_seen_at = ?, expires_at = ?, user_agent = ?
+                    WHERE id = ?
+                    """,
+                    (now, expires_at, user_agent[:240], device_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE paired_devices
+                    SET last_seen_at = ?, expires_at = ?
+                    WHERE id = ?
+                    """,
+                    (now, expires_at, device_id),
+                )
+
+    def list_paired_devices(self, now_iso: str | None = None) -> list[dict[str, Any]]:
+        now = now_iso or _now_iso()
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
+                FROM paired_devices
+                WHERE revoked_at = '' AND expires_at > ?
+                ORDER BY last_seen_at DESC
+                """,
+                (now,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_paired_device(self, device_id: int) -> bool:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at = ''",
+                (now, device_id),
+            )
+            return cur.rowcount > 0
+
+    # ---------- Admin Sessions ----------
+
+    def create_admin_session(
+        self,
+        token_hash: str,
+        user_agent: str,
+        expires_at: str,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO admin_sessions (token_hash, user_agent, created_at, last_seen_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (token_hash, user_agent[:240], now, now, expires_at),
+            )
+            row = conn.execute(
+                "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM admin_sessions WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+
+    def get_admin_session_by_token_hash(
+        self,
+        token_hash: str,
+        now_iso: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = now_iso or _now_iso()
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, user_agent, created_at, last_seen_at, expires_at
+                FROM admin_sessions
+                WHERE token_hash = ? AND revoked_at = '' AND expires_at > ?
+                """,
+                (token_hash, now),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def revoke_admin_session(self, session_id: int) -> bool:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE admin_sessions SET revoked_at = ? WHERE id = ? AND revoked_at = ''",
+                (now, session_id),
+            )
+            return cur.rowcount > 0
+
+    def revoke_all_admin_sessions(self) -> None:
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE admin_sessions SET revoked_at = ? WHERE revoked_at = ''",
+                (now,),
+            )
+
+    # ---------- Kindle Clippings (Highlights) ----------
+
+    def upsert_clipping(
+        self,
+        *,
+        dedup_hash: str,
+        book_title: str,
+        book_author: str = "",
+        quote: str,
+        metadata_line: str = "",
+    ) -> bool:
+        """Insert a Kindle highlight if not already stored. Returns True if newly inserted."""
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO clippings (
+                    dedup_hash, book_title, book_author, quote, metadata_line, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    dedup_hash,
+                    book_title.strip(),
+                    book_author.strip(),
+                    quote.strip(),
+                    metadata_line.strip(),
+                    now,
+                ),
+            )
+            return cur.rowcount > 0
+
+    def count_clippings(self) -> int:
+        with self.connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM clippings").fetchone()
+            return int(row[0]) if row else 0
+
+    def get_random_clipping(self, exclude_id: int | None = None) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            if exclude_id is not None:
+                row = conn.execute(
+                    "SELECT id, book_title, book_author, quote, metadata_line, created_at "
+                    "FROM clippings WHERE id != ? ORDER BY RANDOM() LIMIT 1",
+                    (exclude_id,),
+                ).fetchone()
+                if row:
+                    return dict(row)
+            row = conn.execute(
+                "SELECT id, book_title, book_author, quote, metadata_line, created_at "
+                "FROM clippings ORDER BY RANDOM() LIMIT 1"
+            ).fetchone()
+            return dict(row) if row else None
+
+    # ---------- Change Requests (T3 Code) ----------
+
+    def create_change_request(
+        self,
+        *,
+        title: str,
+        description: str,
+        page_context: str = "",
+        requested_by: str = "",
+        thread_id: str = "",
+        thread_link: str = "",
+        status: str = "starting",
+        last_reply: str = "",
+        error: str = "",
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO change_requests (
+                    title, description, page_context, requested_by,
+                    thread_id, thread_link, status, last_reply, error,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    title.strip(),
+                    description.strip(),
+                    page_context.strip(),
+                    requested_by.strip(),
+                    thread_id.strip(),
+                    thread_link.strip(),
+                    status.strip() or "starting",
+                    last_reply.strip(),
+                    error.strip(),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM change_requests WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+
+    def get_change_request(self, request_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM change_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def list_change_requests(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM change_requests ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def update_change_request(
+        self,
+        request_id: int,
+        *,
+        title: str | None = None,
+        thread_id: str | None = None,
+        thread_link: str | None = None,
+        status: str | None = None,
+        last_reply: str | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any] | None:
+        fields: dict[str, Any] = {}
+        if title is not None and title.strip():
+            fields["title"] = title.strip()
+        if thread_id is not None and thread_id.strip():
+            fields["thread_id"] = thread_id.strip()
+        if thread_link is not None and thread_link.strip():
+            fields["thread_link"] = thread_link.strip()
+        if status is not None and status.strip():
+            fields["status"] = status.strip()
+        if last_reply is not None:
+            fields["last_reply"] = last_reply.strip()
+        if error is not None:
+            fields["error"] = error.strip()
+        if not fields:
+            return self.get_change_request(request_id)
+        fields["updated_at"] = _now_iso()
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        vals = list(fields.values()) + [request_id]
+        with self.connect() as conn:
+            conn.execute(f"UPDATE change_requests SET {cols} WHERE id = ?", vals)
+            row = conn.execute(
+                "SELECT * FROM change_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+            return dict(row) if row else None
 
 
 def get_effective_setting(db: Database, key: str) -> Any:

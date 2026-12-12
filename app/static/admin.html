@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FOIR — Admin Console</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <meta name="theme-color" id="theme-color-meta" content="#f3f0e8" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("foir-theme");
+      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.getElementById("theme-color-meta");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">§</div>
+        <div>
+          <h1>FOIR Admin</h1>
+          <p class="tagline">System &amp; Integration Settings</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <a href="/" class="btn btn-secondary btn-sm">← Back to FOIR</a>
+        <button type="button" class="btn btn-ghost btn-sm hidden" id="admin-logout-btn">Sign Out</button>
+        <button type="button" class="theme-toggle" id="theme-toggle-btn" title="Toggle Paper / Night mode" aria-label="Toggle dark mode">
+          <span id="theme-toggle-icon">☾</span>
+          <span id="theme-toggle-label">Night</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="padding-top: 2rem; padding-bottom: 3rem;">
+    <!-- ==================== AUTH GATE (SETUP / LOGIN) ==================== -->
+    <section id="admin-auth-section" class="hidden" style="max-width: 440px; margin: 2rem auto;">
+      <div class="card stack">
+        <div class="eyebrow" id="admin-auth-eyebrow">Admin Access</div>
+        <h2 id="admin-auth-heading">Sign in to FOIR Admin</h2>
+        <p class="muted small" id="admin-auth-desc">Enter your admin password to manage API keys, book sources, SMTP, T3 Code, and paired devices.</p>
+
+        <div id="admin-auth-banner" class="banner hidden"></div>
+
+        <form id="admin-login-form" class="stack hidden">
+          <div class="field-group">
+            <label class="field-label" for="admin-login-password">Admin Password</label>
+            <input type="password" id="admin-login-password" autocomplete="current-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" id="admin-login-btn">Sign In</button>
+        </form>
+
+        <form id="admin-setup-form" class="stack hidden">
+          <div class="field-group">
+            <label class="field-label" for="admin-setup-password">Choose Admin Password (min 6 characters)</label>
+            <input type="password" id="admin-setup-password" minlength="6" autocomplete="new-password" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="admin-setup-confirm">Confirm Password</label>
+            <input type="password" id="admin-setup-confirm" minlength="6" autocomplete="new-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" id="admin-setup-btn">Set Admin Password</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== ADMIN DASHBOARD ==================== -->
+    <section id="admin-dashboard" class="hidden">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow">Back Office · Configuration</div>
+          <h2>Admin Settings</h2>
+          <p class="muted">Technical settings hidden from the reader view: LLM keys, book sources, SMTP, T3 Code bridge, and paired devices.</p>
+        </div>
+      </div>
+
+      <div id="admin-banner" class="banner hidden"></div>
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h3>Active Book Sources</h3>
+        <p class="muted small">FOIR checks every configured book source when displaying recommendations.</p>
+        <div id="sources-status-list" class="sources-grid"></div>
+      </div>
+
+      <form id="admin-settings-form" class="settings-grid">
+        <div class="card stack">
+          <h3>Recommendation Engine (LLM)</h3>
+          <div class="field-group">
+            <label class="field-label">Provider</label>
+            <select id="set-llm-provider">
+              <option value="auto">Auto (use first configured key)</option>
+              <option value="openai">OpenAI / OpenAI-Compatible</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="ollama">Local Ollama</option>
+              <option value="none">Free Catalog Only (Open Library + Google Books)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label">OpenAI API Key <span class="secret-badge" id="badge-openai_api_key"></span></label>
+            <input type="password" id="set-openai-key" placeholder="sk-... (leave blank to keep existing)" />
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">OpenAI Base URL</label>
+              <input type="text" id="set-openai-url" placeholder="https://api.openai.com/v1" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">OpenAI Model</label>
+              <input type="text" id="set-openai-model" placeholder="gpt-4o-mini" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Anthropic Key <span class="secret-badge" id="badge-anthropic_api_key"></span></label>
+              <input type="password" id="set-anthropic-key" placeholder="sk-ant-..." />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Anthropic Model</label>
+              <input type="text" id="set-anthropic-model" placeholder="claude-3-5-sonnet-latest" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Gemini API Key <span class="secret-badge" id="badge-gemini_api_key"></span></label>
+              <input type="password" id="set-gemini-key" placeholder="AIza..." />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Gemini Model</label>
+              <input type="text" id="set-gemini-model" placeholder="gemini-2.0-flash" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Ollama URL</label>
+              <input type="text" id="set-ollama-url" placeholder="http://host.docker.internal:11434" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Ollama Model</label>
+              <input type="text" id="set-ollama-model" placeholder="llama3.1" />
+            </div>
+          </div>
+
+          <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.4rem 0;" />
+          <div class="field-group">
+            <label class="field-label">
+              Hardcover.app API Token
+              <span class="secret-badge" id="badge-hardcover_api_key"></span>
+            </label>
+            <input type="password" id="set-hardcover-key" placeholder="Paste your Hardcover Bearer token (leave blank to keep existing)" />
+            <div class="field-hint-row">
+              <span class="small muted" id="hardcover-status-text">
+                Get a token at <a href="https://hardcover.app/account/api" target="_blank" rel="noopener">hardcover.app/account/api</a>.
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" id="test-hardcover-btn">Test Hardcover</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card stack">
+            <h3>OPDS &amp; Mirror Book Sources</h3>
+            <div class="field-group">
+              <label class="field-label">OPDS Catalog URL (Calibre-Web / Kavita / Standard Ebooks)</label>
+              <input type="text" id="set-opds-url" placeholder="http://calibre-web:8083/opds" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">OPDS Username</label>
+                <input type="text" id="set-opds-user" placeholder="optional" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">OPDS Password <span class="secret-badge" id="badge-opds_password"></span></label>
+                <input type="password" id="set-opds-pass" placeholder="optional" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card stack">
+            <h3>Z-Library (zlib CLI)</h3>
+            <p class="muted small">Searches and downloads EPUBs through the <code>zlib</code> CLI using the session saved by <code>zlib login</code>.</p>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="set-zlib-cli-enabled" />
+              <span>Use Z-Library as a book source</span>
+            </label>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">Binary Path</label>
+                <input type="text" id="set-zlib-cli-path" placeholder="zlib (found on PATH)" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">Language Filter</label>
+                <input type="text" id="set-zlib-cli-language" placeholder="english (optional)" />
+              </div>
+            </div>
+            <p class="small muted" id="zlib-cli-status">Checking the zlib CLI…</p>
+          </div>
+
+          <div class="card stack">
+            <h3>Send-to-Kindle (SMTP)</h3>
+            <p class="muted small">Approve the sender email inside Amazon Personal Document Settings.</p>
+            <div class="field-group">
+              <label class="field-label">Default Kindle Email</label>
+              <input type="email" id="set-kindle-email" placeholder="yourname_123@kindle.com" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">SMTP Host</label>
+                <input type="text" id="set-smtp-host" placeholder="smtp.gmail.com" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">SMTP Port</label>
+                <input type="number" id="set-smtp-port" placeholder="587" />
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">SMTP Username</label>
+                <input type="text" id="set-smtp-user" placeholder="you@gmail.com" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">SMTP Password / App Password <span class="secret-badge" id="badge-smtp_password"></span></label>
+                <input type="password" id="set-smtp-pass" placeholder="app password" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">From Email</label>
+              <input type="email" id="set-smtp-from" placeholder="you@gmail.com" />
+            </div>
+          </div>
+
+          <div class="card stack">
+            <h3>T3 Code Change Requests</h3>
+            <p class="muted small">Connects the in-app <strong>✎ Request</strong> button to the host-side <code>scripts/t3_bridge.py</code> service.</p>
+            <div class="field-group">
+              <label class="field-label">T3 Bridge URL</label>
+              <input type="text" id="set-t3-bridge-url" placeholder="http://host.docker.internal:3774" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">T3 Bridge Token <span class="secret-badge" id="badge-t3_bridge_token"></span></label>
+              <input type="password" id="set-t3-bridge-token" placeholder="Shared bearer token (leave blank to keep existing)" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">Provider Override (optional)</label>
+                <input type="text" id="set-t3-provider" placeholder="Leave blank for T3 default" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">Model Override (optional)</label>
+                <input type="text" id="set-t3-model" placeholder="Leave blank for T3 default" />
+              </div>
+            </div>
+            <div class="field-hint-row">
+              <span class="small muted" id="t3-bridge-status-text">Checking T3 Code bridge…</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="test-t3-bridge-btn">Test T3 Code</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="full-span">
+          <button type="submit" class="btn btn-primary btn-lg">Save Admin Settings</button>
+        </div>
+      </form>
+
+      <div class="card stack" style="margin-top: 1.5rem;">
+        <div class="row-between">
+          <div>
+            <h3>Recent In-App Change Requests</h3>
+            <p class="muted small">Includes direct links to the T3 Code threads.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="admin-refresh-requests-btn">Refresh</button>
+        </div>
+        <div id="admin-change-requests-list" class="change-requests-list">
+          <p class="small muted">No change requests yet.</p>
+        </div>
+      </div>
+
+      <div class="card stack" id="paired-devices-card" style="margin-top: 1.5rem;">
+        <div class="row-between">
+          <div>
+            <h3>Remote Access &amp; Paired Devices</h3>
+            <p class="muted small" id="device-auth-status-text">Checking device pairing status…</p>
+          </div>
+          <span class="source-status" id="device-auth-pill">Checking…</span>
+        </div>
+
+        <div class="search-row" style="margin-top: 0.25rem;">
+          <input type="text" id="new-pair-label" placeholder="Optional label (e.g. Wife's iPhone)" maxlength="80" />
+          <button type="button" class="btn btn-primary" id="generate-pair-code-btn">Generate Pairing Code</button>
+        </div>
+
+        <div id="generated-pair-box" class="banner banner-success hidden">
+          <div class="stack" style="gap: 0.45rem;">
+            <div class="row-between">
+              <span>One-time pairing code (valid <strong id="generated-pair-ttl">15</strong> min):</span>
+              <button type="button" class="btn btn-sm" id="copy-pair-link-btn">Copy One-Tap Link</button>
+            </div>
+            <div id="generated-pair-code" style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; letter-spacing: 0.14em;"></div>
+            <div class="small muted" id="generated-pair-url" style="word-break: break-all;"></div>
+          </div>
+        </div>
+
+        <div id="paired-devices-list" class="stack" style="gap: 0.5rem;"></div>
+      </div>
+
+      <div class="card stack" id="admin-password-card" style="margin-top: 1.5rem;">
+        <h3>Admin Password</h3>
+        <p class="muted small" id="admin-password-source-note"></p>
+        <form id="admin-change-password-form" class="two-col">
+          <div class="field-group">
+            <label class="field-label" for="admin-cur-pw">Current Password</label>
+            <input type="password" id="admin-cur-pw" autocomplete="current-password" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="admin-new-pw">New Password (min 6 chars)</label>
+            <input type="password" id="admin-new-pw" minlength="6" autocomplete="new-password" required />
+          </div>
+          <div class="full-span">
+            <button type="submit" class="btn btn-secondary">Update Admin Password</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

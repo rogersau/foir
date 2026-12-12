@@ -58,8 +58,10 @@ curl -OJ "http://localhost:8000/api/fetch-epub?code=d41d8cd98f00b204e9800998ecf8
   validation (ZIP `mimetype` first/stored, `META-INF/container.xml` → OPF).
   Wrong-book or corrupt files are rejected and the next source is tried.
 - Responses: `200 application/epub+zip` with `X-FOIR-Source` /
-  `X-FOIR-Match-Score` headers; `400` missing title/code; `404` nothing
-  found; `422` candidates downloaded but rejected (details in `tried[]`).
+  `X-FOIR-Match-Score` / `X-FOIR-Candidate` headers (the last marks exactly
+  which candidate was returned — pass it back as repeatable `?exclude=…` to
+  fetch the next one); `400` missing title/code; `404` nothing found;
+  `422` candidates downloaded but rejected (details in `tried[]`).
 
 ### Starter sources that work out of the box
 
@@ -134,6 +136,30 @@ MIRROR_COOKIE=...                            # or MIRROR_USERNAME/PASSWORD, or M
 MIRROR_SEARCH_PATH=/search?q={query}         # optional; common paths probed otherwise
 WEB_SEARCH_ENABLED=false                     # opt-in fallback for direct .epub links
 ```
+
+## Remote Access (Cloudflare Tunnel + Device Pairing)
+
+To make FOIR available on your phone anywhere without port forwarding, VPN apps, or repeated logins:
+
+1. **Create a free Cloudflare Tunnel:** in Cloudflare Zero Trust → *Networks → Tunnels → Create a tunnel* (Cloudflared), copy the tunnel token, and add a **Public Hostname** (e.g. `books.yourdomain.com`) pointing to service `http://foir:8000`.
+2. **Enable device pairing in `.env`:**
+   ```bash
+   DEVICE_AUTH_ENABLED=true
+   PUBLIC_URL=https://books.yourdomain.com
+   CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...
+   ```
+3. **Start FOIR with the tunnel sidecar:**
+   ```bash
+   docker compose --profile cloudflare up --build -d
+   ```
+4. **Generate a one-time pairing code:**
+   ```bash
+   docker compose exec foir python -m app.pair --label "Wife's iPhone"
+   ```
+   (Once paired — or from Settings → **Remote Access & Paired Devices** — you can generate new codes or revoke lost devices from the web UI too.)
+5. **Install as a Home Screen app on her phone:**
+   - Open `https://books.yourdomain.com` on her phone and tap **Add to Home Screen** (iOS Safari: Share → Add to Home Screen; Android Chrome: Install app).
+   - Open the new FOIR icon, enter the 8-character pairing code once (or tap the one-tap link), and she's paired for a full year (auto-renews whenever she uses it).
 
 ## Integrating Book Sources
 

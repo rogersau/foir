@@ -4,20 +4,29 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import Database, get_effective_setting
 from app.models import (
+    AdminPasswordChangeRequest,
+    AdminPasswordRequest,
+    AdminSetupRequest,
     AppSettingsUpdate,
     BookCreate,
     BookOut,
     BookUpdate,
+    ChangeRequestCreate,
+    ChangeRequestFollowUp,
+    ChangeRequestOut,
     ImportResult,
+    PairCodeCreateRequest,
+    PairRedeemRequest,
     RecommendationRequest,
     RecommendationResponse,
     SavedMoodCreate,
@@ -27,6 +36,26 @@ from app.models import (
     TasteProfileOut,
     TasteProfilePreferences,
     TbrPickRequest,
+)
+from app.services.admin_auth import (
+    admin_password_source,
+    check_admin_login_rate_limit,
+    clear_admin_session_cookie,
+    create_admin_session_cookie,
+    is_admin_password_configured,
+    set_db_admin_password,
+    verify_admin_password,
+    verify_admin_session,
+)
+from app.services.auth import (
+    check_pair_rate_limit,
+    clear_device_cookie,
+    generate_pair_code,
+    get_client_ip,
+    is_local_bypass_request,
+    redeem_pair_code,
+    set_device_cookie,
+    verify_request_device,
 )
 from app.services.importers import (
     import_amazon_export,
@@ -53,6 +82,23 @@ from app.services.recommender import (
     pick_from_tbr,
     resolve_llm_provider,
 )
+from app.services.series import (
+    build_series_overview,
+    compute_missing_and_next,
+    detect_library_series,
+    get_or_fetch_series_catalog,
+    normalize_author,
+    parse_series_from_title,
+)
+from app.services.t3_requests import (
+    ACTIVE_THREAD_STATUSES,
+    T3BridgeError,
+    check_t3_bridge_status,
+    is_t3_configured,
+    refresh_change_request,
+    send_change_request_followup,
+    submit_change_request,
+)
 from app.services.zlib_history import DEFAULT_MAX_PAGES, MAX_PAGES_LIMIT, sync_zlib_history
 from app.sources.base import BookQuery
 from app.sources.registry import (
@@ -74,21 +120,245 @@ SECRET_KEYS = {
     "mirror_cookie",
     "mirror_password",
     "mirror_api_key",
+    "t3_bridge_token",
 }
+
+READER_PREFERENCE_KEYS = frozenset(
+    {
+        "reader_name",
+        "gift_note",
+        "gift_note_from",
+        "christmas_greeting_enabled",
+        "show_random_clipping",
+        "kindle_email",
+        "amazon_domain",
+    }
+)
+
+ALL_SETTING_KEYS = [
+    "reader_name",
+    "gift_note",
+    "gift_note_from",
+    "christmas_greeting_enabled",
+    "show_random_clipping",
+    "llm_provider",
+    "openai_api_key",
+    "openai_base_url",
+    "openai_model",
+    "anthropic_api_key",
+    "anthropic_model",
+    "gemini_api_key",
+    "gemini_model",
+    "ollama_base_url",
+    "ollama_model",
+    "hardcover_api_key",
+    "amazon_domain",
+    "opds_url",
+    "opds_urls",
+    "opds_username",
+    "opds_password",
+    "mirror_url",
+    "mirror_urls",
+    "mirror_cookie",
+    "mirror_username",
+    "mirror_password",
+    "mirror_api_key",
+    "mirror_search_path",
+    "zlib_cli_enabled",
+    "zlib_cli_path",
+    "zlib_cli_language",
+    "web_search_enabled",
+    "kindle_email",
+    "smtp_host",
+    "smtp_port",
+    "smtp_username",
+    "smtp_password",
+    "smtp_from_email",
+    "smtp_use_tls",
+    "t3_bridge_url",
+    "t3_bridge_token",
+    "t3_provider",
+    "t3_model",
+]
 
 app = FastAPI(title="FOIR — Fuck Off I'm Reading", version="1.0.0")
 db = Database()
 
+_PUBLIC_AUTH_PATHS = frozenset(
+    {
+        "/pair",
+        "/admin",
+        "/manifest.json",
+        "/sw.js",
+        "/api/auth/status",
+        "/api/auth/pair",
+        "/api/admin/status",
+        "/api/admin/setup",
+        "/api/admin/login",
+        "/api/admin/logout",
+        "/api/health",
+    }
+)
+
+
+def _is_admin_authenticated(request: Request) -> bool:
+    return getattr(request.state, "admin_session", None) is not None
+
+
+def _require_admin(request: Request) -> None:
+    if not _is_admin_authenticated(request):
+        raise HTTPException(status_code=401, detail="Admin authentication required.")
+
+
+def _require_admin_if_configured(request: Request) -> None:
+    if is_admin_password_configured(db) and not _is_admin_authenticated(request):
+        raise HTTPException(status_code=401, detail="Admin authentication required.")
+
+
+@app.middleware("http")
+async def device_auth_middleware(request: Request, call_next):
+    request.state.paired_device = None
+    request.state.admin_session = verify_admin_session(db, request)
+    request.state.auth_via = "open"
+
+    device, raw_token, should_refresh = verify_request_device(db, request)
+    if device:
+        request.state.paired_device = device
+        request.state.auth_via = "device"
+    elif request.state.admin_session:
+        request.state.auth_via = "admin"
+
+    if settings.device_auth_enabled and not device and not request.state.admin_session:
+        if is_local_bypass_request(request):
+            request.state.auth_via = "localhost"
+        else:
+            request.state.auth_via = "unauthenticated"
+            path = request.url.path
+            if path not in _PUBLIC_AUTH_PATHS and not path.startswith("/static/"):
+                if path.startswith("/api/"):
+                    return JSONResponse(
+                        {"detail": "Device not paired. Visit /pair with a pairing code."},
+                        status_code=401,
+                    )
+                return RedirectResponse(url="/pair", status_code=302)
+
+    response = await call_next(request)
+    if device and raw_token and should_refresh:
+        set_device_cookie(response, request, raw_token)
+    return response
+
 
 @app.get("/api/health")
-async def health() -> dict[str, Any]:
+async def health(request: Request) -> dict[str, Any]:
+    if getattr(request.state, "auth_via", "open") == "unauthenticated":
+        return {"status": "ok"}
     return {
         "status": "ok",
         "app": settings.app_name,
         "llm_provider": resolve_llm_provider(db),
         "hardcover_configured": is_hardcover_configured(db),
         "sources": list_sources_info(db),
+        "device_auth_enabled": settings.device_auth_enabled,
     }
+
+
+# ---------- Device Pairing & Auth ----------
+
+@app.get("/api/auth/status")
+async def auth_status(request: Request) -> dict[str, Any]:
+    via = getattr(request.state, "auth_via", "open")
+    device = getattr(request.state, "paired_device", None)
+    authenticated = (not settings.device_auth_enabled) or via in ("device", "localhost")
+    return {
+        "auth_enabled": settings.device_auth_enabled,
+        "authenticated": authenticated,
+        "via": via,
+        "device": device,
+        "session_days": settings.device_session_days,
+    }
+
+
+@app.post("/api/auth/pair")
+async def pair_device(
+    payload: PairRedeemRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    client_ip = get_client_ip(request)
+    if not check_pair_rate_limit(client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many pairing attempts. Wait a few minutes and try again.",
+        )
+    result = redeem_pair_code(
+        db,
+        code=payload.code,
+        device_name=payload.device_name,
+        user_agent=request.headers.get("user-agent", ""),
+    )
+    if not result:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired pairing code.",
+        )
+    device, raw_token = result
+    set_device_cookie(response, request, raw_token)
+    return {"ok": True, "device": device, "session_days": settings.device_session_days}
+
+
+@app.post("/api/auth/logout")
+async def logout_device(request: Request, response: Response) -> dict[str, bool]:
+    device = getattr(request.state, "paired_device", None)
+    if device:
+        db.revoke_paired_device(device["id"])
+    clear_device_cookie(response, request)
+    return {"ok": True}
+
+
+@app.get("/api/auth/devices")
+async def list_devices(request: Request) -> dict[str, Any]:
+    _require_admin_if_configured(request)
+    current = getattr(request.state, "paired_device", None)
+    return {
+        "auth_enabled": settings.device_auth_enabled,
+        "session_days": settings.device_session_days,
+        "public_url": settings.public_url.rstrip("/"),
+        "current_device_id": current["id"] if current else None,
+        "devices": db.list_paired_devices(),
+        "active_codes": db.list_active_pair_codes(),
+    }
+
+
+@app.post("/api/auth/pair-codes")
+async def create_pair_code_endpoint(
+    payload: PairCodeCreateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    _require_admin_if_configured(request)
+    created = generate_pair_code(
+        db,
+        label=payload.label,
+        ttl_minutes=payload.ttl_minutes,
+    )
+    base = settings.public_url.rstrip("/") or str(request.base_url).rstrip("/")
+    created["pair_url"] = f"{base}/pair?code={created['code']}"
+    return created
+
+
+@app.delete("/api/auth/pair-codes/{code_id}")
+async def delete_pair_code(code_id: int, request: Request) -> dict[str, bool]:
+    _require_admin_if_configured(request)
+    if not db.revoke_pair_code(code_id):
+        raise HTTPException(status_code=404, detail="Pairing code not found")
+    return {"deleted": True}
+
+
+@app.delete("/api/auth/devices/{device_id}")
+async def delete_paired_device(device_id: int, request: Request) -> dict[str, bool]:
+    _require_admin_if_configured(request)
+    if not db.revoke_paired_device(device_id):
+        raise HTTPException(status_code=404, detail="Paired device not found")
+    return {"deleted": True}
 
 
 # ---------- Books / Library ----------
@@ -103,7 +373,16 @@ async def list_books(
 
 @app.post("/api/books", response_model=BookOut)
 async def add_book(payload: BookCreate) -> dict[str, Any]:
-    book, _ = db.upsert_book(payload.model_dump())
+    data = payload.model_dump()
+    if data.get("author"):
+        data["author"] = normalize_author(data["author"])
+    if not (data.get("series_name") or "").strip():
+        parsed_name, parsed_pos = parse_series_from_title(data.get("title") or "")
+        if parsed_name:
+            data["series_name"] = parsed_name
+            if data.get("series_position") is None:
+                data["series_position"] = parsed_pos
+    book, _ = db.upsert_book(data)
     return book
 
 
@@ -133,6 +412,50 @@ async def enrich_books(
     retry: bool = Query(default=False),
 ) -> dict[str, int]:
     return await enrich_library_books(db, limit=limit, retry=retry)
+
+
+@app.post("/api/books/detect-series")
+async def detect_series(
+    limit: int = Query(default=25, ge=1, le=50),
+    retry: bool = Query(default=False),
+) -> dict[str, Any]:
+    return await detect_library_series(db, limit=limit, retry=retry)
+
+
+@app.get("/api/series")
+async def list_series(
+    shelf: str = Query(default="all"),
+) -> list[dict[str, Any]]:
+    return build_series_overview(db, shelf=shelf)
+
+
+@app.get("/api/series/catalog")
+async def series_catalog(
+    name: str = Query(..., min_length=1),
+    series_id: int | None = Query(default=None),
+) -> dict[str, Any]:
+    catalog = await get_or_fetch_series_catalog(db, name, series_id=series_id)
+    all_books = db.list_books(limit=5000)
+    owned = [
+        b for b in all_books
+        if (b.get("series_name") or "").strip().lower() == name.strip().lower()
+        or (series_id and b.get("series_id") == series_id)
+    ]
+    owned.sort(
+        key=lambda x: (
+            x["series_position"] is None,
+            x["series_position"] if x["series_position"] is not None else 9999.0,
+        )
+    )
+    missing, next_book = compute_missing_and_next(owned, catalog.get("books") or [])
+    return {
+        "series_name": catalog.get("series_name") or name,
+        "series_id": catalog.get("series_id") or series_id,
+        "total_books": len(catalog.get("books") or []),
+        "books": catalog.get("books") or [],
+        "missing_books": missing,
+        "next_book": next_book,
+    }
 
 
 # ---------- Imports ----------
@@ -182,6 +505,16 @@ async def upload_clippings(file: UploadFile = File(...)) -> ImportResult:
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     return import_kindle_clippings(db, content)
+
+
+@app.get("/api/clippings/random")
+async def get_random_clipping_endpoint(
+    exclude_id: int | None = Query(default=None),
+) -> dict[str, Any]:
+    return {
+        "clipping": db.get_random_clipping(exclude_id=exclude_id),
+        "total": db.count_clippings(),
+    }
 
 
 @app.post("/api/import/quick-list", response_model=ImportResult)
@@ -303,6 +636,18 @@ async def lookup_sources(
     return [o.model_dump() for o in options]
 
 
+def _candidate_key(source_id: str, opt: Any) -> str:
+    """Stable, opaque key identifying one downloadable candidate.
+
+    Returned (percent-encoded) in the ``X-FOIR-Candidate`` header and
+    accepted back via the ``exclude`` query param so a client can ask for
+    the *next* candidate ("try another") without re-downloading ones it
+    already rejected.
+    """
+    ident = (getattr(opt, "file_id", "") or getattr(opt, "url", "") or getattr(opt, "label", "") or "").strip()
+    return f"{source_id}|{ident}"
+
+
 @app.get("/api/fetch-epub")
 async def fetch_epub(
     title: str = Query(default=""),
@@ -312,6 +657,10 @@ async def fetch_epub(
     book_code_id: str = Query(default="", alias="id"),
     source: str = Query(default="", description="Limit to one source_id, e.g. mirror"),
     save: bool = Query(default=False, description="Also save the validated EPUB into the books directory"),
+    exclude: list[str] = Query(
+        default=[],
+        description="Candidate keys to skip (values of X-FOIR-Candidate); repeat to skip several. Used to fetch the next candidate on 'try another'.",
+    ),
 ) -> Response:
     """Fetch, strictly match, and structurally validate an EPUB, then return it.
 
@@ -322,6 +671,10 @@ async def fetch_epub(
     valid EPUB *and* passes the strict title/author (or code-vs-identifier)
     match is streamed back as ``application/epub+zip``. Wrong-book or
     corrupt downloads are rejected and the next source is tried.
+
+    Pass an ``X-FOIR-Candidate`` value back as ``exclude`` (repeatable) to
+    skip an already-grabbed candidate and receive the next one instead —
+    the single-button "try another" flow.
     """
     effective_code = (code or isbn or book_code_id or "").strip()
     code_info = detect_book_code(effective_code)
@@ -350,10 +703,12 @@ async def fetch_epub(
         ordered = fetch_order_sources(db)
         skipped_note = ""
 
+    excluded = {e.strip() for e in exclude if e.strip()}
     tried: list[dict[str, Any]] = []
     if skipped_note:
         tried.append({"source": source.strip(), "status": "not_configured", "detail": skipped_note})
     saw_candidate_bytes = False
+    saw_excluded = False
 
     async with httpx.AsyncClient() as client:
         for src in ordered:
@@ -365,12 +720,29 @@ async def fetch_epub(
             if not options:
                 tried.append({"source": src.source_id, "status": "no_match"})
                 continue
-            for opt in options[:3]:
+            attempted = 0
+            for opt in options:
+                candidate = _candidate_key(src.source_id, opt)
+                if candidate in excluded:
+                    saw_excluded = True
+                    tried.append({"source": src.source_id, "status": "excluded", "candidate": candidate})
+                    continue
+                # At most 3 fresh downloads per source per request; excluded
+                # candidates don't count, so "try another" can walk past them.
+                if attempted >= 3:
+                    break
+                attempted += 1
                 try:
                     epub_bytes, filename = await src.fetch_epub(opt.file_id, opt.url, client, db)
                 except Exception as exc:
                     tried.append(
-                        {"source": src.source_id, "status": "download_failed", "url": opt.url, "detail": str(exc)}
+                        {
+                            "source": src.source_id,
+                            "status": "download_failed",
+                            "candidate": candidate,
+                            "url": opt.url,
+                            "detail": str(exc),
+                        }
                     )
                     continue
                 saw_candidate_bytes = True
@@ -380,6 +752,7 @@ async def fetch_epub(
                         {
                             "source": src.source_id,
                             "status": "invalid_epub",
+                            "candidate": candidate,
                             "url": opt.url,
                             "errors": validation.errors,
                         }
@@ -411,6 +784,7 @@ async def fetch_epub(
                         {
                             "source": src.source_id,
                             "status": "metadata_mismatch",
+                            "candidate": candidate,
                             "url": opt.url,
                             "score": round(score, 3),
                             "epub_title": validation.title,
@@ -436,19 +810,37 @@ async def fetch_epub(
                     "X-FOIR-Source": src.source_id,
                     "X-FOIR-Validated": "epub-structure-ok",
                     "X-FOIR-Match-Score": f"{score:.3f}",
+                    # Percent-encoded so clients can mark exactly which
+                    # candidate was grabbed and exclude it on the next try.
+                    "X-FOIR-Candidate": quote(candidate, safe=""),
+                    "X-FOIR-Source-Name": quote(src.display_name or src.source_id, safe=""),
                 }
                 if validation.title:
                     headers["X-FOIR-Epub-Title"] = validation.title[:200]
+                if validation.creator:
+                    headers["X-FOIR-Epub-Creator"] = quote(validation.creator[:200], safe="")
+                if opt.label:
+                    headers["X-FOIR-Option-Label"] = quote(opt.label[:200], safe="")
+                if opt.details:
+                    headers["X-FOIR-Option-Details"] = quote(opt.details[:300], safe="")
                 return Response(content=epub_bytes, media_type="application/epub+zip", headers=headers)
 
     status = 422 if saw_candidate_bytes else 404
-    detail = (
-        "Candidate EPUB(s) were downloaded but rejected (invalid EPUB or "
-        "title/author mismatch). See 'tried'."
-        if saw_candidate_bytes
-        else "No EPUB found for this title/code in any configured source. "
-        "Configure a mirror (Settings or MIRROR_URL), OPDS, or local books, then retry."
-    )
+    if saw_candidate_bytes:
+        detail = (
+            "Candidate EPUB(s) were downloaded but rejected (invalid EPUB or "
+            "title/author mismatch). See 'tried'."
+        )
+    elif excluded and saw_excluded:
+        detail = (
+            "No untried EPUB found for this title/code — every matching "
+            "candidate has been tried. See 'tried'."
+        )
+    else:
+        detail = (
+            "No EPUB found for this title/code in any configured source. "
+            "Configure a mirror (Settings or MIRROR_URL), OPDS, or local books, then retry."
+        )
     return JSONResponse(
         status_code=status,
         content={
@@ -505,52 +897,86 @@ async def send_uploaded_epub_to_kindle(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-# ---------- Settings ----------
+# ---------- Change Requests (T3 Code) ----------
 
-@app.get("/api/settings")
-async def get_settings() -> dict[str, Any]:
-    keys = [
-        "reader_name",
-        "gift_note",
-        "gift_note_from",
-        "llm_provider",
-        "openai_api_key",
-        "openai_base_url",
-        "openai_model",
-        "anthropic_api_key",
-        "anthropic_model",
-        "gemini_api_key",
-        "gemini_model",
-        "ollama_base_url",
-        "ollama_model",
-        "hardcover_api_key",
-        "amazon_domain",
-        "opds_url",
-        "opds_urls",
-        "opds_username",
-        "opds_password",
-        "mirror_url",
-        "mirror_urls",
-        "mirror_cookie",
-        "mirror_username",
-        "mirror_password",
-        "mirror_api_key",
-        "mirror_search_path",
-        "zlib_cli_enabled",
-        "zlib_cli_path",
-        "zlib_cli_language",
-        "web_search_enabled",
-        "kindle_email",
-        "smtp_host",
-        "smtp_port",
-        "smtp_username",
-        "smtp_password",
-        "smtp_from_email",
-        "smtp_use_tls",
-    ]
+@app.get("/api/change-requests/status")
+async def change_requests_status() -> dict[str, Any]:
+    return await check_t3_bridge_status(db)
+
+
+@app.get("/api/change-requests", response_model=list[ChangeRequestOut])
+async def list_change_requests(
+    refresh: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> list[dict[str, Any]]:
+    items = db.list_change_requests(limit=limit)
+    if refresh and is_t3_configured(db):
+        updated_items: list[dict[str, Any]] = []
+        for item in items:
+            if item.get("thread_id") and item.get("status") in ACTIVE_THREAD_STATUSES:
+                refreshed = await refresh_change_request(db, item["id"])
+                updated_items.append(refreshed or item)
+            else:
+                updated_items.append(item)
+        return updated_items
+    return items
+
+
+@app.post("/api/change-requests", response_model=ChangeRequestOut, status_code=201)
+async def create_change_request(
+    payload: ChangeRequestCreate,
+    request: Request,
+) -> dict[str, Any]:
+    requested_by = payload.requested_by.strip()
+    if not requested_by:
+        reader = str(get_effective_setting(db, "reader_name") or "").strip()
+        device = getattr(request.state, "paired_device", None)
+        if reader:
+            requested_by = reader
+        elif device and device.get("name"):
+            requested_by = str(device["name"])
+    try:
+        return await submit_change_request(
+            db,
+            description=payload.description,
+            page_context=payload.page_context,
+            requested_by=requested_by,
+        )
+    except T3BridgeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/change-requests/{request_id}/refresh", response_model=ChangeRequestOut)
+async def refresh_change_request_endpoint(request_id: int) -> dict[str, Any]:
+    updated = await refresh_change_request(db, request_id)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Change request not found")
+    return updated
+
+
+@app.post("/api/change-requests/{request_id}/follow-up", response_model=ChangeRequestOut)
+async def followup_change_request_endpoint(
+    request_id: int,
+    payload: ChangeRequestFollowUp,
+) -> dict[str, Any]:
+    try:
+        return await send_change_request_followup(db, request_id, payload.message)
+    except T3BridgeError as exc:
+        status_code = 404 if "not found" in str(exc).lower() else 502
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+
+# ---------- Settings & Admin Console ----------
+
+def _serialize_settings(*, include_admin: bool) -> dict[str, Any]:
+    keys = ALL_SETTING_KEYS if include_admin else sorted(READER_PREFERENCE_KEYS)
+    smtp_host = str(get_effective_setting(db, "smtp_host") or "").strip()
     out: dict[str, Any] = {
         "effective_llm_provider": resolve_llm_provider(db),
         "hardcover_configured": is_hardcover_configured(db),
+        "t3_configured": is_t3_configured(db),
+        "kindle_configured": bool(smtp_host),
+        "clippings_count": db.count_clippings(),
     }
     for k in keys:
         val = get_effective_setting(db, k)
@@ -562,17 +988,130 @@ async def get_settings() -> dict[str, Any]:
     return out
 
 
-@app.put("/api/settings")
-async def update_settings(payload: AppSettingsUpdate) -> dict[str, Any]:
-    data = payload.model_dump(exclude_unset=True)
-    # Never overwrite an existing secret with an empty string unless explicitly non-empty
+def _apply_settings_update(data: dict[str, Any]) -> None:
     cleaned: dict[str, Any] = {}
     for k, v in data.items():
         if k in SECRET_KEYS and (v is None or str(v).strip() == ""):
             continue
         cleaned[k] = v
-    db.set_settings_overrides(cleaned)
-    return await get_settings()
+    if cleaned:
+        db.set_settings_overrides(cleaned)
+
+
+@app.get("/api/settings")
+async def get_settings(request: Request) -> dict[str, Any]:
+    include_admin = (not is_admin_password_configured(db)) or _is_admin_authenticated(request)
+    return _serialize_settings(include_admin=include_admin)
+
+
+@app.put("/api/settings")
+async def update_settings(payload: AppSettingsUpdate, request: Request) -> dict[str, Any]:
+    data = payload.model_dump(exclude_unset=True)
+    is_admin = (not is_admin_password_configured(db)) or _is_admin_authenticated(request)
+    if not is_admin:
+        disallowed = [k for k in data if k not in READER_PREFERENCE_KEYS]
+        if disallowed:
+            raise HTTPException(
+                status_code=403,
+                detail="Technical settings can only be changed in /admin.",
+            )
+    _apply_settings_update(data)
+    return _serialize_settings(include_admin=is_admin)
+
+
+@app.get("/api/admin/status")
+async def admin_status(request: Request) -> dict[str, Any]:
+    source = admin_password_source(db)
+    return {
+        "password_configured": source != "none",
+        "password_source": source,
+        "authenticated": _is_admin_authenticated(request),
+    }
+
+
+@app.post("/api/admin/setup")
+async def admin_setup(
+    payload: AdminSetupRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    if is_admin_password_configured(db):
+        raise HTTPException(
+            status_code=409,
+            detail="Admin password is already configured. Sign in instead.",
+        )
+    set_db_admin_password(db, payload.password)
+    create_admin_session_cookie(db, request, response)
+    return {"ok": True, "authenticated": True, "password_source": "db"}
+
+
+@app.post("/api/admin/login")
+async def admin_login(
+    payload: AdminPasswordRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    if not is_admin_password_configured(db):
+        raise HTTPException(
+            status_code=400,
+            detail="Admin password is not configured yet. Set one on /admin first.",
+        )
+    client_ip = get_client_ip(request)
+    if not check_admin_login_rate_limit(client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts. Wait a few minutes and try again.",
+        )
+    if not verify_admin_password(db, payload.password):
+        raise HTTPException(status_code=401, detail="Incorrect admin password.")
+    create_admin_session_cookie(db, request, response)
+    return {"ok": True, "authenticated": True, "password_source": admin_password_source(db)}
+
+
+@app.post("/api/admin/logout")
+async def admin_logout(request: Request, response: Response) -> dict[str, bool]:
+    session = getattr(request.state, "admin_session", None)
+    if session:
+        db.revoke_admin_session(session["id"])
+    clear_admin_session_cookie(request, response)
+    return {"ok": True}
+
+
+@app.post("/api/admin/password")
+async def admin_change_password(
+    payload: AdminPasswordChangeRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    _require_admin(request)
+    if admin_password_source(db) == "env":
+        raise HTTPException(
+            status_code=400,
+            detail="Admin password is controlled by ADMIN_PASSWORD in .env.",
+        )
+    if not verify_admin_password(db, payload.current_password):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    set_db_admin_password(db, payload.new_password)
+    db.revoke_all_admin_sessions()
+    create_admin_session_cookie(db, request, response)
+    return {"ok": True}
+
+
+@app.get("/api/admin/settings")
+async def get_admin_settings(request: Request) -> dict[str, Any]:
+    _require_admin(request)
+    return _serialize_settings(include_admin=True)
+
+
+@app.put("/api/admin/settings")
+async def update_admin_settings(
+    payload: AppSettingsUpdate,
+    request: Request,
+) -> dict[str, Any]:
+    _require_admin(request)
+    data = payload.model_dump(exclude_unset=True)
+    _apply_settings_update(data)
+    return _serialize_settings(include_admin=True)
 
 
 # ---------- Frontend ----------
@@ -584,6 +1123,21 @@ if STATIC_DIR.exists():
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/admin")
+async def admin_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "admin.html")
+
+
+@app.get("/pair")
+async def pair_page(request: Request) -> Response:
+    if (
+        getattr(request.state, "auth_via", "open") == "device"
+        and not request.query_params.get("code")
+    ):
+        return RedirectResponse(url="/", status_code=302)
+    return FileResponse(STATIC_DIR / "pair.html")
 
 
 @app.get("/manifest.json")
