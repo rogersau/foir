@@ -43,8 +43,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "llama3.1"
 
-    # Book metadata
+    # Book metadata & discovery
     google_books_api_key: str = ""
+    hardcover_api_key: str = ""
 
     # Book sources
     amazon_domain: str = "amazon.com"

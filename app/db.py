@@ -64,6 +64,7 @@ class Database:
                     tropes_json TEXT NOT NULL DEFAULT '[]',
                     notes TEXT NOT NULL DEFAULT '',
                     source_origin TEXT NOT NULL DEFAULT 'manual',
+                    enrichment_attempted_at TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -99,6 +100,15 @@ class Database:
                 """
             )
             now = _now_iso()
+            # Lightweight migration for existing databases missing enrichment_attempted_at
+            book_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(books)").fetchall()
+            }
+            if "enrichment_attempted_at" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN enrichment_attempted_at TEXT NOT NULL DEFAULT ''"
+                )
             conn.execute(
                 """
                 INSERT OR IGNORE INTO profile_prefs (id, preferences_json, ai_summary, updated_at)
@@ -500,19 +510,38 @@ class Database:
             cur = conn.execute("DELETE FROM saved_moods WHERE id = ?", (mood_id,))
             return cur.rowcount > 0
 
-    def list_books_needing_enrichment(self, limit: int = 20) -> tuple[list[dict[str, Any]], int]:
+    def list_books_needing_enrichment(
+        self, limit: int = 20, include_attempted: bool = False
+    ) -> tuple[list[dict[str, Any]], int]:
         """Return (books missing cover/genres/pages up to limit, total needing enrichment)."""
-        where = (
-            "WHERE cover_url = '' OR page_count IS NULL "
-            "OR genres_json = '[]' OR genres_json = ''"
+        missing = (
+            "(cover_url = '' OR page_count IS NULL "
+            "OR genres_json = '[]' OR genres_json = '')"
         )
+        where = f"WHERE {missing}" if include_attempted else f"WHERE {missing} AND enrichment_attempted_at = ''"
         with self.connect() as conn:
             total = conn.execute(f"SELECT COUNT(*) FROM books {where}").fetchone()[0]
             rows = conn.execute(
-                f"SELECT * FROM books {where} ORDER BY updated_at DESC LIMIT ?",
+                f"SELECT * FROM books {where} ORDER BY id ASC LIMIT ?",
                 (limit,),
             ).fetchall()
             return [self._row_to_book(r) for r in rows], total
+
+    def mark_book_enrichment_attempted(self, book_id: int) -> None:
+        """Record that metadata enrichment was attempted for a book so it is not re-checked."""
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET enrichment_attempted_at = ? WHERE id = ?",
+                (_now_iso(), book_id),
+            )
+
+    def reset_enrichment_attempts(self) -> int:
+        """Clear enrichment_attempted_at so previously checked books can be retried."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE books SET enrichment_attempted_at = '' WHERE enrichment_attempted_at != ''"
+            )
+            return cur.rowcount
 
     def apply_book_enrichment(self, book_id: int, meta: dict[str, Any]) -> dict[str, Any] | None:
         """Fill missing cover, pages, year, description, isbn, and merge genres on a book."""
@@ -522,6 +551,7 @@ class Database:
         merged_genres = sorted(
             set(existing["genres"] or []) | set(meta.get("genres") or [])
         )[:8]
+        now = _now_iso()
         with self.connect() as conn:
             conn.execute(
                 """
@@ -532,6 +562,7 @@ class Database:
                     published_year = ?,
                     page_count = ?,
                     genres_json = ?,
+                    enrichment_attempted_at = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -542,7 +573,8 @@ class Database:
                     existing["published_year"] or meta.get("published_year"),
                     existing["page_count"] or meta.get("page_count"),
                     json.dumps(merged_genres),
-                    _now_iso(),
+                    now,
+                    now,
                     book_id,
                 ),
             )

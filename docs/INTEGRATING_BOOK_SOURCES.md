@@ -41,6 +41,11 @@ reads the JSON on stdout.
   `GET /api/sources/zlib-cli/status`.
 - **Not logged in:** the CLI exits with code 3; the source reports it and the
   next configured source is tried. `/api/fetch-epub` shows the reason in `tried[]`.
+- **Download history import:** `POST /api/import/zlib-history?shelf=to-read`
+  runs `zlib history --json --page N` and adds every downloaded book to the
+  library ([`app/services/zlib_history.py`](../app/services/zlib_history.py)).
+  Nothing is re-downloaded; the CLI's own hint (code 3 → `zlib login`,
+  code 4 → `zlib doctor`) is returned as the error detail.
 
 ## Adding a Custom Book Source
 

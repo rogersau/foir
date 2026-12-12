@@ -353,3 +353,53 @@ def test_new_gift_and_discovery_features(tmp_path: Path, monkeypatch: pytest.Mon
     fw = next(b for b in test_db.list_books() if b["title"] == "Fourth Wing")
     assert fw["cover_url"] == "https://example.com/cover.jpg"
     assert "Romantasy" in fw["genres"]
+
+
+def test_enrich_skips_attempted_and_partial_books(tmp_path: Path, monkeypatch) -> None:
+    import app.main as main_module
+    import app.services.recommender as rec_module
+
+    test_db = Database(db_path=tmp_path / "enrich_test.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    client = TestClient(main_module.app)
+
+    for title in ("Book A", "Book B", "Book C"):
+        test_db.upsert_book({"title": title, "author": "Author", "shelf": "to-read"})
+
+    seen: list[str] = []
+
+    async def fake_verify(client_arg, title="", author="", isbn=""):
+        seen.append(title)
+        if title == "Book A":
+            # Partial enrichment: cover only, still missing pages and genres
+            return {"cover_url": "https://example.com/a.jpg", "genres": [], "page_count": None}
+        if title == "Book B":
+            # No metadata found at all
+            return {"cover_url": "", "genres": [], "page_count": None}
+        return {
+            "cover_url": "https://example.com/c.jpg",
+            "genres": ["Fantasy"],
+            "page_count": 320,
+        }
+
+    monkeypatch.setattr(rec_module, "verify_and_enrich_book", fake_verify)
+
+    # First batch of 2 checks Book A (partial) and Book B (empty)
+    r1 = client.post("/api/books/enrich?limit=2").json()
+    assert r1 == {"checked": 2, "enriched": 1, "remaining": 1, "total_needing_before": 3}
+
+    # Second batch moves on to Book C instead of re-checking A or B
+    r2 = client.post("/api/books/enrich?limit=2").json()
+    assert r2 == {"checked": 1, "enriched": 1, "remaining": 0, "total_needing_before": 1}
+    assert seen == ["Book A", "Book B", "Book C"]
+
+    # Subsequent call finds nothing left to check
+    r3 = client.post("/api/books/enrich?limit=2").json()
+    assert r3 == {"checked": 0, "enriched": 0, "remaining": 0, "total_needing_before": 0}
+
+    # retry=true re-queues only books still missing metadata (A and B, not C)
+    seen.clear()
+    r4 = client.post("/api/books/enrich?limit=10&retry=true").json()
+    assert r4["checked"] == 2
+    assert r4["remaining"] == 0
+    assert seen == ["Book A", "Book B"]

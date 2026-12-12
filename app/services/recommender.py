@@ -18,6 +18,7 @@ from app.models import (
     RecommendationResponse,
     TbrPickRequest,
 )
+from app.services.hardcover import discover_hardcover_candidates, is_hardcover_configured
 from app.services.metadata import search_catalog, verify_and_enrich_book
 from app.services.profile import build_taste_profile, format_profile_for_prompt
 from app.sources.base import BookQuery
@@ -205,6 +206,7 @@ async def _metadata_fallback_candidates(
                     "title": h["title"],
                     "author": h["author"],
                     "isbn": h.get("isbn", ""),
+                    "blurb": h.get("description", ""),
                     "reason": ". ".join(reason_bits) + ". (Add an LLM API key in Settings for deep trope-aware pitches!)",
                     "matched_tropes": req.tropes[:3],
                 }
@@ -225,8 +227,26 @@ async def get_recommendations(
 
     profile = build_taste_profile(db)
     provider = resolve_llm_provider(db)
+    hardcover_active = is_hardcover_configured(db)
     warning = ""
     raw_candidates: list[dict[str, Any]] = []
+    hardcover_candidates: list[dict[str, Any]] = []
+    hardcover_by_key: dict[str, dict[str, Any]] = {}
+
+    if hardcover_active:
+        try:
+            hardcover_candidates = await discover_hardcover_candidates(
+                db,
+                req,
+                [a["author"] for a in profile.top_authors],
+                exclude_keys,
+                exclude_titles_lower,
+                limit=max(req.count * 2, 16),
+            )
+            for hc in hardcover_candidates:
+                hardcover_by_key[normalize_key(hc["title"], hc["author"])] = hc
+        except Exception as exc:
+            warning = f"Hardcover live lookup failed ({exc})."
 
     if provider != "none":
         current_year = datetime.now().year
@@ -236,8 +256,9 @@ async def get_recommendations(
             f"{current_year}, never unreleased or invented books). "
             "Never recommend any book on the reader's excluded list. "
             "Respond ONLY with valid JSON: an array of objects with keys: "
-            '"title" (string), "author" (string), "reason" (2-3 crisp sentences explaining '
-            'why it hits their exact tropes & vibe without spoilers), and '
+            '"title" (string), "author" (string), '
+            '"blurb" (2-3 sentence engaging back-cover plot summary without spoilers), '
+            '"reason" (2 crisp sentences explaining why it hits their exact tropes & vibe), and '
             '"matched_tropes" (array of 2-5 short trope strings).'
         )
 
@@ -267,6 +288,28 @@ async def get_recommendations(
             user_parts.append("Constraint: Standalone books ONLY (not part of an ongoing series).")
         if req.completed_series_only:
             user_parts.append("Constraint: If it's a series, it MUST be a completed series or standalone.")
+        if req.new_releases_only:
+            user_parts.append(
+                f"Constraint: NEW RELEASES ONLY (published in {current_year - 1}–{current_year})."
+            )
+
+        if hardcover_candidates:
+            hc_lines = []
+            for hc in hardcover_candidates[:16]:
+                yr = f" ({hc['published_year']})" if hc.get("published_year") else ""
+                tags = ", ".join((hc.get("genres") or [])[:3] + (hc.get("moods") or [])[:3])
+                tag_str = f" [{tags}]" if tags else ""
+                hc_lines.append(f'- "{hc["title"]}" by {hc["author"] or "Unknown"}{yr}{tag_str}')
+            if req.new_releases_only:
+                user_parts.append(
+                    "\nLive Hardcover New Releases (prefer picking from this verified list of recent books):\n"
+                    + "\n".join(hc_lines)
+                )
+            else:
+                user_parts.append(
+                    "\nLive Hardcover Recent & Trending Candidates (you may include any great fits from here alongside your own picks):\n"
+                    + "\n".join(hc_lines)
+                )
 
         if req.use_taste_profile:
             profile_text = format_profile_for_prompt(profile)
@@ -289,25 +332,45 @@ async def get_recommendations(
             if isinstance(parsed, list):
                 for item in parsed:
                     if isinstance(item, dict) and item.get("title"):
-                        raw_candidates.append(item)
+                        # Merge live Hardcover metadata if this title came from Hardcover
+                        hc_match = hardcover_by_key.get(
+                            normalize_key(str(item.get("title") or ""), str(item.get("author") or ""))
+                        )
+                        if hc_match:
+                            merged = dict(hc_match)
+                            merged.update({k: v for k, v in item.items() if v})
+                            raw_candidates.append(merged)
+                        else:
+                            raw_candidates.append(item)
+            if raw_candidates and hardcover_candidates:
+                provider = f"{provider}+hardcover"
         except Exception as exc:
-            warning = (
-                f"LLM provider '{provider}' failed ({exc}); fell back to free catalog search."
-            )
-            provider = "metadata-fallback"
+            if hardcover_candidates:
+                warning = f"LLM provider '{provider}' failed ({exc}); fell back to live Hardcover catalog."
+                provider = "hardcover"
+                raw_candidates = hardcover_candidates
+            else:
+                warning = (
+                    f"LLM provider '{provider}' failed ({exc}); fell back to free catalog search."
+                )
+                provider = "metadata-fallback"
 
     if not raw_candidates:
-        if provider == "none":
-            provider = "metadata-fallback"
-            warning = (
-                "Running in free catalog search mode (Open Library + Google Books). "
-                "Add an OpenAI, Anthropic, Gemini, or local Ollama model in Settings for deep trope-level recommendations."
+        if hardcover_candidates:
+            provider = "hardcover"
+            raw_candidates = hardcover_candidates
+        else:
+            if provider == "none":
+                provider = "metadata-fallback"
+                warning = (
+                    "Running in free catalog search mode (Open Library + Google Books). "
+                    "Add a Hardcover API key (for live new releases) or an LLM key in Settings for deeper recommendations."
+                )
+            raw_candidates = await _metadata_fallback_candidates(
+                req,
+                [a["author"] for a in profile.top_authors],
+                exclude_keys,
             )
-        raw_candidates = await _metadata_fallback_candidates(
-            req,
-            [a["author"] for a in profile.top_authors],
-            exclude_keys,
-        )
 
     # Deduplicate against already read / dismissed
     filtered: list[dict[str, Any]] = []
@@ -326,12 +389,35 @@ async def get_recommendations(
     async def enrich_one(
         client: httpx.AsyncClient, cand: dict[str, Any]
     ) -> BookRecommendation:
-        meta = await verify_and_enrich_book(
-            client,
-            title=str(cand.get("title") or "").strip(),
-            author=str(cand.get("author") or "").strip(),
-            isbn=str(cand.get("isbn") or "").strip(),
-        )
+        if cand.get("verified") and cand.get("cover_url") and cand.get("blurb"):
+            meta = {
+                "title": str(cand.get("title") or "").strip(),
+                "author": str(cand.get("author") or "").strip(),
+                "isbn": str(cand.get("isbn") or "").strip(),
+                "published_year": cand.get("published_year"),
+                "page_count": cand.get("page_count"),
+                "cover_url": str(cand.get("cover_url") or "").strip(),
+                "description": str(cand.get("blurb") or "").strip(),
+                "genres": list(cand.get("genres") or [])[:6],
+                "verified": True,
+            }
+        else:
+            meta = await verify_and_enrich_book(
+                client,
+                title=str(cand.get("title") or "").strip(),
+                author=str(cand.get("author") or "").strip(),
+                isbn=str(cand.get("isbn") or "").strip(),
+            )
+            if cand.get("cover_url") and not meta["cover_url"]:
+                meta["cover_url"] = str(cand["cover_url"]).strip()
+            if cand.get("published_year") and not meta["published_year"]:
+                meta["published_year"] = cand["published_year"]
+            if cand.get("page_count") and not meta["page_count"]:
+                meta["page_count"] = cand["page_count"]
+            if cand.get("genres") and not meta["genres"]:
+                meta["genres"] = list(cand["genres"])[:6]
+            if cand.get("verified"):
+                meta["verified"] = True
         sources = await find_all_options(
             BookQuery(
                 title=meta["title"],
@@ -348,7 +434,7 @@ async def get_recommendations(
             published_year=meta["published_year"],
             page_count=meta["page_count"],
             cover_url=meta["cover_url"],
-            description=meta["description"],
+            description=meta["description"] or str(cand.get("blurb") or "").strip(),
             reason=str(cand.get("reason") or "").strip(),
             matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
             genres=meta["genres"],
@@ -591,12 +677,16 @@ async def pick_from_tbr(db: Database, req: TbrPickRequest) -> RecommendationResp
     )
 
 
-async def enrich_library_books(db: Database, limit: int = 20) -> dict[str, int]:
+async def enrich_library_books(
+    db: Database, limit: int = 20, retry: bool = False
+) -> dict[str, int]:
     """Backfill missing covers, page counts, and genres for imported books."""
     limit = max(1, min(limit, 50))
+    if retry:
+        db.reset_enrichment_attempts()
     candidates, total_before = db.list_books_needing_enrichment(limit=limit)
     if not candidates:
-        return {"checked": 0, "enriched": 0, "remaining": 0}
+        return {"checked": 0, "enriched": 0, "remaining": 0, "total_needing_before": 0}
 
     sem = asyncio.Semaphore(5)
     enriched = 0
@@ -612,6 +702,7 @@ async def enrich_library_books(db: Database, limit: int = 20) -> dict[str, int]:
             if meta.get("cover_url") or meta.get("genres") or meta.get("page_count"):
                 db.apply_book_enrichment(book["id"], meta)
                 return True
+            db.mark_book_enrichment_attempted(book["id"])
             return False
 
     async with httpx.AsyncClient() as client:

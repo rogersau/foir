@@ -92,6 +92,7 @@ class RecommendationRequest(BaseModel):
     avoid_warnings: list[str] = Field(default_factory=list)
     standalone_only: bool = False
     completed_series_only: bool = False
+    new_releases_only: bool = False
     use_taste_profile: bool = True
     count: int = Field(default=6, ge=1, le=12)
 
@@ -190,6 +191,7 @@ class AppSettingsUpdate(BaseModel):
     gemini_model: str | None = None
     ollama_base_url: str | None = None
     ollama_model: str | None = None
+    hardcover_api_key: str | None = None
     amazon_domain: str | None = None
     opds_url: str | None = None
     opds_urls: str | None = None

@@ -10,11 +10,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="FOIR" />
-  <meta name="theme-color" id="theme-color-meta" content="#f2efe8" />
+  <meta name="theme-color" id="theme-color-meta" content="#f3f0e8" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,12 +24,19 @@
       var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.getElementById("theme-color-meta");
-      if (meta) meta.setAttribute("content", theme === "dark" ? "#161513" : "#f2efe8");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
     })();
   </script>
 </head>
 <body>
   <header class="topbar">
+    <div class="statusbar" aria-hidden="true">
+      <div class="statusbar-inner">
+        <span id="status-left">FOIR</span>
+        <span class="status-center">Do not disturb</span>
+        <span class="status-right"><span id="status-clock">--:--</span><span class="battery"></span></span>
+      </div>
+    </div>
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">§</div>
@@ -41,11 +48,27 @@
 
       <div class="header-controls">
         <nav class="nav-tabs" role="tablist">
-          <button class="nav-tab active" data-tab="discover" role="tab">Find a Book</button>
-          <button class="nav-tab" data-tab="shelves" role="tab">My Shelves <span class="badge" id="nav-count">0</span></button>
-          <button class="nav-tab" data-tab="import" role="tab">Import History</button>
-          <button class="nav-tab" data-tab="profile" role="tab">Taste Profile</button>
-          <button class="nav-tab" data-tab="settings" role="tab">Settings</button>
+          <button class="nav-tab active" data-tab="discover" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            <span class="tab-long">Find a Book</span><span class="tab-short">Find</span>
+          </button>
+          <button class="nav-tab" data-tab="shelves" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h3v15H5zM10 4.5h3v15h-3zM15.2 5.3l2.9-.8 3.6 14.4-2.9.8z"/><path d="M3 19.5h18"/></svg>
+            <span class="tab-long">My Shelves</span><span class="tab-short">Shelves</span>
+            <span class="badge" id="nav-count">0</span>
+          </button>
+          <button class="nav-tab" data-tab="import" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+            <span class="tab-long">Import History</span><span class="tab-short">Import</span>
+          </button>
+          <button class="nav-tab" data-tab="profile" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7.5-4.4-7.5-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7.5 2.3c0 5.2-7.5 9.6-7.5 9.6z"/></svg>
+            <span class="tab-long">Taste Profile</span><span class="tab-short">Taste</span>
+          </button>
+          <button class="nav-tab" data-tab="settings" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/></svg>
+            <span class="tab-long">Settings</span><span class="tab-short">Settings</span>
+          </button>
         </nav>
         <button type="button" class="theme-toggle" id="theme-toggle-btn" title="Switch between Paper and Night Reading mode" aria-label="Toggle dark mode">
           <span id="theme-toggle-icon">☾</span>
@@ -71,7 +94,7 @@
       <div class="hero-card">
         <div class="hero-head">
           <div class="eyebrow">Chapter I · Discovery</div>
-          <h2>What are you in the mood to disappear into?</h2>
+          <h2>What are you in the mood to <em>disappear into?</em></h2>
           <p class="muted">
             Select your tropes, load a saved mood, or let FOIR pick something already waiting on your To Be Read shelf.
           </p>
@@ -89,107 +112,111 @@
         <div class="trope-section">
           <div class="section-label-row">
             <label class="field-label">Tropes &amp; Vibes</label>
-            <button type="button" class="link-btn" id="clear-tropes-btn">Clear selected</button>
+            <button type="button" class="link-btn hidden" id="clear-tropes-btn">Clear all</button>
           </div>
+          <div class="trope-tabs" id="trope-tabs" role="tablist"></div>
           <div id="trope-groups" class="trope-groups"></div>
-
           <div class="custom-chip-row">
             <input
               type="text"
               id="custom-trope-input"
-              placeholder="Add any custom trope (e.g. 'touch her and die', 'scottish highlands', 'heist') and press Enter..."
+              class="chip-input"
+              placeholder="+ Add your own trope"
+              enterkeyhint="done"
             />
-            <button type="button" class="btn btn-secondary" id="add-trope-btn">+ Add Trope</button>
+            <button type="button" class="link-btn" id="add-trope-btn">Add</button>
           </div>
           <div id="selected-tropes-bar" class="selected-bar hidden"></div>
         </div>
 
-        <!-- Avoid / Content-Warning Guardrails -->
-        <div class="avoid-section">
-          <div class="section-label-row">
-            <label class="field-label">Avoid / Content Warnings (Hard No's)</label>
-            <button type="button" class="link-btn" id="clear-warnings-btn">Clear</button>
-          </div>
-          <div id="warning-chips" class="trope-group-row"></div>
-        </div>
-
-        <div class="two-col">
-          <div class="field-group">
-            <label class="field-label" for="similar-books-input">Books you've been loving lately</label>
-            <input
-              type="text"
-              id="similar-books-input"
-              placeholder="Comma-separated (e.g. Fourth Wing, The Night Circus)"
-            />
-            <div id="quick-loved-books" class="quick-picks"></div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="similar-authors-input">Authors you enjoy</label>
-            <input
-              type="text"
-              id="similar-authors-input"
-              placeholder="Comma-separated (e.g. Emily Henry, Sarah J. Maas, T. Kingfisher)"
-            />
-            <div id="quick-fav-authors" class="quick-picks"></div>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <label class="field-label" for="mood-prompt-input">Describe the exact vibe (optional)</label>
+        <div class="field-group vibe-field">
+          <label class="field-label" for="mood-prompt-input">Or describe the vibe</label>
           <textarea
             id="mood-prompt-input"
             rows="2"
-            placeholder="e.g. Cozy fantasy with witty banter, found family, a grumpy hero who secretly bakes, and zero cliffhangers..."
+            placeholder="Cozy fantasy with witty banter, a grumpy hero who secretly bakes, and zero cliffhangers..."
           ></textarea>
         </div>
 
-        <div class="options-bar">
-          <label class="inline-field">
-            <span>Spice</span>
-            <select id="spice-select">
-              <option value="any">Any</option>
-              <option value="none / closed door">No spice / Closed door</option>
-              <option value="mild / fade to black">Mild / Fade to black</option>
-              <option value="medium / open door">Medium / Open door</option>
-              <option value="high / spicy">High / Very spicy</option>
-            </select>
-          </label>
+        <details class="refine" id="refine-panel">
+          <summary>
+            <span class="refine-title">Fine-tune</span>
+            <span class="refine-summary" id="refine-summary">Any spice · any length · 6 books</span>
+          </summary>
 
-          <label class="inline-field">
-            <span>Length</span>
-            <select id="length-select">
-              <option value="any">Any</option>
-              <option value="short">Short (&lt; 300p)</option>
-              <option value="medium">Medium (300–450p)</option>
-              <option value="long">Chunky (450p+)</option>
-            </select>
-          </label>
+          <div class="refine-body">
+            <!-- Avoid / Content-Warning Guardrails -->
+            <div class="avoid-section">
+              <div class="section-label-row">
+                <label class="field-label">Hard no's</label>
+                <button type="button" class="link-btn" id="clear-warnings-btn">Clear</button>
+              </div>
+              <div id="warning-chips" class="trope-group-row"></div>
+            </div>
 
-          <label class="inline-field">
-            <span>Count</span>
-            <select id="count-select">
-              <option value="4">4 books</option>
-              <option value="6" selected>6 books</option>
-              <option value="9">9 books</option>
-            </select>
-          </label>
+            <div class="refine-grid">
+              <label class="field-group">
+                <span class="field-label">Spice</span>
+                <select id="spice-select">
+                  <option value="any">Any</option>
+                  <option value="none / closed door">No spice / Closed door</option>
+                  <option value="mild / fade to black">Mild / Fade to black</option>
+                  <option value="medium / open door">Medium / Open door</option>
+                  <option value="high / spicy">High / Very spicy</option>
+                </select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Length</span>
+                <select id="length-select">
+                  <option value="any">Any</option>
+                  <option value="short">Short (&lt; 300p)</option>
+                  <option value="medium">Medium (300–450p)</option>
+                  <option value="long">Chunky (450p+)</option>
+                </select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">How many</span>
+                <select id="count-select">
+                  <option value="4">4 books</option>
+                  <option value="6" selected>6 books</option>
+                  <option value="9">9 books</option>
+                </select>
+              </label>
+            </div>
 
-          <label class="checkbox-pill">
-            <input type="checkbox" id="standalone-check" />
-            <span>Standalone only</span>
-          </label>
+            <div class="refine-checks">
+              <label class="checkbox-pill">
+                <input type="checkbox" id="standalone-check" />
+                <span>Standalone only</span>
+              </label>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="completed-check" />
+                <span>Completed series only</span>
+              </label>
+              <label class="checkbox-pill" title="Prioritize recently published books (works best with Hardcover configured)">
+                <input type="checkbox" id="new-releases-check" />
+                <span>New releases only</span>
+              </label>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="use-profile-check" checked />
+                <span>Use my Taste Profile</span>
+              </label>
+            </div>
 
-          <label class="checkbox-pill">
-            <input type="checkbox" id="completed-check" />
-            <span>Completed series only</span>
-          </label>
-
-          <label class="checkbox-pill">
-            <input type="checkbox" id="use-profile-check" checked />
-            <span>Use my Taste Profile</span>
-          </label>
-        </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label" for="similar-books-input">Books you've been loving lately</label>
+                <input type="text" id="similar-books-input" placeholder="e.g. Fourth Wing, The Night Circus" />
+                <div id="quick-loved-books" class="quick-picks"></div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="similar-authors-input">Authors you enjoy</label>
+                <input type="text" id="similar-authors-input" placeholder="e.g. Emily Henry, T. Kingfisher" />
+                <div id="quick-fav-authors" class="quick-picks"></div>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div class="cta-row">
           <div class="cta-buttons">
@@ -258,13 +285,43 @@
         <div>
           <div class="eyebrow">Chapter III · Archives</div>
           <h2>Import Reading History</h2>
-          <p class="muted">Bring in your Goodreads and Amazon Kindle history to build your taste profile and prevent repeat suggestions.</p>
+          <p class="muted">Bring in your Goodreads, Amazon Kindle, and Z-Library history to build your taste profile and prevent repeat suggestions.</p>
         </div>
       </div>
 
       <div id="import-banner" class="banner hidden"></div>
 
       <div class="import-grid">
+        <div class="card import-card featured-import">
+          <div class="card-badge">Live API Sync · New Releases &amp; Shelves</div>
+          <h3>Hardcover.app Library Sync</h3>
+          <p class="muted">Pulls your Read, Want to Read, Currently Reading, and DNF shelves plus ratings directly from your Hardcover account (add your API token in <strong>Settings</strong> first).</p>
+          <button type="button" id="hardcover-sync-btn" class="btn btn-primary">↻ Sync Hardcover Library</button>
+        </div>
+
+        <div class="card import-card featured-import">
+          <div class="card-badge">Download History · zlib CLI</div>
+          <h3>Z-Library Download History</h3>
+          <p class="muted">Adds every book in your Z-Library download history to your library. Nothing is downloaded again, and FOIR never sees your password — the <code>zlib</code> CLI answers from the session saved by <code>zlib login</code>.</p>
+          <details class="how-to">
+            <summary>How to connect Z-Library</summary>
+            <ol>
+              <li>Find a reachable domain: <code>docker compose exec foir zlib doctor</code></li>
+              <li>Log in once: <code>docker compose exec foir zlib login --domain https://…</code> (or <code>zlib login</code> on the host).</li>
+              <li>Come back here and import.</li>
+            </ol>
+          </details>
+          <div class="row-between">
+            <select id="zlib-history-shelf" style="width:auto;" aria-label="Shelf for imported books">
+              <option value="to-read">Mark as To Be Read</option>
+              <option value="read">Mark as Read</option>
+              <option value="currently-reading">Currently Reading</option>
+            </select>
+            <button type="button" id="zlib-history-sync-btn" class="btn btn-primary">↻ Import Z-Library History</button>
+          </div>
+          <p class="small muted">Downloading a book isn't reading it, so imports land on To Be Read by default; books already marked Read stay Read.</p>
+        </div>
+
         <div class="card import-card featured-import">
           <div class="card-badge">Recommended · Includes Star Ratings</div>
           <h3>Goodreads CSV Export</h3>
@@ -560,6 +617,21 @@
               <input type="text" id="set-ollama-model" placeholder="llama3.1" />
             </div>
           </div>
+
+          <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.4rem 0;" />
+          <div class="field-group">
+            <label class="field-label">
+              Hardcover.app API Token (Live New Releases &amp; Shelf Sync)
+              <span class="secret-badge" id="badge-hardcover_api_key"></span>
+            </label>
+            <input type="password" id="set-hardcover-key" placeholder="Paste your Hardcover Bearer token (leave blank to keep existing)" />
+            <div class="row-between" style="margin-top: 0.4rem; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="small muted" id="hardcover-status-text">
+                Get a free token at <a href="https://hardcover.app/account/api" target="_blank" rel="noopener">hardcover.app/account/api</a>. Works with or without an LLM.
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" id="test-hardcover-btn">Test Hardcover</button>
+            </div>
+          </div>
         </div>
 
         <div class="stack">
@@ -649,7 +721,8 @@
   <footer class="colophon">
     <div class="colophon-inner">
       <span id="colophon-left">FOIR · FUCK OFF, I'M READING</span>
-      <span>E-INK EDITION · DO NOT DISTURB</span>
+      <span class="colophon-folio">— ❦ —</span>
+      <span>E-Ink Edition · Do Not Disturb</span>
     </div>
   </footer>
 

@@ -5,7 +5,9 @@ downloads all live in ``~/.config/zlib`` on the machine running FOIR. This
 source only shells out to the binary in its non-interactive JSON mode:
 
 - ``zlib search "<title author>" --json --count N --ext epub`` for candidates,
-- ``zlib download "<id:hash>" --dir <tmp> --json`` for the file itself.
+- ``zlib download "<id:hash>" --dir <tmp> --json`` for the file itself,
+- ``zlib history --json --page N`` for the account's download history
+  (``fetch_history_page``, used by ``app/services/zlib_history.py``).
 
 Credentials never pass through FOIR: log in once with ``zlib login`` (see the
 README). A missing binary, a logged-out session or an unreachable domain makes
@@ -42,6 +44,9 @@ from app.sources.base import BookQuery, BookSource
 SEARCH_RESULT_COUNT = 10
 SEARCH_TIMEOUT_SECONDS = 45.0
 DOWNLOAD_TIMEOUT_SECONDS = 600.0
+# A history page may also fetch book details for entries that lack a format or
+# size, so it gets a little longer than a search.
+HISTORY_TIMEOUT_SECONDS = 60.0
 # Candidate must clear this bar to be offered (the caller re-checks strictly
 # against the EPUB's own metadata before serving the file).
 MIN_CANDIDATE_SCORE = 0.5
@@ -372,6 +377,25 @@ class ZlibCliSource(BookSource):
                 )
             name = saved.name if saved.name.lower().endswith(".epub") else f"{saved.name}.epub"
             return saved.read_bytes(), name
+
+
+async def fetch_history_page(binary: str, page: int) -> dict[str, Any]:
+    """One page of `zlib history --json` as the CLI's JSON document.
+
+    Raises ZlibCliError with the CLI's own hint (run `zlib login` /
+    `zlib doctor`) when the command fails. Unlike a search, this never answers
+    from the "not logged in" cache: it only runs when the user asks for it.
+    """
+    with tempfile.TemporaryDirectory(prefix="foir-zlib-history-") as workdir:
+        exit_code, stdout, stderr = await _run(
+            binary,
+            ["history", "--json", "--page", str(page)],
+            timeout=HISTORY_TIMEOUT_SECONDS,
+            cwd=workdir,
+        )
+    if exit_code != 0:
+        _raise_for_exit(exit_code, stderr, "history")
+    return _parse_json(stdout)
 
 
 async def zlib_cli_status(db: Database) -> dict[str, Any]:

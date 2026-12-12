@@ -23,6 +23,7 @@ from app.models import (
     SavedMoodCreate,
     SavedMoodOut,
     SendToKindleRequest,
+    ShelfType,
     TasteProfileOut,
     TasteProfilePreferences,
     TbrPickRequest,
@@ -36,6 +37,11 @@ from app.services.importers import (
 )
 from app.services.book_code import code_matches_identifiers, detect_book_code
 from app.services.epub_validation import validate_epub
+from app.services.hardcover import (
+    is_hardcover_configured,
+    sync_hardcover_library,
+    test_hardcover_connection,
+)
 from app.services.kindle_delivery import _sanitize_filename, send_epub_to_kindle
 from app.services.matching import match_score
 from app.services.metadata import search_catalog
@@ -47,6 +53,7 @@ from app.services.recommender import (
     pick_from_tbr,
     resolve_llm_provider,
 )
+from app.services.zlib_history import DEFAULT_MAX_PAGES, MAX_PAGES_LIMIT, sync_zlib_history
 from app.sources.base import BookQuery
 from app.sources.registry import (
     fetch_order_sources,
@@ -54,13 +61,14 @@ from app.sources.registry import (
     get_source,
     list_sources_info,
 )
-from app.sources.zlib_cli import zlib_cli_status
+from app.sources.zlib_cli import ZlibCliError, zlib_cli_status
 
 STATIC_DIR = Path(__file__).parent / "static"
 SECRET_KEYS = {
     "openai_api_key",
     "anthropic_api_key",
     "gemini_api_key",
+    "hardcover_api_key",
     "opds_password",
     "smtp_password",
     "mirror_cookie",
@@ -78,6 +86,7 @@ async def health() -> dict[str, Any]:
         "status": "ok",
         "app": settings.app_name,
         "llm_provider": resolve_llm_provider(db),
+        "hardcover_configured": is_hardcover_configured(db),
         "sources": list_sources_info(db),
     }
 
@@ -119,8 +128,11 @@ async def catalog_search(q: str = Query(..., min_length=1)) -> list[dict[str, An
 
 
 @app.post("/api/books/enrich")
-async def enrich_books(limit: int = Query(default=20, ge=1, le=50)) -> dict[str, int]:
-    return await enrich_library_books(db, limit=limit)
+async def enrich_books(
+    limit: int = Query(default=20, ge=1, le=50),
+    retry: bool = Query(default=False),
+) -> dict[str, int]:
+    return await enrich_library_books(db, limit=limit, retry=retry)
 
 
 # ---------- Imports ----------
@@ -149,6 +161,21 @@ async def upload_storygraph(file: UploadFile = File(...)) -> ImportResult:
     return import_storygraph_csv(db, content)
 
 
+@app.get("/api/hardcover/status")
+async def hardcover_status() -> dict[str, Any]:
+    return await test_hardcover_connection(db)
+
+
+@app.post("/api/import/hardcover", response_model=ImportResult)
+async def import_hardcover() -> ImportResult:
+    try:
+        return await sync_hardcover_library(db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Hardcover sync failed: {exc}") from exc
+
+
 @app.post("/api/import/clippings", response_model=ImportResult)
 async def upload_clippings(file: UploadFile = File(...)) -> ImportResult:
     content = await file.read()
@@ -165,6 +192,28 @@ async def upload_quick_list(
     if not text.strip():
         raise HTTPException(status_code=400, detail="Please enter at least one book.")
     return import_quick_list(db, text, shelf=shelf)
+
+
+@app.post("/api/import/zlib-history", response_model=ImportResult)
+async def import_zlib_history(
+    shelf: ShelfType = Query(default="to-read"),
+    max_pages: int = Query(default=DEFAULT_MAX_PAGES, ge=1, le=MAX_PAGES_LIMIT),
+) -> ImportResult:
+    """Import the Z-Library account's download history via `zlib history --json`.
+
+    Nothing is downloaded again and no credential passes through FOIR: the CLI
+    answers from the session saved by `zlib login`.
+    """
+    try:
+        return await sync_zlib_history(db, shelf=shelf, max_pages=max_pages)
+    except (ValueError, ZlibCliError) as exc:
+        # Both carry a hint the user can act on (enable the CLI, `zlib login`,
+        # `zlib doctor`), so the reason is shown verbatim in the import banner.
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Z-Library history import failed: {exc}"
+        ) from exc
 
 
 # ---------- Taste Profile ----------
@@ -474,6 +523,7 @@ async def get_settings() -> dict[str, Any]:
         "gemini_model",
         "ollama_base_url",
         "ollama_model",
+        "hardcover_api_key",
         "amazon_domain",
         "opds_url",
         "opds_urls",
@@ -498,7 +548,10 @@ async def get_settings() -> dict[str, Any]:
         "smtp_from_email",
         "smtp_use_tls",
     ]
-    out: dict[str, Any] = {"effective_llm_provider": resolve_llm_provider(db)}
+    out: dict[str, Any] = {
+        "effective_llm_provider": resolve_llm_provider(db),
+        "hardcover_configured": is_hardcover_configured(db),
+    }
     for k in keys:
         val = get_effective_setting(db, k)
         if k in SECRET_KEYS:

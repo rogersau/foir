@@ -105,6 +105,15 @@ ZLIB_DOMAIN=https://z-lib.gd # passed to the CLI; it otherwise uses the login's 
 ZLIB_PROXY=http://host.docker.internal:7890
 ```
 
+**Import your download history:** the Import tab's **Z-Library Download
+History** card (or `POST /api/import/zlib-history?shelf=to-read`) runs
+`zlib history --json` page by page and adds every book you downloaded to your
+library. Nothing is downloaded again. Downloads land on To Be Read by default
+(`shelf=read` marks them Read, dated by the Z-Library download date), and a book
+already marked Read is never downgraded. `max_pages` (default 20, the most
+recent 1,000 downloads) bounds how far back it reaches; importing twice only
+updates what is already there.
+
 Local development: install the CLI on your machine (`brew install heartleo/tap/zlib-cli`,
 or the [install script](https://github.com/heartleo/zlib#install)), run
 `zlib login`, and start FOIR — the binary is found on `PATH`.

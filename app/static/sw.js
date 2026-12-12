@@ -1,5 +1,5 @@
 /* Minimal FOIR service worker enabling Home Screen PWA install while keeping API calls live. */
-const CACHE = "foir-shell-v1";
+const CACHE = "foir-shell-v2";
 const SHELL = ["/", "/static/styles.css", "/static/app.js", "/static/icon.svg", "/static/manifest.json"];
 
 self.addEventListener("install", (event) => {

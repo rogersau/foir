@@ -1,8 +1,9 @@
-"""Book metadata lookup and publication verification via Open Library and Google Books."""
+"""Book metadata lookup, blurb fetching, and publication verification via Open Library and Google Books."""
 
 from __future__ import annotations
 
 import asyncio
+import html
 import re
 from datetime import datetime
 from typing import Any
@@ -27,6 +28,58 @@ def _clean_isbn(raw: str) -> str:
     return re.sub(r"[^0-9Xx]", "", raw or "")
 
 
+def clean_blurb(raw: Any, max_len: int = 900) -> str:
+    """Normalize book blurbs from Open Library / Google Books into clean readable prose."""
+    if not raw:
+        return ""
+    if isinstance(raw, dict):
+        text = str(raw.get("value") or "")
+    elif isinstance(raw, list):
+        text = " ".join(str(x) for x in raw if x)
+    else:
+        text = str(raw)
+
+    text = html.unescape(text)
+    # Remove HTML tags
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</p\s*>", "\n\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    # Strip Open Library markdown reference footers like "----------\n[1]: https://..."
+    text = re.split(r"\n\s*-{3,}\s*\n", text)[0]
+    text = re.sub(r"\[\d+\]:\s*https?://\S+", "", text)
+    # Replace markdown links [text](url) or [text][1] with plain text
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\[\d+\]", r"\1", text)
+    # Collapse excessive whitespace while preserving paragraphs
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+
+    if len(text) > max_len:
+        cut = text[:max_len].rsplit(" ", 1)[0].rstrip(",;:")
+        text = cut + "…"
+    return text
+
+
+async def _fetch_open_library_work_blurb(
+    client: httpx.AsyncClient, work_key: str
+) -> str:
+    """Fetch the back-cover blurb from Open Library's /works/{id}.json endpoint."""
+    if not work_key or not work_key.startswith("/works/"):
+        return ""
+    try:
+        resp = await client.get(
+            f"https://openlibrary.org{work_key}.json",
+            headers={"User-Agent": USER_AGENT},
+            timeout=5.0,
+        )
+        if resp.status_code != 200:
+            return ""
+        data = resp.json()
+        return clean_blurb(data.get("description"))
+    except Exception:
+        return ""
+
+
 async def lookup_google_books(
     client: httpx.AsyncClient,
     title: str = "",
@@ -49,24 +102,32 @@ async def lookup_google_books(
     if not q_parts:
         return None
 
-    params: dict[str, Any] = {"q": " ".join(q_parts), "maxResults": 3}
-    if settings.google_books_api_key:
-        params["key"] = settings.google_books_api_key
-
-    try:
+    async def _run(q: str) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"q": q, "maxResults": 3}
+        if settings.google_books_api_key:
+            params["key"] = settings.google_books_api_key
         resp = await client.get(
             "https://www.googleapis.com/books/v1/volumes",
             params=params,
             timeout=8.0,
         )
         if resp.status_code != 200:
-            return None
-        data = resp.json()
-        items = data.get("items") or []
+            return []
+        return resp.json().get("items") or []
+
+    try:
+        items = await _run(" ".join(q_parts))
+        if not items and title and not cleaned_isbn and not query:
+            items = await _run(f"{title} {author}".strip())
         if not items:
             return None
 
-        info = items[0].get("volumeInfo") or {}
+        # Prefer an item that actually has a description
+        chosen = next(
+            (it for it in items if (it.get("volumeInfo") or {}).get("description")),
+            items[0],
+        )
+        info = chosen.get("volumeInfo") or {}
         found_isbn = ""
         for ident in info.get("industryIdentifiers") or []:
             if ident.get("type") == "ISBN_13":
@@ -92,7 +153,7 @@ async def lookup_google_books(
             "published_year": _extract_year(info.get("publishedDate")),
             "page_count": info.get("pageCount"),
             "cover_url": cover,
-            "description": (info.get("description") or "")[:900],
+            "description": clean_blurb(info.get("description")),
             "genres": (info.get("categories") or [])[:5],
             "verified": True,
         }
@@ -105,9 +166,13 @@ async def lookup_open_library(
     title: str = "",
     author: str = "",
     isbn: str = "",
+    fetch_blurb: bool = True,
 ) -> dict[str, Any] | None:
-    """Query Open Library Search API for book metadata and cover."""
-    params: dict[str, Any] = {"limit": 3}
+    """Query Open Library Search API + Works JSON for book metadata, cover, and blurb."""
+    params: dict[str, Any] = {
+        "limit": 3,
+        "fields": "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,isbn,subject,first_sentence",
+    }
     cleaned_isbn = _clean_isbn(isbn)
     if cleaned_isbn:
         params["isbn"] = cleaned_isbn
@@ -116,7 +181,7 @@ async def lookup_open_library(
             params["title"] = title
         if author:
             params["author"] = author
-    if len(params) == 1:
+    if len(params) == 2:
         return None
 
     try:
@@ -128,7 +193,7 @@ async def lookup_open_library(
         )
         if resp.status_code != 200:
             return None
-        docs = (resp.json().get("docs") or [])
+        docs = resp.json().get("docs") or []
         if not docs:
             return None
         doc = docs[0]
@@ -142,6 +207,14 @@ async def lookup_open_library(
         isbn13 = next((i for i in isbns if len(i) == 13), isbns[0] if isbns else cleaned_isbn)
         authors = doc.get("author_name") or []
         subjects = [s for s in (doc.get("subject") or [])[:8] if len(s) < 40][:5]
+
+        blurb = ""
+        work_key = doc.get("key") or ""
+        if fetch_blurb and work_key:
+            blurb = await _fetch_open_library_work_blurb(client, work_key)
+        if not blurb and doc.get("first_sentence"):
+            blurb = clean_blurb(doc.get("first_sentence"), max_len=400)
+
         return {
             "title": doc.get("title") or title,
             "author": ", ".join(authors[:2]) if authors else author,
@@ -149,7 +222,7 @@ async def lookup_open_library(
             "published_year": _extract_year(doc.get("first_publish_year")),
             "page_count": doc.get("number_of_pages_median"),
             "cover_url": cover_url,
-            "description": "",
+            "description": blurb,
             "genres": subjects,
             "verified": True,
         }
@@ -163,8 +236,8 @@ async def verify_and_enrich_book(
     author: str = "",
     isbn: str = "",
 ) -> dict[str, Any]:
-    """Enrich a book from Open Library + Google Books and verify it is published."""
-    ol_task = lookup_open_library(client, title=title, author=author, isbn=isbn)
+    """Enrich a book from Open Library + Google Books (including blurb) and verify publication."""
+    ol_task = lookup_open_library(client, title=title, author=author, isbn=isbn, fetch_blurb=True)
     gb_task = lookup_google_books(client, title=title, author=author, isbn=isbn)
     ol, gb = await asyncio.gather(ol_task, gb_task)
 
@@ -199,12 +272,13 @@ async def verify_and_enrich_book(
         if src.get("genres"):
             merged["genres"] = sorted(set(merged["genres"]) | set(src["genres"]))[:6]
 
-    # Prefer Google Books cover/description when present because it's higher quality
-    if gb:
-        if gb.get("description"):
-            merged["description"] = gb["description"]
-        if gb.get("cover_url") and not merged["cover_url"]:
-            merged["cover_url"] = gb["cover_url"]
+    # Prefer the longer / richer blurb between Google Books and Open Library
+    ol_desc = (ol or {}).get("description") or ""
+    gb_desc = (gb or {}).get("description") or ""
+    if gb_desc and len(gb_desc) >= len(ol_desc):
+        merged["description"] = gb_desc
+    elif ol_desc:
+        merged["description"] = ol_desc
 
     current_year = datetime.now().year
     if merged["published_year"] and merged["published_year"] > current_year:
@@ -214,17 +288,23 @@ async def verify_and_enrich_book(
 
 
 async def search_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
-    """Search Open Library + Google Books for manual 'Add Book' search."""
+    """Search Open Library + Google Books with blurbs for manual 'Add Book' search."""
     if not query.strip():
         return []
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
+    work_keys: list[tuple[int, str]] = []
+
     async with httpx.AsyncClient() as client:
         # Query Open Library first (generous rate limits, no key needed)
         try:
             resp = await client.get(
                 "https://openlibrary.org/search.json",
-                params={"q": query.strip(), "limit": limit},
+                params={
+                    "q": query.strip(),
+                    "limit": limit,
+                    "fields": "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,isbn,subject,first_sentence",
+                },
                 headers={"User-Agent": USER_AGENT},
                 timeout=8.0,
             )
@@ -242,6 +322,9 @@ async def search_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
                     cover_i = doc.get("cover_i")
                     isbns = doc.get("isbn") or []
                     isbn13 = next((i for i in isbns if len(i) == 13), isbns[0] if isbns else "")
+                    idx = len(results)
+                    if doc.get("key"):
+                        work_keys.append((idx, doc["key"]))
                     results.append(
                         {
                             "title": title,
@@ -254,7 +337,7 @@ async def search_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
                                 if cover_i
                                 else ""
                             ),
-                            "description": "",
+                            "description": clean_blurb(doc.get("first_sentence"), max_len=350),
                             "genres": [
                                 s for s in (doc.get("subject") or [])[:8] if len(s) < 40
                             ][:4],
@@ -262,6 +345,15 @@ async def search_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
                     )
         except Exception:
             pass
+
+        # Concurrently hydrate real Open Library work blurbs for returned hits
+        if work_keys:
+            blurbs = await asyncio.gather(
+                *(_fetch_open_library_work_blurb(client, wk) for _, wk in work_keys[:limit])
+            )
+            for (idx, _), blurb in zip(work_keys[:limit], blurbs):
+                if blurb:
+                    results[idx]["description"] = blurb
 
         # Fallback / supplement with Google Books if few results
         if len(results) < 4:
@@ -302,7 +394,7 @@ async def search_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
                                 "published_year": _extract_year(info.get("publishedDate")),
                                 "page_count": info.get("pageCount"),
                                 "cover_url": cover,
-                                "description": (info.get("description") or "")[:400],
+                                "description": clean_blurb(info.get("description"), max_len=600),
                                 "genres": (info.get("categories") or [])[:4],
                             }
                         )

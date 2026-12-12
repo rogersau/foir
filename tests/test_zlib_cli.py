@@ -1,4 +1,4 @@
-"""Tests for the zlib CLI book source (app/sources/zlib_cli.py).
+"""Tests for the zlib CLI book source and history import (app/sources/zlib_cli.py).
 
 A fake `zlib` executable stands in for the real CLI: it answers the same
 non-interactive JSON commands and exit codes.
@@ -12,6 +12,7 @@ import json
 import os
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -19,7 +20,9 @@ from fastapi.testclient import TestClient
 
 from app import main as main_module
 from app.db import Database
+from app.services import zlib_history as zh
 from app.services.epub_validation import validate_epub
+from app.services.zlib_history import sync_zlib_history
 from app.sources.base import BookQuery
 from app.sources.zlib_cli import (
     ZlibCliError,
@@ -58,6 +61,31 @@ def books(query):
     ]
 
 
+# Two pages of `zlib history --json`, newest first: an entry without a title,
+# an ASIN in the raw isbn field, a second download of the same book, and an
+# ISBN-13 written with hyphens in the raw field.
+HISTORY = [
+    [
+        {"id": "111:aaa", "name": "Pride and Prejudice", "authors": ["Jane Austen"],
+         "extension": "epub", "size": "1.2 MB", "date": "2026-08-23",
+         "isbn_13": "9780141439518", "url": "https://zlib.example/book/111",
+         "download_url": "https://zlib.example/dl/111"},
+        {"id": "222:bbb", "name": "Emma", "authors": ["Jane Austen"],
+         "extension": "epub", "date": "2026-08-20", "isbn": "B07S7CCQGL",
+         "url": "https://zlib.example/book/222"},
+        {"id": "999:zzz", "name": "", "authors": [], "date": "2026-08-19"},
+    ],
+    [
+        {"id": "111:aaa", "name": "Pride and Prejudice", "authors": ["Jane Austen"],
+         "extension": "epub", "date": "2026-01-05", "isbn_13": "9780141439518",
+         "url": "https://zlib.example/book/111"},
+        {"id": "333:ccc", "name": "Persuasion", "authors": ["Jane Austen", "Jane Austen"],
+         "extension": "pdf", "date": "2025-12-01", "isbn": "978-0-14-143968-6",
+         "url": "https://zlib.example/book/333"},
+    ],
+]
+
+
 if args[:1] == ["version"]:
     print("zlib version v9.9.9")
     sys.exit(0)
@@ -77,6 +105,18 @@ if args[:1] == ["search"]:
         sys.stderr.write("no usable domain; run zlib doctor\\n")
         sys.exit(4)
     emit({"books": books(args[1]), "page": 1, "total_pages": 1})
+    sys.exit(0)
+
+if args[:1] == ["history"]:
+    if mode == "logged_out":
+        sys.stderr.write("Not logged in. Run zlib login.\\n")
+        sys.exit(3)
+    if mode == "network":
+        sys.stderr.write("no usable domain; run zlib doctor\\n")
+        sys.exit(4)
+    page = int(args[args.index("--page") + 1]) if "--page" in args else 1
+    items = HISTORY[page - 1] if page <= len(HISTORY) else []
+    emit({"items": items, "page": page, "total_pages": len(HISTORY)})
     sys.exit(0)
 
 if args[:1] == ["download"]:
@@ -341,3 +381,170 @@ def test_fetch_epub_endpoint_uses_zlib_cli_source(
     assert r.status_code == 200, r.text
     assert r.headers["x-foir-source"] == "zlib_cli"
     assert validate_epub(r.content).valid
+
+
+# ---------- download history import ----------
+
+
+def test_history_import_walks_every_page_and_maps_fields(
+    db: Database, tmp_path: Path
+) -> None:
+    res = run(sync_zlib_history(db))
+
+    assert res.source == "zlib"
+    assert res.total_seen == 5
+    assert res.imported == 3
+    assert res.updated == 0
+    assert res.skipped == 1  # the entry without a title
+    assert calls(tmp_path) == [
+        ["history", "--json", "--page", "1"],
+        ["history", "--json", "--page", "2"],
+    ]
+    assert any("repeat download" in note for note in res.notes)
+
+    books = {b["title"]: b for b in db.list_books()}
+    assert set(books) == {"Pride and Prejudice", "Emma", "Persuasion"}
+
+    pride = books["Pride and Prejudice"]
+    assert pride["author"] == "Jane Austen"
+    assert pride["isbn"] == "9780141439518"
+    assert pride["shelf"] == "to-read"  # downloading a book is not reading it
+    assert pride["date_read"] == ""
+    assert pride["source_origin"] == "zlib"
+
+    assert books["Emma"]["isbn"] == ""  # an ASIN in the raw isbn field is not an ISBN
+    assert books["Persuasion"]["isbn"] == "9780141439686"
+    assert books["Persuasion"]["author"] == "Jane Austen"  # duplicate names collapse
+
+
+def test_history_import_as_read_uses_the_first_download_date(db: Database) -> None:
+    res = run(sync_zlib_history(db, shelf="read"))
+
+    assert res.imported == 3
+    books = {b["title"]: b for b in db.list_books()}
+    assert books["Pride and Prejudice"]["shelf"] == "read"
+    # Downloaded twice: the earlier download is the one that counts.
+    assert books["Pride and Prejudice"]["date_read"] == "2026-01-05"
+    assert books["Emma"]["date_read"] == "2026-08-20"
+    assert any("download dates" in note for note in res.notes)
+
+
+def test_history_import_keeps_books_already_marked_read(db: Database) -> None:
+    db.upsert_book(
+        {
+            "title": "Emma",
+            "author": "Jane Austen",
+            "shelf": "read",
+            "rating": 5,
+            "date_read": "2026-02-02",
+        }
+    )
+
+    res = run(sync_zlib_history(db))
+
+    assert (res.imported, res.updated) == (2, 1)
+    emma = next(b for b in db.list_books() if b["title"] == "Emma")
+    assert emma["shelf"] == "read"
+    assert emma["rating"] == 5
+    assert emma["date_read"] == "2026-02-02"
+
+
+def test_history_import_is_idempotent(db: Database) -> None:
+    run(sync_zlib_history(db))
+    again = run(sync_zlib_history(db))
+
+    assert again.imported == 0
+    assert again.updated == 3
+    assert len(db.list_books()) == 3
+
+
+def test_history_import_stops_at_the_page_limit(
+    db: Database, tmp_path: Path
+) -> None:
+    res = run(sync_zlib_history(db, max_pages=1))
+
+    assert [c[-1] for c in calls(tmp_path)] == ["1"]
+    assert res.imported == 2  # page 2's Persuasion is out of reach
+    assert any("most recent of 2 history pages" in note for note in res.notes)
+
+
+def test_history_import_reports_cli_failures(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_ZLIB_MODE", "logged_out")
+    with pytest.raises(ZlibCliError, match="zlib login"):
+        run(sync_zlib_history(db))
+
+    monkeypatch.setenv("FAKE_ZLIB_MODE", "network")
+    with pytest.raises(ZlibCliError, match="zlib doctor"):
+        run(sync_zlib_history(db))
+
+
+def test_history_import_needs_an_enabled_cli(
+    fake_zlib: Path, tmp_path: Path
+) -> None:
+    disabled = Database(db_path=tmp_path / "off.db")
+    disabled.set_settings_overrides(
+        {"zlib_cli_path": str(fake_zlib), "zlib_cli_enabled": False}
+    )
+    with pytest.raises(ValueError, match="disabled"):
+        run(sync_zlib_history(disabled))
+
+    missing = Database(db_path=tmp_path / "none.db")
+    with pytest.raises(ValueError, match="not found"):
+        run(sync_zlib_history(missing))
+
+
+def test_history_import_endpoint(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_module, "db", db)
+    client = TestClient(main_module.app)
+
+    r = client.post("/api/import/zlib-history")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["source"] == "zlib"
+    assert body["imported"] == 3
+
+    # Bad arguments are refused before the CLI runs.
+    assert client.post("/api/import/zlib-history?shelf=burned").status_code == 422
+    assert client.post("/api/import/zlib-history?max_pages=0").status_code == 422
+
+    monkeypatch.setenv("FAKE_ZLIB_MODE", "logged_out")
+    r = client.post("/api/import/zlib-history")
+    assert r.status_code == 400
+    assert "zlib login" in r.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2026-08-23", "2026-08-23"),
+        ("2026-08-23 14:05:01", "2026-08-23"),
+        ("2026/08/23", "2026-08-23"),
+        ("2026-02-30", ""),  # not a real date
+        ("23.08.2026", ""),  # not year-first: dropped rather than guessed
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_history_dates_are_normalised_or_dropped(raw: Any, expected: str) -> None:
+    assert zh._normalize_date(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        ({"isbn_13": "9780141439518", "isbn_10": "0141439513"}, "9780141439518"),
+        ({"isbn_10": "0141439688"}, "0141439688"),
+        ({"isbn": "978-0-14-143968-6"}, "9780141439686"),
+        ({"isbn": "9780141439518, 0141439513"}, "9780141439518"),
+        ({"isbn": "B07S7CCQGL"}, ""),  # an ASIN is not an ISBN
+        ({"isbn": "9780141439519"}, ""),  # bad check digit
+        ({}, ""),
+    ],
+)
+def test_history_isbn_is_validated(item: dict[str, Any], expected: str) -> None:
+    assert zh._pick_isbn(item) == expected
+

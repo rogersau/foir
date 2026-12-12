@@ -69,6 +69,7 @@ const CONTENT_WARNINGS = [
 const state = {
   selectedTropes: new Set(),
   selectedWarnings: new Set(),
+  activeTropeTab: "Romance",
   profileWarnings: new Set(),
   currentShelf: "all",
   books: [],
@@ -119,6 +120,7 @@ function switchTab(target) {
   document.querySelectorAll(".tab-panel").forEach((p) =>
     p.classList.toggle("active", p.id === `tab-${target}`)
   );
+  if (window.scrollY > 0) window.scrollTo({ top: 0 });
   if (target === "shelves") loadShelves();
   if (target === "profile") loadProfile();
   if (target === "settings") loadSettings();
@@ -137,7 +139,7 @@ function initThemeToggle() {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
     icon.textContent = isDark ? "☀" : "☾";
     label.textContent = isDark ? "Paper" : "Night";
-    if (themeMeta) themeMeta.setAttribute("content", isDark ? "#161513" : "#f2efe8");
+    if (themeMeta) themeMeta.setAttribute("content", isDark ? "#151514" : "#f3f0e8");
   }
 
   btn.addEventListener("click", () => {
@@ -155,6 +157,18 @@ function registerPwa() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
+}
+
+// ---------- E-reader status bar ----------
+
+function initStatusBar() {
+  const clock = document.getElementById("status-clock");
+  if (!clock) return;
+  const tick = () => {
+    clock.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  };
+  tick();
+  setInterval(tick, 15000);
 }
 
 // ---------- Gift Bookplate & Personalization ----------
@@ -330,22 +344,40 @@ function initSaveMoodModal() {
 // ---------- Tropes, Warnings & Discover ----------
 
 function renderTropeGroups() {
+  const tabsEl = document.getElementById("trope-tabs");
   const container = document.getElementById("trope-groups");
-  container.innerHTML = TROPE_GROUPS.map(
-    (g) => `
-      <div class="trope-group-row">
-        <span class="trope-group-label">${escapeHtml(g.label)}</span>
-        ${g.items
-          .map(
-            (t) =>
-              `<button type="button" class="chip ${
-                state.selectedTropes.has(t) ? "selected" : ""
-              }" data-trope="${escapeHtml(t)}">${escapeHtml(t)}</button>`
-          )
-          .join("")}
-      </div>
-    `
-  ).join("");
+  if (!TROPE_GROUPS.some((g) => g.label === state.activeTropeTab)) {
+    state.activeTropeTab = TROPE_GROUPS[0].label;
+  }
+
+  tabsEl.innerHTML = TROPE_GROUPS.map((g) => {
+    const picked = g.items.filter((t) => state.selectedTropes.has(t)).length;
+    const active = g.label === state.activeTropeTab;
+    return `<button type="button" role="tab" aria-selected="${active}" class="trope-tab ${active ? "active" : ""}" data-tab-label="${escapeHtml(g.label)}">${escapeHtml(g.label)}${
+      picked ? `<span class="trope-tab-count">${picked}</span>` : ""
+    }</button>`;
+  }).join("");
+
+  const group = TROPE_GROUPS.find((g) => g.label === state.activeTropeTab);
+  container.innerHTML = `
+    <div class="trope-group-row" role="tabpanel">
+      ${group.items
+        .map(
+          (t) =>
+            `<button type="button" class="chip ${
+              state.selectedTropes.has(t) ? "selected" : ""
+            }" aria-pressed="${state.selectedTropes.has(t)}" data-trope="${escapeHtml(t)}">${escapeHtml(t)}</button>`
+        )
+        .join("")}
+    </div>
+  `;
+
+  tabsEl.querySelectorAll("[data-tab-label]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      state.activeTropeTab = tab.dataset.tabLabel;
+      renderTropeGroups();
+    });
+  });
 
   container.querySelectorAll(".chip").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -356,6 +388,10 @@ function renderTropeGroups() {
       renderSelectedTropesBar();
     });
   });
+
+  document
+    .getElementById("clear-tropes-btn")
+    .classList.toggle("hidden", state.selectedTropes.size === 0);
 }
 
 function renderSelectedTropesBar() {
@@ -366,12 +402,14 @@ function renderSelectedTropesBar() {
     return;
   }
   bar.classList.remove("hidden");
-  bar.innerHTML = all
-    .map(
-      (t) =>
-        `<button type="button" class="chip selected" data-remove="${escapeHtml(t)}">${escapeHtml(t)} ×</button>`
-    )
-    .join("");
+  bar.innerHTML =
+    `<span class="selected-bar-label">Your picks</span>` +
+    all
+      .map(
+        (t) =>
+          `<button type="button" class="picked" data-remove="${escapeHtml(t)}" title="Remove">${escapeHtml(t)}<span aria-hidden="true">×</span></button>`
+      )
+      .join("");
   bar.querySelectorAll("[data-remove]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.selectedTropes.delete(btn.dataset.remove);
@@ -381,13 +419,37 @@ function renderSelectedTropesBar() {
   });
 }
 
+function updateRefineSummary() {
+  const el = document.getElementById("refine-summary");
+  if (!el) return;
+  const optText = (id) => {
+    const sel = document.getElementById(id);
+    return sel.options[sel.selectedIndex]?.text.split(/\s[/(]/)[0].trim() || "";
+  };
+  const spice = document.getElementById("spice-select").value;
+  const length = document.getElementById("length-select").value;
+  const parts = [
+    spice === "any" ? "Any spice" : optText("spice-select"),
+    length === "any" ? "any length" : optText("length-select").toLowerCase(),
+    optText("count-select"),
+  ];
+  if (document.getElementById("standalone-check").checked) parts.push("standalones");
+  if (document.getElementById("completed-check").checked) parts.push("finished series");
+  if (document.getElementById("new-releases-check").checked) parts.push("new releases");
+  if (state.selectedWarnings.size) parts.push(`${state.selectedWarnings.size} hard no${state.selectedWarnings.size > 1 ? "'s" : ""}`);
+  const likes = splitCsv(document.getElementById("similar-books-input").value).length +
+    splitCsv(document.getElementById("similar-authors-input").value).length;
+  if (likes) parts.push(`${likes} reference${likes > 1 ? "s" : ""}`);
+  el.textContent = parts.join(" · ");
+}
+
 function renderWarningChips() {
   const el = document.getElementById("warning-chips");
   el.innerHTML = CONTENT_WARNINGS.map(
     (w) =>
       `<button type="button" class="chip ${
         state.selectedWarnings.has(w) ? "avoid-selected" : ""
-      }" data-warning="${escapeHtml(w)}">${state.selectedWarnings.has(w) ? "✕ " : ""}${escapeHtml(w)}</button>`
+      }" aria-pressed="${state.selectedWarnings.has(w)}" data-warning="${escapeHtml(w)}">${escapeHtml(w)}</button>`
   ).join("");
 
   el.querySelectorAll("[data-warning]").forEach((chip) => {
@@ -398,6 +460,7 @@ function renderWarningChips() {
       renderWarningChips();
     });
   });
+  updateRefineSummary();
 }
 
 function renderProfileWarningChips() {
@@ -407,7 +470,7 @@ function renderProfileWarningChips() {
     (w) =>
       `<button type="button" class="chip ${
         state.profileWarnings.has(w) ? "avoid-selected" : ""
-      }" data-pref-warning="${escapeHtml(w)}">${state.profileWarnings.has(w) ? "✕ " : ""}${escapeHtml(w)}</button>`
+      }" data-pref-warning="${escapeHtml(w)}">${escapeHtml(w)}</button>`
   ).join("");
 
   el.querySelectorAll("[data-pref-warning]").forEach((chip) => {
@@ -437,6 +500,7 @@ function appendToInput(inputId, value) {
     existing.push(value);
     el.value = existing.join(", ");
   }
+  updateRefineSummary();
 }
 
 function renderQuickPicksFromProfile(profile) {
@@ -539,6 +603,7 @@ async function runRecommendations() {
     avoid_warnings: Array.from(state.selectedWarnings),
     standalone_only: document.getElementById("standalone-check").checked,
     completed_series_only: document.getElementById("completed-check").checked,
+    new_releases_only: document.getElementById("new-releases-check").checked,
     use_taste_profile: document.getElementById("use-profile-check").checked,
     count: parseInt(document.getElementById("count-select").value, 10) || 6,
   };
@@ -658,6 +723,22 @@ function renderRecommendationCards(recs, opts = {}) {
         })
         .join("");
 
+      const descText = (book.description || "").trim();
+      const isLongDesc = descText.length > 190;
+      const blurbBlock = descText
+        ? `
+          <div class="rec-blurb-wrap">
+            <div class="blurb-label">Blurb</div>
+            <p class="rec-desc ${isLongDesc ? "clamped" : ""}" id="rec-blurb-${idx}">${escapeHtml(descText)}</p>
+            ${
+              isLongDesc
+                ? `<button type="button" class="link-btn blurb-toggle-btn" data-target="rec-blurb-${idx}">Read full blurb ▾</button>`
+                : ""
+            }
+          </div>
+        `
+        : "";
+
       return `
         <article class="rec-card" data-rec-idx="${idx}">
           <div class="rec-top">
@@ -669,8 +750,8 @@ function renderRecommendationCards(recs, opts = {}) {
               <div class="pill-list" style="margin-top: 0.5rem;">${tropes}</div>
             </div>
           </div>
+          ${blurbBlock}
           ${book.reason ? `<div class="rec-reason">${escapeHtml(book.reason)}</div>` : ""}
-          ${book.description ? `<p class="rec-desc">${escapeHtml(book.description)}</p>` : ""}
           <div class="source-actions">${sources}</div>
           <div class="shelf-actions">
             ${
@@ -685,6 +766,15 @@ function renderRecommendationCards(recs, opts = {}) {
       `;
     })
     .join("");
+
+  resultsEl.querySelectorAll(".blurb-toggle-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.target);
+      if (!target) return;
+      const expanded = !target.classList.toggle("clamped");
+      btn.textContent = expanded ? "Show less ▴" : "Read full blurb ▾";
+    });
+  });
 
   resultsEl.querySelectorAll(".save-shelf-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -790,7 +880,7 @@ function renderShelves() {
 
       const thumb = b.cover_url
         ? `<div class="shelf-thumb"><img src="${escapeHtml(b.cover_url)}" alt="${escapeHtml(b.title)}" loading="lazy" /></div>`
-        : "";
+        : `<div class="shelf-thumb"><span>${escapeHtml(b.title)}</span></div>`;
 
       const metaBits = [
         b.source_origin,
@@ -814,7 +904,7 @@ function renderShelves() {
               </div>
               <div class="row-between" style="margin-top: 0.5rem;">
                 <div class="stars">${stars}</div>
-                <select class="shelf-select" data-id="${b.id}" style="width:auto; padding:0.25rem 0.5rem; font-size:0.8rem;">
+                <select class="shelf-select" data-id="${b.id}">
                   <option value="to-read" ${b.shelf === "to-read" ? "selected" : ""}>To Be Read</option>
                   <option value="currently-reading" ${b.shelf === "currently-reading" ? "selected" : ""}>Reading</option>
                   <option value="read" ${b.shelf === "read" ? "selected" : ""}>Read</option>
@@ -830,6 +920,11 @@ function renderShelves() {
                   .slice(0, 4)
                   .map((g) => `<span class="mini-pill">${escapeHtml(g)}</span>`)
                   .join("")}</div>`
+              : ""
+          }
+          ${
+            b.description
+              ? `<details class="shelf-blurb"><summary>Blurb</summary><p>${escapeHtml(b.description)}</p></details>`
               : ""
           }
           <div class="row-between">
@@ -937,27 +1032,74 @@ function renderShelves() {
 function initEnrichButton() {
   const btn = document.getElementById("enrich-library-btn");
   const banner = document.getElementById("enrich-banner");
+  const origLabel = btn.textContent;
+  let running = false;
+  let stopRequested = false;
+
   btn.addEventListener("click", async () => {
-    const orig = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "Fetching covers...";
+    if (running) {
+      stopRequested = true;
+      btn.disabled = true;
+      btn.textContent = "Stopping...";
+      return;
+    }
+
+    running = true;
+    stopRequested = false;
+    btn.textContent = "■ Stop Enriching";
+    banner.classList.remove("hidden");
+    banner.textContent = "Fetching covers, page counts, and genres...";
+
+    let totalChecked = 0;
+    let totalEnriched = 0;
+    let totalTarget = null;
+    let lastRemaining = 0;
+
     try {
-      const res = await api("/api/books/enrich?limit=20", { method: "POST" });
-      banner.classList.remove("hidden");
-      if (res.checked === 0) {
-        banner.textContent = "Every book on your shelves already has a cover, page count, and genres!";
+      while (!stopRequested) {
+        const res = await api("/api/books/enrich?limit=20", { method: "POST" });
+        if (totalTarget === null) {
+          totalTarget = res.total_needing_before ?? res.checked + res.remaining;
+        }
+        totalChecked += res.checked;
+        totalEnriched += res.enriched;
+        lastRemaining = res.remaining;
+
+        if (res.checked === 0) {
+          break;
+        }
+
+        if (res.remaining > 0 && !stopRequested) {
+          banner.textContent = `Enriching library… ${totalChecked} of ${totalTarget} checked (${totalEnriched} enriched, ${res.remaining} remaining).`;
+          btn.textContent = `■ Stop (${totalChecked}/${totalTarget})`;
+        }
+
+        loadShelves();
+
+        if (res.remaining === 0) {
+          break;
+        }
+      }
+
+      if (totalChecked === 0) {
+        banner.textContent = "Every book on your shelves has already been checked for covers, page counts, and genres!";
+      } else if (stopRequested && lastRemaining > 0) {
+        banner.textContent = `Paused after checking ${totalChecked} books (${totalEnriched} enriched). ${lastRemaining} remaining — click again to resume.`;
       } else {
-        banner.textContent = `Enriched ${res.enriched} of ${res.checked} checked books with covers, pages, and genres.${
-          res.remaining > 0 ? ` (${res.remaining} more remaining — click again to continue.)` : " All caught up!"
-        }`;
+        banner.textContent = `Done! Enriched ${totalEnriched} of ${totalChecked} checked books with covers, pages, and genres.`;
       }
       loadShelves();
       loadProfile();
     } catch (err) {
       showToast(err.message, true);
+      if (totalChecked > 0) {
+        banner.textContent = `Enriched ${totalEnriched} of ${totalChecked} checked books before an error occurred. Click again to resume.`;
+      }
     } finally {
+      running = false;
+      stopRequested = false;
       btn.disabled = false;
-      btn.textContent = orig;
+      btn.textContent = origLabel;
     }
   });
 }
@@ -995,11 +1137,23 @@ function initAddBookModal() {
         .map(
           (h, idx) => `
             <div class="catalog-item">
-              <div>
-                <strong>${escapeHtml(h.title)}</strong>
-                <div class="small muted">${escapeHtml(h.author || "Unknown")}${h.published_year ? ` · ${h.published_year}` : ""}</div>
+              <div class="catalog-item-main">
+                ${
+                  h.cover_url
+                    ? `<div class="catalog-thumb"><img src="${escapeHtml(h.cover_url)}" alt="${escapeHtml(h.title)}" loading="lazy" /></div>`
+                    : ""
+                }
+                <div style="min-width: 0; flex: 1;">
+                  <strong>${escapeHtml(h.title)}</strong>
+                  <div class="small muted">${escapeHtml(h.author || "Unknown")}${h.published_year ? ` · ${h.published_year}` : ""}${h.page_count ? ` · ${h.page_count}p` : ""}</div>
+                  ${
+                    h.description
+                      ? `<p class="catalog-blurb">${escapeHtml(h.description)}</p>`
+                      : ""
+                  }
+                </div>
               </div>
-              <div class="source-actions">
+              <div class="source-actions" style="flex-shrink: 0;">
                 <button type="button" class="btn btn-primary btn-sm add-hit-btn" data-idx="${idx}" data-shelf="read">+ Read</button>
                 <button type="button" class="btn btn-secondary btn-sm add-hit-btn" data-idx="${idx}" data-shelf="to-read">+ TBR</button>
               </div>
@@ -1037,6 +1191,59 @@ function initAddBookModal() {
 
 function initImports() {
   const banner = document.getElementById("import-banner");
+
+  const hcSyncBtn = document.getElementById("hardcover-sync-btn");
+  if (hcSyncBtn) {
+    hcSyncBtn.addEventListener("click", async () => {
+      const orig = hcSyncBtn.textContent;
+      hcSyncBtn.disabled = true;
+      hcSyncBtn.textContent = "Syncing from Hardcover...";
+      try {
+        const res = await api("/api/import/hardcover", { method: "POST" });
+        banner.className = "banner banner-success";
+        banner.innerHTML = `<strong>Hardcover sync complete:</strong> ${res.imported} new books added, ${res.updated} updated${
+          res.notes && res.notes.length ? `<br/><span class="small">${escapeHtml(res.notes.join(" "))}</span>` : ""
+        }`;
+        banner.classList.remove("hidden");
+        refreshHeaderStats();
+        loadProfile();
+      } catch (err) {
+        banner.className = "banner banner-error";
+        banner.textContent = err.message;
+        banner.classList.remove("hidden");
+      } finally {
+        hcSyncBtn.disabled = false;
+        hcSyncBtn.textContent = orig;
+      }
+    });
+  }
+
+  const zlibHistoryBtn = document.getElementById("zlib-history-sync-btn");
+  if (zlibHistoryBtn) {
+    zlibHistoryBtn.addEventListener("click", async () => {
+      const shelf = document.getElementById("zlib-history-shelf").value;
+      const orig = zlibHistoryBtn.textContent;
+      zlibHistoryBtn.disabled = true;
+      zlibHistoryBtn.textContent = "Importing Z-Library history...";
+      try {
+        const res = await api(`/api/import/zlib-history?shelf=${encodeURIComponent(shelf)}`, { method: "POST" });
+        banner.className = "banner banner-success";
+        banner.innerHTML = `<strong>Z-Library import complete:</strong> ${res.imported} new books added, ${res.updated} updated${
+          res.notes && res.notes.length ? `<br/><span class="small">${escapeHtml(res.notes.join(" "))}</span>` : ""
+        }`;
+        banner.classList.remove("hidden");
+        refreshHeaderStats();
+        loadProfile();
+      } catch (err) {
+        banner.className = "banner banner-error";
+        banner.textContent = err.message;
+        banner.classList.remove("hidden");
+      } finally {
+        zlibHistoryBtn.disabled = false;
+        zlibHistoryBtn.textContent = orig;
+      }
+    });
+  }
 
   document.querySelectorAll(".upload-form").forEach((form) => {
     if (form.id === "epub-upload-kindle-form") return;
@@ -1355,13 +1562,20 @@ async function loadSettings() {
     document.getElementById("set-smtp-user").value = s.smtp_username || "";
     document.getElementById("set-smtp-from").value = s.smtp_from_email || "";
 
-    ["openai_api_key", "anthropic_api_key", "gemini_api_key", "opds_password", "smtp_password"].forEach((k) => {
+    ["openai_api_key", "anthropic_api_key", "gemini_api_key", "hardcover_api_key", "opds_password", "smtp_password"].forEach((k) => {
       const badge = document.getElementById(`badge-${k}`);
       if (badge) badge.textContent = s[`${k}_set`] ? "✓ configured" : "";
     });
 
-    document.getElementById("provider-indicator").textContent =
-      `Engine: ${s.effective_llm_provider === "none" ? "Free Catalog (add API key in Settings)" : s.effective_llm_provider}`;
+    let engineLabel = s.effective_llm_provider;
+    if (s.effective_llm_provider === "none") {
+      engineLabel = s.hardcover_configured
+        ? "Hardcover (live catalog)"
+        : "Free Catalog (add Hardcover or LLM key in Settings)";
+    } else if (s.hardcover_configured) {
+      engineLabel = `${s.effective_llm_provider} + Hardcover`;
+    }
+    document.getElementById("provider-indicator").textContent = `Engine: ${engineLabel}`;
 
     document.getElementById("sources-status-list").innerHTML = sources
       .map(
@@ -1400,6 +1614,7 @@ function initSettingsForm() {
       gemini_model: document.getElementById("set-gemini-model").value.trim(),
       ollama_base_url: document.getElementById("set-ollama-url").value.trim(),
       ollama_model: document.getElementById("set-ollama-model").value.trim(),
+      hardcover_api_key: document.getElementById("set-hardcover-key").value,
       amazon_domain: document.getElementById("set-amazon-domain").value.trim(),
       opds_url: document.getElementById("set-opds-url").value.trim(),
       opds_username: document.getElementById("set-opds-user").value.trim(),
@@ -1421,7 +1636,7 @@ function initSettingsForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      ["set-openai-key", "set-anthropic-key", "set-gemini-key", "set-opds-pass", "set-smtp-pass"].forEach(
+      ["set-openai-key", "set-anthropic-key", "set-gemini-key", "set-hardcover-key", "set-opds-pass", "set-smtp-pass"].forEach(
         (id) => (document.getElementById(id).value = "")
       );
       banner.className = "banner banner-success";
@@ -1435,6 +1650,29 @@ function initSettingsForm() {
       banner.classList.remove("hidden");
     }
   });
+
+  const testHcBtn = document.getElementById("test-hardcover-btn");
+  if (testHcBtn) {
+    testHcBtn.addEventListener("click", async () => {
+      const statusEl = document.getElementById("hardcover-status-text");
+      const orig = testHcBtn.textContent;
+      testHcBtn.disabled = true;
+      testHcBtn.textContent = "Testing...";
+      try {
+        const res = await api("/api/hardcover/status");
+        if (res.ok) {
+          statusEl.textContent = `✓ Connected as @${res.username || res.name} (${res.books_count} books on Hardcover)`;
+        } else {
+          statusEl.textContent = `✗ ${res.error || "Not connected"}`;
+        }
+      } catch (err) {
+        statusEl.textContent = `✗ ${err.message}`;
+      } finally {
+        testHcBtn.disabled = false;
+        testHcBtn.textContent = orig;
+      }
+    });
+  }
 }
 
 async function refreshHeaderStats() {
@@ -1451,6 +1689,7 @@ async function refreshHeaderStats() {
 document.addEventListener("DOMContentLoaded", () => {
   registerPwa();
   initThemeToggle();
+  initStatusBar();
   initTabs();
   renderTropeGroups();
   renderWarningChips();
@@ -1478,6 +1717,10 @@ document.addEventListener("DOMContentLoaded", () => {
     renderWarningChips();
   });
   document.getElementById("recommend-btn").addEventListener("click", runRecommendations);
+  const refinePanel = document.getElementById("refine-panel");
+  refinePanel.addEventListener("input", updateRefineSummary);
+  refinePanel.addEventListener("change", updateRefineSummary);
+  updateRefineSummary();
   document.getElementById("tbr-mood-btn").addEventListener("click", () => runTbrPick("mood"));
   document.getElementById("tbr-spin-btn").addEventListener("click", () => runTbrPick("random"));
   document.getElementById("shelves-tbr-spin-btn").addEventListener("click", () => runTbrPick("random"));
