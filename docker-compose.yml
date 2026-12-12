@@ -1,0 +1,23 @@
+services:
+  foir:
+    build: .
+    container_name: foir
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - DATA_DIR=/data
+      - BOOKS_DIR=/books
+      # zlib CLI network settings (can also live in .env):
+      # - ZLIB_DOMAIN=https://z-lib.gd
+      # - ZLIB_PROXY=http://host.docker.internal:7890
+    volumes:
+      - ./data:/data
+      - ./books:/books
+      # zlib CLI session and settings, so `zlib login` survives restarts.
+      - ./data/zlib:/root/.config/zlib
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

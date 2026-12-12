@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="88" fill="#171614"/>
+  <rect x="34" y="34" width="444" height="444" rx="58" fill="#f2efe8"/>
+  <rect x="54" y="54" width="404" height="404" rx="42" fill="none" stroke="#171614" stroke-width="10"/>
+  <rect x="72" y="72" width="368" height="368" rx="28" fill="none" stroke="#171614" stroke-width="4"/>
+  <text x="256" y="316" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="250" font-weight="600" fill="#171614">§</text>
+  <text x="256" y="408" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="42" font-weight="600" letter-spacing="14" fill="#171614">FOIR</text>
+</svg>

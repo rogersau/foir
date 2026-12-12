@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FOIR — Fuck Off, I'm Reading</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FOIR" />
+  <meta name="theme-color" id="theme-color-meta" content="#f2efe8" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("foir-theme");
+      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.getElementById("theme-color-meta");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#161513" : "#f2efe8");
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">§</div>
+        <div>
+          <h1>FOIR</h1>
+          <p class="tagline">Fuck Off, I'm Reading</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <nav class="nav-tabs" role="tablist">
+          <button class="nav-tab active" data-tab="discover" role="tab">Find a Book</button>
+          <button class="nav-tab" data-tab="shelves" role="tab">My Shelves <span class="badge" id="nav-count">0</span></button>
+          <button class="nav-tab" data-tab="import" role="tab">Import History</button>
+          <button class="nav-tab" data-tab="profile" role="tab">Taste Profile</button>
+          <button class="nav-tab" data-tab="settings" role="tab">Settings</button>
+        </nav>
+        <button type="button" class="theme-toggle" id="theme-toggle-btn" title="Switch between Paper and Night Reading mode" aria-label="Toggle dark mode">
+          <span id="theme-toggle-icon">☾</span>
+          <span id="theme-toggle-label">Night</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== DISCOVER TAB ==================== -->
+    <section id="tab-discover" class="tab-panel active">
+      <!-- Optional Christmas / Personal Dedication Card -->
+      <div id="gift-card" class="gift-card hidden">
+        <div class="gift-card-top">
+          <div class="eyebrow" id="gift-eyebrow">Ex Libris · A Note For You</div>
+          <button type="button" class="icon-btn" id="dismiss-gift-btn" title="Fold note away">×</button>
+        </div>
+        <p class="gift-note-text" id="gift-note-text"></p>
+        <div class="gift-signoff" id="gift-signoff"></div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-head">
+          <div class="eyebrow">Chapter I · Discovery</div>
+          <h2>What are you in the mood to disappear into?</h2>
+          <p class="muted">
+            Select your tropes, load a saved mood, or let FOIR pick something already waiting on your To Be Read shelf.
+          </p>
+        </div>
+
+        <!-- Saved Mood Presets -->
+        <div class="moods-bar">
+          <div class="section-label-row">
+            <label class="field-label">Saved Moods</label>
+            <button type="button" class="link-btn" id="save-mood-btn">+ Save Current Mood</button>
+          </div>
+          <div id="saved-moods-list" class="mood-chips"></div>
+        </div>
+
+        <div class="trope-section">
+          <div class="section-label-row">
+            <label class="field-label">Tropes &amp; Vibes</label>
+            <button type="button" class="link-btn" id="clear-tropes-btn">Clear selected</button>
+          </div>
+          <div id="trope-groups" class="trope-groups"></div>
+
+          <div class="custom-chip-row">
+            <input
+              type="text"
+              id="custom-trope-input"
+              placeholder="Add any custom trope (e.g. 'touch her and die', 'scottish highlands', 'heist') and press Enter..."
+            />
+            <button type="button" class="btn btn-secondary" id="add-trope-btn">+ Add Trope</button>
+          </div>
+          <div id="selected-tropes-bar" class="selected-bar hidden"></div>
+        </div>
+
+        <!-- Avoid / Content-Warning Guardrails -->
+        <div class="avoid-section">
+          <div class="section-label-row">
+            <label class="field-label">Avoid / Content Warnings (Hard No's)</label>
+            <button type="button" class="link-btn" id="clear-warnings-btn">Clear</button>
+          </div>
+          <div id="warning-chips" class="trope-group-row"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" for="similar-books-input">Books you've been loving lately</label>
+            <input
+              type="text"
+              id="similar-books-input"
+              placeholder="Comma-separated (e.g. Fourth Wing, The Night Circus)"
+            />
+            <div id="quick-loved-books" class="quick-picks"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="similar-authors-input">Authors you enjoy</label>
+            <input
+              type="text"
+              id="similar-authors-input"
+              placeholder="Comma-separated (e.g. Emily Henry, Sarah J. Maas, T. Kingfisher)"
+            />
+            <div id="quick-fav-authors" class="quick-picks"></div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="mood-prompt-input">Describe the exact vibe (optional)</label>
+          <textarea
+            id="mood-prompt-input"
+            rows="2"
+            placeholder="e.g. Cozy fantasy with witty banter, found family, a grumpy hero who secretly bakes, and zero cliffhangers..."
+          ></textarea>
+        </div>
+
+        <div class="options-bar">
+          <label class="inline-field">
+            <span>Spice</span>
+            <select id="spice-select">
+              <option value="any">Any</option>
+              <option value="none / closed door">No spice / Closed door</option>
+              <option value="mild / fade to black">Mild / Fade to black</option>
+              <option value="medium / open door">Medium / Open door</option>
+              <option value="high / spicy">High / Very spicy</option>
+            </select>
+          </label>
+
+          <label class="inline-field">
+            <span>Length</span>
+            <select id="length-select">
+              <option value="any">Any</option>
+              <option value="short">Short (&lt; 300p)</option>
+              <option value="medium">Medium (300–450p)</option>
+              <option value="long">Chunky (450p+)</option>
+            </select>
+          </label>
+
+          <label class="inline-field">
+            <span>Count</span>
+            <select id="count-select">
+              <option value="4">4 books</option>
+              <option value="6" selected>6 books</option>
+              <option value="9">9 books</option>
+            </select>
+          </label>
+
+          <label class="checkbox-pill">
+            <input type="checkbox" id="standalone-check" />
+            <span>Standalone only</span>
+          </label>
+
+          <label class="checkbox-pill">
+            <input type="checkbox" id="completed-check" />
+            <span>Completed series only</span>
+          </label>
+
+          <label class="checkbox-pill">
+            <input type="checkbox" id="use-profile-check" checked />
+            <span>Use my Taste Profile</span>
+          </label>
+        </div>
+
+        <div class="cta-row">
+          <div class="cta-buttons">
+            <button type="button" class="btn btn-primary btn-lg" id="recommend-btn">
+              ✦ Find My Next Read
+            </button>
+            <button type="button" class="btn btn-secondary btn-lg" id="tbr-mood-btn" title="Pick from books already on your To Be Read shelf matching tonight's mood">
+              § Pick From My TBR
+            </button>
+            <button type="button" class="btn btn-ghost" id="tbr-spin-btn" title="Pure random serendipity pick from your TBR shelf">
+              ↻ Spin TBR Roulette
+            </button>
+          </div>
+          <span class="provider-pill" id="provider-indicator">Engine: checking...</span>
+        </div>
+      </div>
+
+      <!-- Recent Recommendation History -->
+      <details id="history-drawer" class="history-drawer hidden">
+        <summary>Recent Recommendation Searches (<span id="history-count">0</span>)</summary>
+        <div id="history-list" class="history-list"></div>
+      </details>
+
+      <div id="rec-warning" class="banner banner-info hidden"></div>
+      <div id="rec-loading" class="loading-box hidden">
+        <div class="spinner"></div>
+        <p id="rec-loading-text">Searching published catalogs, verifying editions, and checking sources...</p>
+      </div>
+      <div id="rec-results" class="book-grid"></div>
+    </section>
+
+    <!-- ==================== SHELVES TAB ==================== -->
+    <section id="tab-shelves" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow">Chapter II · Personal Library</div>
+          <h2>My Shelves</h2>
+          <p class="muted">Books marked Read, DNF, or Currently Reading are automatically excluded from future recommendations.</p>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-secondary" id="enrich-library-btn" title="Fetch missing covers, page counts, and genres from Open Library & Google Books">✦ Enrich Covers &amp; Genres</button>
+          <button type="button" class="btn btn-secondary" id="shelves-tbr-spin-btn">↻ Spin TBR</button>
+          <button type="button" class="btn btn-primary" id="open-add-book-btn">+ Add a Book</button>
+        </div>
+      </div>
+
+      <div id="enrich-banner" class="banner banner-info hidden"></div>
+
+      <div class="toolbar">
+        <div class="shelf-filters" id="shelf-filters">
+          <button class="filter-pill active" data-shelf="all">All</button>
+          <button class="filter-pill" data-shelf="to-read">To Be Read</button>
+          <button class="filter-pill" data-shelf="read">Read</button>
+          <button class="filter-pill" data-shelf="currently-reading">Reading</button>
+          <button class="filter-pill" data-shelf="dnf">DNF / Skip</button>
+        </div>
+        <input type="search" id="shelf-search" class="search-input" placeholder="Search title, author, genre..." />
+      </div>
+
+      <div id="shelves-list" class="shelf-grid"></div>
+    </section>
+
+    <!-- ==================== IMPORT TAB ==================== -->
+    <section id="tab-import" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow">Chapter III · Archives</div>
+          <h2>Import Reading History</h2>
+          <p class="muted">Bring in your Goodreads and Amazon Kindle history to build your taste profile and prevent repeat suggestions.</p>
+        </div>
+      </div>
+
+      <div id="import-banner" class="banner hidden"></div>
+
+      <div class="import-grid">
+        <div class="card import-card featured-import">
+          <div class="card-badge">Recommended · Includes Star Ratings</div>
+          <h3>Goodreads CSV Export</h3>
+          <p class="muted">Imports your Read, TBR, Currently Reading shelves, star ratings, dates read, and custom bookshelves.</p>
+          <details class="how-to">
+            <summary>How to export from Goodreads</summary>
+            <ol>
+              <li>Go to <strong>Goodreads.com → My Books</strong> (on desktop/browser).</li>
+              <li>Under <em>Tools</em> on the left sidebar, click <strong>Import and export</strong>.</li>
+              <li>Click <strong>Export Library</strong> and download <code>goodreads_library_export.csv</code>.</li>
+            </ol>
+          </details>
+          <form class="upload-form" data-endpoint="/api/import/goodreads">
+            <input type="file" name="file" accept=".csv" required />
+            <button type="submit" class="btn btn-primary">Import Goodreads CSV</button>
+          </form>
+        </div>
+
+        <div class="card import-card featured-import">
+          <div class="card-badge">Full Kindle History</div>
+          <h3>Amazon Kindle Data Export</h3>
+          <p class="muted">Upload the ZIP archive from Amazon <em>Request Your Data → Kindle</em>, or any individual Kindle CSV/JSON file (Digital Content Ownership, Reading Sessions, or Order History).</p>
+          <details class="how-to">
+            <summary>How to request your Amazon Kindle data</summary>
+            <ol>
+              <li>Visit <strong>Amazon → Account → Request Your Data</strong> (Privacy Central).</li>
+              <li>Select <strong>Kindle</strong> and submit the request.</li>
+              <li>Confirm via email, wait for Amazon's download link, and upload the <code>.zip</code> directly here.</li>
+            </ol>
+          </details>
+          <form class="upload-form" data-endpoint="/api/import/amazon">
+            <input type="file" name="file" accept=".zip,.csv,.json" required />
+            <button type="submit" class="btn btn-primary">Import Amazon Export</button>
+          </form>
+        </div>
+
+        <div class="card import-card">
+          <h3>StoryGraph CSV</h3>
+          <p class="muted">Imports titles, authors, read status, star ratings, moods, and tags.</p>
+          <form class="upload-form" data-endpoint="/api/import/storygraph">
+            <input type="file" name="file" accept=".csv" required />
+            <button type="submit" class="btn btn-secondary">Import StoryGraph CSV</button>
+          </form>
+        </div>
+
+        <div class="card import-card">
+          <h3>Kindle <code>My Clippings.txt</code></h3>
+          <p class="muted">Plug in your Kindle via USB and grab <code>documents/My Clippings.txt</code> to import every book you've highlighted.</p>
+          <form class="upload-form" data-endpoint="/api/import/clippings">
+            <input type="file" name="file" accept=".txt" required />
+            <button type="submit" class="btn btn-secondary">Import Clippings</button>
+          </form>
+        </div>
+
+        <div class="card import-card">
+          <h3>Quick Paste Book List</h3>
+          <p class="muted">One book per line: <code>Title - Author</code> or <code>Title by Author</code>.</p>
+          <form id="quick-list-form" class="stack">
+            <textarea id="quick-list-text" rows="4" placeholder="Fourth Wing - Rebecca Yarros&#10;Book Lovers - Emily Henry&#10;The House in the Cerulean Sea by TJ Klune"></textarea>
+            <div class="row-between">
+              <select id="quick-list-shelf" style="width:auto;">
+                <option value="read">Mark as Read</option>
+                <option value="to-read">Mark as To Be Read</option>
+                <option value="currently-reading">Currently Reading</option>
+              </select>
+              <button type="submit" class="btn btn-secondary">Import List</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card import-card">
+          <h3>Send Local EPUB to Kindle</h3>
+          <p class="muted">Already have a DRM-free <code>.epub</code> on your device? Send it straight to your configured Kindle email.</p>
+          <form id="epub-upload-kindle-form" class="upload-form">
+            <input type="file" name="file" accept=".epub" required />
+            <button type="submit" class="btn btn-accent">Send EPUB to Kindle →</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PROFILE TAB ==================== -->
+    <section id="tab-profile" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow" id="profile-eyebrow">Chapter IV · Ex Libris</div>
+          <h2 id="profile-heading">Taste Profile</h2>
+          <p class="muted">Distilled from your reading history and fine-tuned with your favorite tropes and hard no's.</p>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-ghost hidden" id="show-gift-again-btn">Read Dedication Note</button>
+          <button type="button" class="btn btn-secondary" id="refresh-dna-btn">✦ Refresh Reading DNA</button>
+        </div>
+      </div>
+
+      <div class="dna-card">
+        <div class="dna-label" id="dna-label">Ex Libris · Your Reading DNA</div>
+        <p id="dna-summary" class="dna-text">Loading your taste profile...</p>
+      </div>
+
+      <div class="stats-grid" id="profile-stats"></div>
+
+      <!-- Year in Review Card -->
+      <div class="card year-review-card" id="year-review-card">
+        <div class="row-between" style="margin-bottom: 1rem;">
+          <div>
+            <div class="eyebrow">Annual Reading Ledger</div>
+            <h3 id="yir-title">Year in Review</h3>
+          </div>
+          <select id="yir-year-select" style="width: auto;"></select>
+        </div>
+
+        <div class="yir-metrics" id="yir-metrics"></div>
+
+        <div class="yir-chart-wrap">
+          <div class="field-label" style="margin-bottom: 0.5rem;">Books Finished by Month</div>
+          <div class="yir-bars" id="yir-bars"></div>
+        </div>
+
+        <div class="yir-hof-wrap">
+          <div class="field-label" style="margin-bottom: 0.55rem;">5-Star Hall of Fame</div>
+          <div class="yir-hof" id="yir-hof"></div>
+        </div>
+      </div>
+
+      <div class="profile-layout">
+        <div class="card">
+          <h3>Reader Preferences</h3>
+          <form id="profile-prefs-form" class="stack">
+            <div class="field-group">
+              <label class="field-label">All-Time Favorite Tropes (comma-separated)</label>
+              <input type="text" id="pref-fav-tropes" placeholder="enemies to lovers, slow burn, found family, grumpy x sunshine" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Hard NOs / Avoid Tropes (comma-separated)</label>
+              <input type="text" id="pref-avoid-tropes" placeholder="cheating, love triangle, cliffhanger ending, miscommunication" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Default Content Warnings to Avoid</label>
+              <div id="pref-warning-chips" class="trope-group-row"></div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Auto-Buy / Favorite Authors (comma-separated)</label>
+              <input type="text" id="pref-fav-authors" placeholder="Emily Henry, Taylor Jenkins Reid, Brandon Sanderson" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">Default Spice Preference</label>
+                <select id="pref-spice">
+                  <option value="any">Any</option>
+                  <option value="none / closed door">No spice / Closed door</option>
+                  <option value="mild / fade to black">Mild / Fade to black</option>
+                  <option value="medium / open door">Medium / Open door</option>
+                  <option value="high / spicy">High / Very spicy</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Preferred Length</label>
+                <select id="pref-length">
+                  <option value="any">Any</option>
+                  <option value="short">Short (&lt; 300p)</option>
+                  <option value="medium">Medium (300–450p)</option>
+                  <option value="long">Chunky (450p+)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Preferred Pacing</label>
+              <select id="pref-pacing">
+                <option value="any">Any</option>
+                <option value="fast-paced page-turner">Fast-paced page-turner</option>
+                <option value="medium balanced pacing">Balanced</option>
+                <option value="slow atmospheric character-driven">Slow &amp; atmospheric</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Extra Notes for Recommendations</label>
+              <textarea id="pref-notes" rows="3" placeholder="e.g. Love witty dialogue, strong female leads, and satisfying endings."></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Preferences</button>
+          </form>
+        </div>
+
+        <div class="stack">
+          <div class="card">
+            <h3>Top Authors From Your History</h3>
+            <div id="profile-top-authors" class="pill-list" style="margin-top:0.6rem;"></div>
+          </div>
+          <div class="card">
+            <h3>Frequent Genres &amp; Shelves</h3>
+            <div id="profile-top-genres" class="pill-list" style="margin-top:0.6rem;"></div>
+          </div>
+          <div class="card">
+            <h3>Books You Loved</h3>
+            <ul id="profile-loved-books" class="compact-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SETTINGS TAB ==================== -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow">Chapter V · Colophon</div>
+          <h2>Settings &amp; Book Sources</h2>
+          <p class="muted">Personalize the bookplate, configure your recommendation engine, book sources, and Send-to-Kindle email.</p>
+        </div>
+      </div>
+
+      <div id="settings-banner" class="banner hidden"></div>
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h3>Active Book Sources</h3>
+        <p class="muted">FOIR checks every configured book source when displaying recommendations. See <code>docs/INTEGRATING_BOOK_SOURCES.md</code> to add your own custom source plugin.</p>
+        <div id="sources-status-list" class="sources-grid"></div>
+      </div>
+
+      <form id="settings-form" class="settings-grid">
+        <div class="card stack full-span">
+          <h3>Personalization &amp; Gift Bookplate</h3>
+          <p class="muted small">Personalizes the <em>Ex Libris</em> bookplate, colophon, and an optional welcome dedication card on the home page.</p>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Reader's Name (Ex Libris)</label>
+              <input type="text" id="set-reader-name" placeholder="e.g. Sarah" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Dedication Signed From</label>
+              <input type="text" id="set-gift-from" placeholder="e.g. Merry Christmas — Love, James" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Welcome / Christmas Dedication Note</label>
+            <textarea id="set-gift-note" rows="2" placeholder="e.g. Built you your own quiet corner of the internet to find your next obsession. Now tell everyone to fuck off — you're reading."></textarea>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <h3>Recommendation Engine (LLM)</h3>
+          <div class="field-group">
+            <label class="field-label">Provider</label>
+            <select id="set-llm-provider">
+              <option value="auto">Auto (use first configured key)</option>
+              <option value="openai">OpenAI / OpenAI-Compatible</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="ollama">Local Ollama</option>
+              <option value="none">Free Catalog Only (Open Library + Google Books)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label">OpenAI API Key <span class="secret-badge" id="badge-openai_api_key"></span></label>
+            <input type="password" id="set-openai-key" placeholder="sk-... (leave blank to keep existing)" />
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">OpenAI Base URL</label>
+              <input type="text" id="set-openai-url" placeholder="https://api.openai.com/v1" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">OpenAI Model</label>
+              <input type="text" id="set-openai-model" placeholder="gpt-4o-mini" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Anthropic Key <span class="secret-badge" id="badge-anthropic_api_key"></span></label>
+              <input type="password" id="set-anthropic-key" placeholder="sk-ant-..." />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Anthropic Model</label>
+              <input type="text" id="set-anthropic-model" placeholder="claude-3-5-sonnet-latest" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Gemini API Key <span class="secret-badge" id="badge-gemini_api_key"></span></label>
+              <input type="password" id="set-gemini-key" placeholder="AIza..." />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Gemini Model</label>
+              <input type="text" id="set-gemini-model" placeholder="gemini-2.0-flash" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label">Ollama URL</label>
+              <input type="text" id="set-ollama-url" placeholder="http://host.docker.internal:11434" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Ollama Model</label>
+              <input type="text" id="set-ollama-model" placeholder="llama3.1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card stack">
+            <h3>Store &amp; OPDS Book Sources</h3>
+            <div class="field-group">
+              <label class="field-label">Amazon Store Domain</label>
+              <input type="text" id="set-amazon-domain" placeholder="amazon.com (or amazon.com.au, amazon.co.uk)" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">OPDS Catalog URL (Calibre-Web / Kavita / Standard Ebooks)</label>
+              <input type="text" id="set-opds-url" placeholder="http://calibre-web:8083/opds" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">OPDS Username</label>
+                <input type="text" id="set-opds-user" placeholder="optional" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">OPDS Password <span class="secret-badge" id="badge-opds_password"></span></label>
+                <input type="password" id="set-opds-pass" placeholder="optional" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card stack">
+            <h3>Z-Library (zlib CLI)</h3>
+            <p class="muted small">Searches and downloads EPUBs through the <code>zlib</code> CLI using the session saved by <code>zlib login</code>. FOIR never handles your password.</p>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="set-zlib-cli-enabled" />
+              <span>Use Z-Library as a book source</span>
+            </label>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">Binary Path</label>
+                <input type="text" id="set-zlib-cli-path" placeholder="zlib (found on PATH)" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">Language Filter</label>
+                <input type="text" id="set-zlib-cli-language" placeholder="english (optional)" />
+              </div>
+            </div>
+            <p class="small muted" id="zlib-cli-status">Checking the zlib CLI…</p>
+          </div>
+
+          <div class="card stack">
+            <h3>Send-to-Kindle (SMTP)</h3>
+            <p class="muted small">Approve the sender email inside <strong>Amazon → Manage Your Content and Devices → Preferences → Personal Document Settings</strong>.</p>
+            <div class="field-group">
+              <label class="field-label">Kindle Email Address</label>
+              <input type="email" id="set-kindle-email" placeholder="yourname_123@kindle.com" />
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">SMTP Host</label>
+                <input type="text" id="set-smtp-host" placeholder="smtp.gmail.com" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">SMTP Port</label>
+                <input type="number" id="set-smtp-port" placeholder="587" />
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label class="field-label">SMTP Username</label>
+                <input type="text" id="set-smtp-user" placeholder="you@gmail.com" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">SMTP Password / App Password <span class="secret-badge" id="badge-smtp_password"></span></label>
+                <input type="password" id="set-smtp-pass" placeholder="app password" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">From Email</label>
+              <input type="email" id="set-smtp-from" placeholder="you@gmail.com" />
+            </div>
+          </div>
+        </div>
+
+        <div class="full-span">
+          <button type="submit" class="btn btn-primary btn-lg">Save Settings</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <div class="colophon-inner">
+      <span id="colophon-left">FOIR · FUCK OFF, I'M READING</span>
+      <span>E-INK EDITION · DO NOT DISTURB</span>
+    </div>
+  </footer>
+
+  <!-- ==================== ADD BOOK MODAL ==================== -->
+  <div id="add-book-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="close-modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="row-between nowrap">
+        <h3>Add a Book to Your Shelves</h3>
+        <button type="button" class="icon-btn" id="close-modal-btn" aria-label="Close">×</button>
+      </div>
+      <div class="custom-chip-row" style="margin-top: 0.75rem;">
+        <input type="text" id="catalog-search-input" placeholder="Search by title, author, or ISBN..." />
+        <button type="button" class="btn btn-primary" id="catalog-search-btn">Search</button>
+      </div>
+      <div id="catalog-results" class="catalog-results"></div>
+    </div>
+  </div>
+
+  <!-- ==================== SAVE MOOD MODAL ==================== -->
+  <div id="save-mood-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="close-mood-backdrop"></div>
+    <div class="modal-card" style="width: min(440px, 100%);">
+      <div class="row-between nowrap">
+        <h3>Save Current Mood</h3>
+        <button type="button" class="icon-btn" id="close-mood-btn" aria-label="Close">×</button>
+      </div>
+      <p class="muted small" style="margin-top: 0.4rem;">Saves your selected tropes, avoid list, spice, length, and vibe prompt as a one-tap preset.</p>
+      <form id="save-mood-form" class="stack" style="margin-top: 0.85rem;">
+        <input type="text" id="mood-name-input" placeholder="e.g. Rainy Autumn Fantasy" maxlength="60" required />
+        <button type="submit" class="btn btn-primary">Save Mood Preset</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

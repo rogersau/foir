@@ -1,0 +1,627 @@
+"""Recommendation engine supporting OpenAI, Anthropic, Gemini, Ollama, and free metadata fallback."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import re
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from app.db import Database, get_effective_setting, normalize_key
+from app.models import (
+    BookRecommendation,
+    RecommendationRequest,
+    RecommendationResponse,
+    TbrPickRequest,
+)
+from app.services.metadata import search_catalog, verify_and_enrich_book
+from app.services.profile import build_taste_profile, format_profile_for_prompt
+from app.sources.base import BookQuery
+from app.sources.registry import find_all_options
+
+
+def resolve_llm_provider(db: Database) -> str:
+    """Determine which LLM provider to use based on settings and available keys."""
+    pref = (get_effective_setting(db, "llm_provider") or "auto").strip().lower()
+    if pref in ("openai", "anthropic", "gemini", "ollama", "none"):
+        return pref
+
+    # auto mode: pick first configured provider
+    if (get_effective_setting(db, "openai_api_key") or "").strip():
+        return "openai"
+    if (get_effective_setting(db, "anthropic_api_key") or "").strip():
+        return "anthropic"
+    if (get_effective_setting(db, "gemini_api_key") or "").strip():
+        return "gemini"
+    return "none"
+
+
+def _extract_json_payload(raw_text: str) -> Any:
+    text = raw_text.strip()
+    # Strip markdown fences if present
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
+    if fence:
+        text = fence.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Try extracting first JSON array or object
+        arr = re.search(r"(\[[\s\S]*\]|\{[\s\S]*\})", text)
+        if arr:
+            return json.loads(arr.group(1))
+        raise
+
+
+async def _call_openai(db: Database, system_prompt: str, user_prompt: str) -> str:
+    api_key = (get_effective_setting(db, "openai_api_key") or "").strip()
+    base_url = (get_effective_setting(db, "openai_base_url") or "https://api.openai.com/v1").rstrip("/")
+    model = (get_effective_setting(db, "openai_model") or "gpt-4o-mini").strip()
+    if not api_key:
+        raise ValueError("OpenAI API key is not configured.")
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": model,
+                "temperature": 0.7,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"]
+
+
+async def _call_anthropic(db: Database, system_prompt: str, user_prompt: str) -> str:
+    api_key = (get_effective_setting(db, "anthropic_api_key") or "").strip()
+    model = (get_effective_setting(db, "anthropic_model") or "claude-3-5-sonnet-latest").strip()
+    if not api_key:
+        raise ValueError("Anthropic API key is not configured.")
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+            },
+            json={
+                "model": model,
+                "max_tokens": 2000,
+                "temperature": 0.7,
+                "system": system_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+            },
+        )
+        resp.raise_for_status()
+        parts = resp.json().get("content") or []
+        return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+
+
+async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> str:
+    api_key = (get_effective_setting(db, "gemini_api_key") or "").strip()
+    model = (get_effective_setting(db, "gemini_model") or "gemini-2.0-flash").strip()
+    if not api_key:
+        raise ValueError("Gemini API key is not configured.")
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            params={"key": api_key},
+            json={
+                "system_instruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {"temperature": 0.7},
+            },
+        )
+        resp.raise_for_status()
+        candidates = resp.json().get("candidates") or []
+        parts = candidates[0]["content"]["parts"]
+        return "".join(p.get("text", "") for p in parts)
+
+
+async def _call_ollama(db: Database, system_prompt: str, user_prompt: str) -> str:
+    base_url = (
+        get_effective_setting(db, "ollama_base_url") or "http://host.docker.internal:11434"
+    ).rstrip("/")
+    model = (get_effective_setting(db, "ollama_model") or "llama3.1").strip()
+
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        resp = await client.post(
+            f"{base_url}/api/chat",
+            json={
+                "model": model,
+                "stream": False,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()["message"]["content"]
+
+
+async def _call_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+    if provider == "openai":
+        return await _call_openai(db, system_prompt, user_prompt)
+    if provider == "anthropic":
+        return await _call_anthropic(db, system_prompt, user_prompt)
+    if provider == "gemini":
+        return await _call_gemini(db, system_prompt, user_prompt)
+    if provider == "ollama":
+        return await _call_ollama(db, system_prompt, user_prompt)
+    raise ValueError(f"Unsupported LLM provider: {provider}")
+
+
+async def _metadata_fallback_candidates(
+    req: RecommendationRequest,
+    profile_authors: list[str],
+    exclude_keys: set[str],
+) -> list[dict[str, Any]]:
+    """Free metadata-only recommendation fallback using Open Library + Google Books."""
+    queries: list[str] = []
+    if req.similar_authors:
+        for a in req.similar_authors[:3]:
+            queries.append(a)
+    if req.similar_books:
+        for b in req.similar_books[:2]:
+            queries.append(b)
+    if req.tropes:
+        queries.append(" ".join(req.tropes[:3]) + " fiction")
+    if req.mood_prompt:
+        queries.append(req.mood_prompt[:80])
+    if not queries and profile_authors:
+        queries.extend(profile_authors[:3])
+    if not queries:
+        queries = ["bestselling romance fantasy fiction", "cozy fantasy fiction"]
+
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for q in queries[:4]:
+        hits = await search_catalog(q, limit=6)
+        for h in hits:
+            k = normalize_key(h["title"], h["author"])
+            if k in exclude_keys or k in seen:
+                continue
+            seen.add(k)
+            reason_bits = []
+            if req.tropes:
+                reason_bits.append(f"Matched against your mood/tropes ({', '.join(req.tropes[:3])})")
+            elif req.similar_authors:
+                reason_bits.append(f"Related to authors you enjoy ({', '.join(req.similar_authors[:2])})")
+            else:
+                reason_bits.append("Matched from Open Library & Google Books catalog")
+            candidates.append(
+                {
+                    "title": h["title"],
+                    "author": h["author"],
+                    "isbn": h.get("isbn", ""),
+                    "reason": ". ".join(reason_bits) + ". (Add an LLM API key in Settings for deep trope-aware pitches!)",
+                    "matched_tropes": req.tropes[:3],
+                }
+            )
+    return candidates[: req.count]
+
+
+async def get_recommendations(
+    db: Database, req: RecommendationRequest
+) -> RecommendationResponse:
+    """Generate, verify, enrich, and attach book sources for recommendations."""
+    all_books = db.list_books(limit=5000)
+    excluded_books = [
+        b for b in all_books if b["shelf"] in ("read", "currently-reading", "dnf", "dismissed")
+    ]
+    exclude_keys = {normalize_key(b["title"], b["author"]) for b in excluded_books}
+    exclude_titles_lower = {b["title"].strip().lower() for b in excluded_books}
+
+    profile = build_taste_profile(db)
+    provider = resolve_llm_provider(db)
+    warning = ""
+    raw_candidates: list[dict[str, Any]] = []
+
+    if provider != "none":
+        current_year = datetime.now().year
+        system_prompt = (
+            "You are an expert, enthusiastic book concierge for FOIR (Fuck Off I'm Reading). "
+            "Recommend REAL, ALREADY PUBLISHED books (published in or before "
+            f"{current_year}, never unreleased or invented books). "
+            "Never recommend any book on the reader's excluded list. "
+            "Respond ONLY with valid JSON: an array of objects with keys: "
+            '"title" (string), "author" (string), "reason" (2-3 crisp sentences explaining '
+            'why it hits their exact tropes & vibe without spoilers), and '
+            '"matched_tropes" (array of 2-5 short trope strings).'
+        )
+
+        user_parts = [f"Please recommend {req.count + 2} distinct books."]
+        if req.tropes:
+            user_parts.append(f"Requested tropes / tags: {', '.join(req.tropes)}")
+        if req.similar_books:
+            user_parts.append(f"Books she's been loving lately: {', '.join(req.similar_books)}")
+        if req.similar_authors:
+            user_parts.append(f"Authors she's been enjoying: {', '.join(req.similar_authors)}")
+        if req.mood_prompt:
+            user_parts.append(f"What she's in the mood for: {req.mood_prompt}")
+        if req.spice_level and req.spice_level != "any":
+            user_parts.append(f"Spice / heat level: {req.spice_level}")
+        if req.length_pref and req.length_pref != "any":
+            length_desc = {
+                "short": "Short & snappy (under 300 pages)",
+                "medium": "Medium length (roughly 300–450 pages)",
+                "long": "Chunky / immersive doorstopper (450+ pages)",
+            }.get(req.length_pref, req.length_pref)
+            user_parts.append(f"Preferred book length: {length_desc}")
+        if req.avoid_warnings:
+            user_parts.append(
+                f"STRICTLY AVOID these content warnings / tropes: {', '.join(req.avoid_warnings)}"
+            )
+        if req.standalone_only:
+            user_parts.append("Constraint: Standalone books ONLY (not part of an ongoing series).")
+        if req.completed_series_only:
+            user_parts.append("Constraint: If it's a series, it MUST be a completed series or standalone.")
+
+        if req.use_taste_profile:
+            profile_text = format_profile_for_prompt(profile)
+            if profile_text:
+                user_parts.append(f"\nReader's Taste Profile:\n{profile_text}")
+
+        if excluded_books:
+            excl_sample = ", ".join(
+                f'"{b["title"]}"' for b in excluded_books[:120]
+            )
+            user_parts.append(
+                f"\nALREADY READ / EXCLUDE (DO NOT RECOMMEND ANY OF THESE): {excl_sample}"
+            )
+
+        try:
+            raw_text = await _call_llm(db, provider, system_prompt, "\n".join(user_parts))
+            parsed = _extract_json_payload(raw_text)
+            if isinstance(parsed, dict):
+                parsed = parsed.get("recommendations") or parsed.get("books") or []
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, dict) and item.get("title"):
+                        raw_candidates.append(item)
+        except Exception as exc:
+            warning = (
+                f"LLM provider '{provider}' failed ({exc}); fell back to free catalog search."
+            )
+            provider = "metadata-fallback"
+
+    if not raw_candidates:
+        if provider == "none":
+            provider = "metadata-fallback"
+            warning = (
+                "Running in free catalog search mode (Open Library + Google Books). "
+                "Add an OpenAI, Anthropic, Gemini, or local Ollama model in Settings for deep trope-level recommendations."
+            )
+        raw_candidates = await _metadata_fallback_candidates(
+            req,
+            [a["author"] for a in profile.top_authors],
+            exclude_keys,
+        )
+
+    # Deduplicate against already read / dismissed
+    filtered: list[dict[str, Any]] = []
+    seen_rec: set[str] = set()
+    for c in raw_candidates:
+        title = str(c.get("title") or "").strip()
+        author = str(c.get("author") or "").strip()
+        k = normalize_key(title, author)
+        if not title or k in exclude_keys or title.lower() in exclude_titles_lower or k in seen_rec:
+            continue
+        seen_rec.add(k)
+        filtered.append(c)
+
+    filtered = filtered[: req.count]
+
+    async def enrich_one(
+        client: httpx.AsyncClient, cand: dict[str, Any]
+    ) -> BookRecommendation:
+        meta = await verify_and_enrich_book(
+            client,
+            title=str(cand.get("title") or "").strip(),
+            author=str(cand.get("author") or "").strip(),
+            isbn=str(cand.get("isbn") or "").strip(),
+        )
+        sources = await find_all_options(
+            BookQuery(
+                title=meta["title"],
+                author=meta["author"],
+                isbn=meta["isbn"],
+            ),
+            client,
+            db,
+        )
+        return BookRecommendation(
+            title=meta["title"],
+            author=meta["author"],
+            isbn=meta["isbn"],
+            published_year=meta["published_year"],
+            page_count=meta["page_count"],
+            cover_url=meta["cover_url"],
+            description=meta["description"],
+            reason=str(cand.get("reason") or "").strip(),
+            matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
+            genres=meta["genres"],
+            verified=meta["verified"],
+            sources=sources,
+        )
+
+    async with httpx.AsyncClient() as client:
+        recommendations = list(
+            await asyncio.gather(*(enrich_one(client, c) for c in filtered))
+        )
+
+    response = RecommendationResponse(
+        provider_used=provider,
+        recommendations=recommendations,
+        warning=warning,
+    )
+    db.log_recommendation(req.model_dump(), response.model_dump())
+    return response
+
+
+async def generate_taste_summary(db: Database) -> str:
+    """Use the configured LLM (or heuristic fallback) to write a fun Reading DNA summary."""
+    profile = build_taste_profile(db)
+    profile_text = format_profile_for_prompt(profile)
+    if not profile_text:
+        summary = "Import your Goodreads or Amazon Kindle history (or add a few favorite books) to unlock your Reading DNA!"
+        db.save_profile_prefs(ai_summary=summary)
+        return summary
+
+    provider = resolve_llm_provider(db)
+    if provider == "none":
+        parts = []
+        if profile.top_authors:
+            top_a = ", ".join(a["author"] for a in profile.top_authors[:3])
+            parts.append(f"You gravitate toward authors like {top_a}")
+        if profile.top_genres:
+            top_g = ", ".join(g["name"] for g in profile.top_genres[:4])
+            parts.append(f"with strong themes of {top_g}")
+        if profile.preferences.favorite_tropes:
+            parts.append(
+                f"and a soft spot for {', '.join(profile.preferences.favorite_tropes[:4])}"
+            )
+        summary = (". ".join(parts) + ".") if parts else (
+            f"You have {profile.stats['read']} books logged in your reading history—ready to discover your next favorite!"
+        )
+        db.save_profile_prefs(ai_summary=summary)
+        return summary
+
+    system_prompt = (
+        "Write a warm, playful, insightful 3-sentence 'Reading DNA' profile summary for a reader "
+        "based on their book history and preferences. Address them directly as 'You'. No bullet lists."
+    )
+    summary = await _call_llm(db, provider, system_prompt, profile_text)
+    summary = summary.strip()
+    db.save_profile_prefs(ai_summary=summary)
+    return summary
+
+
+def _length_matches(page_count: int | None, length_pref: str) -> bool:
+    if not length_pref or length_pref == "any" or not page_count:
+        return True
+    if length_pref == "short":
+        return page_count < 300
+    if length_pref == "medium":
+        return 280 <= page_count <= 460
+    if length_pref == "long":
+        return page_count >= 440
+    return True
+
+
+async def pick_from_tbr(db: Database, req: TbrPickRequest) -> RecommendationResponse:
+    """Pick 1-N books already on the user's To Be Read shelf matching tonight's mood or via random spin."""
+    tbr_books = db.list_books(shelf="to-read", limit=500)
+    if not tbr_books:
+        return RecommendationResponse(
+            provider_used="tbr",
+            recommendations=[],
+            warning="Your To Be Read shelf is empty! Save a few books to TBR or import your Goodreads shelf first.",
+        )
+
+    provider = resolve_llm_provider(db)
+    picked_items: list[tuple[dict[str, Any], str, list[str]]] = []
+    warning = ""
+
+    if req.mode == "random" or (
+        not req.tropes and not req.mood_prompt and req.length_pref == "any" and req.spice_level == "any"
+    ):
+        pool = [b for b in tbr_books if _length_matches(b.get("page_count"), req.length_pref)] or tbr_books
+        chosen = random.sample(pool, min(req.count, len(pool)))
+        for b in chosen:
+            picked_items.append(
+                (
+                    b,
+                    "TBR Roulette spin — already waiting on your To Be Read shelf!",
+                    (b.get("tropes") or b.get("genres") or [])[:4],
+                )
+            )
+        provider_used = "tbr-roulette"
+    elif provider != "none":
+        tbr_catalog = "\n".join(
+            f'- "{b["title"]}" by {b["author"] or "Unknown"}'
+            + (f" ({b['page_count']}p)" if b.get("page_count") else "")
+            + (f" [{', '.join((b.get('genres') or [])[:4])}]" if b.get("genres") else "")
+            for b in tbr_books[:100]
+        )
+        system_prompt = (
+            "You are FOIR's TBR concierge. Choose ONLY from the reader's provided To Be Read list — "
+            "never invent titles outside the list. Respond ONLY with valid JSON: an array of objects "
+            'with keys "title" (exact title from the list), "reason" (2 crisp sentences on why to pull '
+            'this off their TBR tonight), and "matched_tropes" (array of 2-4 short tropes).'
+        )
+        parts = [f"Pick the best {min(req.count, len(tbr_books))} book(s) from this To Be Read list:"]
+        if req.tropes:
+            parts.append(f"Tonight's tropes: {', '.join(req.tropes)}")
+        if req.mood_prompt:
+            parts.append(f"Tonight's mood: {req.mood_prompt}")
+        if req.spice_level != "any":
+            parts.append(f"Spice preference: {req.spice_level}")
+        if req.length_pref != "any":
+            parts.append(f"Length preference: {req.length_pref}")
+        if req.avoid_warnings:
+            parts.append(f"Avoid: {', '.join(req.avoid_warnings)}")
+        parts.append(f"\nReader's To Be Read shelf:\n{tbr_catalog}")
+
+        by_title = {b["title"].strip().lower(): b for b in tbr_books}
+        try:
+            raw = await _call_llm(db, provider, system_prompt, "\n".join(parts))
+            parsed = _extract_json_payload(raw)
+            if isinstance(parsed, dict):
+                parsed = parsed.get("recommendations") or parsed.get("books") or []
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if not isinstance(item, dict):
+                        continue
+                    t = str(item.get("title") or "").strip().lower()
+                    matched_book = by_title.get(t)
+                    if not matched_book:
+                        matched_book = next(
+                            (b for k, b in by_title.items() if t and (t in k or k in t)),
+                            None,
+                        )
+                    if matched_book and all(p[0]["id"] != matched_book["id"] for p in picked_items):
+                        picked_items.append(
+                            (
+                                matched_book,
+                                str(item.get("reason") or "A strong match from your TBR shelf!").strip(),
+                                [str(x) for x in (item.get("matched_tropes") or req.tropes[:3])][:5],
+                            )
+                        )
+            provider_used = f"tbr-{provider}"
+        except Exception as exc:
+            warning = f"LLM TBR match failed ({exc}); used local TBR matching instead."
+            provider_used = "tbr-local"
+    else:
+        provider_used = "tbr-local"
+
+    # Local keyword/trope/length scoring fallback if needed
+    if not picked_items:
+        tokens = set(
+            re.findall(
+                r"[a-z0-9]+",
+                " ".join(req.tropes + [req.mood_prompt]).lower(),
+            )
+        )
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for b in tbr_books:
+            hay = " ".join(
+                [b["title"], b["author"], b.get("description") or ""]
+                + (b.get("genres") or [])
+                + (b.get("tropes") or [])
+            ).lower()
+            overlap = sum(1 for tok in tokens if len(tok) >= 3 and tok in hay)
+            len_bonus = 1.5 if _length_matches(b.get("page_count"), req.length_pref) else 0.0
+            scored.append((overlap + len_bonus + random.random() * 0.25, b))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        for _, b in scored[: req.count]:
+            picked_items.append(
+                (
+                    b,
+                    "Picked from your To Be Read shelf to match tonight's vibe.",
+                    (b.get("tropes") or b.get("genres") or req.tropes)[:4],
+                )
+            )
+
+    async def hydrate_tbr(
+        client: httpx.AsyncClient,
+        book: dict[str, Any],
+        reason: str,
+        tropes: list[str],
+    ) -> BookRecommendation:
+        cover = book.get("cover_url") or ""
+        desc = book.get("description") or ""
+        year = book.get("published_year")
+        pages = book.get("page_count")
+        genres = book.get("genres") or []
+        isbn = book.get("isbn") or ""
+        if not cover or not pages:
+            meta = await verify_and_enrich_book(
+                client, title=book["title"], author=book["author"], isbn=isbn
+            )
+            cover = cover or meta["cover_url"]
+            desc = desc or meta["description"]
+            year = year or meta["published_year"]
+            pages = pages or meta["page_count"]
+            isbn = isbn or meta["isbn"]
+            genres = sorted(set(genres) | set(meta["genres"]))[:6]
+            db.apply_book_enrichment(book["id"], meta)
+        sources = await find_all_options(
+            BookQuery(title=book["title"], author=book["author"], isbn=isbn),
+            client,
+            db,
+        )
+        return BookRecommendation(
+            title=book["title"],
+            author=book["author"],
+            isbn=isbn,
+            published_year=year,
+            page_count=pages,
+            cover_url=cover,
+            description=desc,
+            reason=reason,
+            matched_tropes=tropes,
+            genres=genres,
+            verified=True,
+            sources=sources,
+        )
+
+    async with httpx.AsyncClient() as client:
+        recs = list(
+            await asyncio.gather(
+                *(hydrate_tbr(client, b, reason, tropes) for b, reason, tropes in picked_items[: req.count])
+            )
+        )
+
+    return RecommendationResponse(
+        provider_used=provider_used,
+        recommendations=recs,
+        warning=warning,
+    )
+
+
+async def enrich_library_books(db: Database, limit: int = 20) -> dict[str, int]:
+    """Backfill missing covers, page counts, and genres for imported books."""
+    limit = max(1, min(limit, 50))
+    candidates, total_before = db.list_books_needing_enrichment(limit=limit)
+    if not candidates:
+        return {"checked": 0, "enriched": 0, "remaining": 0}
+
+    sem = asyncio.Semaphore(5)
+    enriched = 0
+
+    async def enrich_one(client: httpx.AsyncClient, book: dict[str, Any]) -> bool:
+        async with sem:
+            meta = await verify_and_enrich_book(
+                client,
+                title=book["title"],
+                author=book["author"],
+                isbn=book.get("isbn") or "",
+            )
+            if meta.get("cover_url") or meta.get("genres") or meta.get("page_count"):
+                db.apply_book_enrichment(book["id"], meta)
+                return True
+            return False
+
+    async with httpx.AsyncClient() as client:
+        results = await asyncio.gather(*(enrich_one(client, b) for b in candidates))
+        enriched = sum(1 for r in results if r)
+
+    _, remaining = db.list_books_needing_enrichment(limit=1)
+    return {
+        "checked": len(candidates),
+        "enriched": enriched,
+        "remaining": max(0, remaining),
+        "total_needing_before": total_before,
+    }
