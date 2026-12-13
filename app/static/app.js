@@ -113,6 +113,7 @@ const state = {
   settings: null,
   savedMoods: [],
   history: [],
+  lastRecommendationId: null,
 };
 
 // ---------- Helpers ----------
@@ -301,7 +302,10 @@ function initStatusBar() {
 
 // ---------- Gift Bookplate & Personalization ----------
 
+let _adminName = "";
+
 function applyPersonalization(s) {
+  _adminName = (s.admin_name || "").trim();
   const readerName = (s.reader_name || "").trim();
   const giftNote = (s.gift_note || "").trim();
   const giftFrom = (s.gift_note_from || "").trim();
@@ -809,6 +813,7 @@ async function runRecommendations() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    state.lastRecommendationId = data.recommendation_id || null;
 
     if (data.warning) {
       warnEl.textContent = data.warning;
@@ -1211,6 +1216,17 @@ function renderRecommendationCards(recs, opts = {}) {
             source_origin: "recommendation",
           }),
         });
+        api("/api/recommendations/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recommendation_id: state.lastRecommendationId,
+            title: book.title,
+            author: book.author,
+            action: shelf,
+            book,
+          }),
+        }).catch(() => {});
         const label =
           shelf === "currently-reading"
             ? "Moved to Currently Reading — happy reading!"
@@ -2753,7 +2769,8 @@ async function loadChangeRequestStatus() {
     } else {
       pillEl.textContent = "Unavailable";
       pillEl.className = "source-status off";
-      textEl.textContent = "Change requests are temporarily unavailable — let James know!";
+      const contact = _adminName || "the admin";
+      textEl.textContent = `Change requests are temporarily unavailable — let ${contact} know!`;
     }
   } catch (err) {
     pillEl.textContent = "Error";
@@ -2791,8 +2808,9 @@ function renderChangeRequests(items) {
       const replyHtml = item.last_reply
         ? `<div class="change-req-reply">${escapeHtml(item.last_reply)}</div>`
         : "";
+      const contact = _adminName || "the admin";
       const errorHtml = item.error
-        ? `<p class="small" style="color: #9e3b2e;">Something went wrong with this request — let James know.</p>`
+        ? `<p class="small" style="color: #9e3b2e;">Something went wrong with this request — let ${escapeHtml(contact)} know.</p>`
         : "";
       const followupPlaceholder =
         item.status === "waiting"

@@ -209,6 +209,7 @@ def test_series_api_endpoints(tmp_path: Path, monkeypatch):
     import app.main as main_mod
 
     monkeypatch.setattr(main_mod, "db", test_db)
+    monkeypatch.setattr(main_mod.settings, "device_auth_enabled", False)
     client = TestClient(app)
 
     # POST /api/books auto-parses series from title & normalizes author
@@ -243,3 +244,57 @@ def test_series_api_endpoints(tmp_path: Path, monkeypatch):
     assert rp.status_code == 200
     assert rp.json()["series_name"] == "Solaria"
     assert rp.json()["series_position"] == 4.5
+
+
+def test_opencode_cli_ndjson_parser_and_provider_resolution(tmp_path: Path):
+    from app.services.recommender import _parse_opencode_json_output, resolve_llm_provider
+
+    ndjson = "\n".join(
+        [
+            '{"type":"step_start","part":{"type":"step-start"}}',
+            '{"type":"text","part":{"type":"text","text":"{\\"ok\\": true, \\"series\\": \\"Crescent City\\"}"}}',
+            '{"type":"step_finish","part":{"type":"step-finish"}}',
+        ]
+    )
+    assert _parse_opencode_json_output(ndjson) == '{"ok": true, "series": "Crescent City"}'
+
+    db = Database(tmp_path / "oc.db")
+    db.set_settings_overrides({"llm_provider": "opencode", "opencode_model": "opencode-go/deepseek-v4.1-flash#low"})
+    assert resolve_llm_provider(db) == "opencode"
+
+
+def test_training_feedback_and_jsonl_export(tmp_path: Path, monkeypatch):
+    import json
+    import app.main as main_mod
+
+    test_db = Database(tmp_path / "train.db")
+    monkeypatch.setattr(main_mod, "db", test_db)
+    monkeypatch.setattr(main_mod.settings, "device_auth_enabled", False)
+    monkeypatch.setattr(main_mod.settings, "admin_password", "")
+    client = TestClient(app)
+
+    rec_id = test_db.log_recommendation(
+        {"tropes": ["Romantasy"], "mood_prompt": "Slow burn"},
+        {"provider_used": "opencode", "recommendations": [{"title": "Book A"}, {"title": "Book B"}]},
+    )
+
+    r_pos = client.post(
+        "/api/recommendations/feedback",
+        json={"recommendation_id": rec_id, "title": "Book A", "author": "Author A", "action": "to-read"},
+    )
+    assert r_pos.status_code == 200
+    r_neg = client.post(
+        "/api/recommendations/feedback",
+        json={"recommendation_id": rec_id, "title": "Book B", "author": "Author B", "action": "dismissed"},
+    )
+    assert r_neg.status_code == 200
+
+    exp = client.get("/api/admin/export-training-data")
+    assert exp.status_code == 200
+    lines = [json.loads(line) for line in exp.text.strip().splitlines()]
+    types = {row["type"] for row in lines}
+    assert "recommendation_session" in types
+    assert "dpo_preference_pair" in types
+    dpo = next(row for row in lines if row["type"] == "dpo_preference_pair")
+    assert dpo["chosen"]["title"] == "Book A"
+    assert dpo["rejected"]["title"] == "Book B"

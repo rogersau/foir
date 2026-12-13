@@ -13,14 +13,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # App & Personalization
+    # App & Personalization (override via .env)
     app_name: str = "FOIR — Fuck Off I'm Reading"
-    reader_name: str = "Stefanie"
-    gift_note: str = (
-        "Merry Christmas, Stefanie! Built you your own quiet corner of the internet "
-        "to find your next obsession. Now tell everyone to fuck off — you're reading."
-    )
-    gift_note_from: str = "Love, James."
+    reader_name: str = ""
+    gift_note: str = ""
+    gift_note_from: str = ""
+    admin_name: str = ""
     christmas_greeting_enabled: bool = True
     show_random_clipping: bool = True
     data_dir: Path = Path("./data")
@@ -28,13 +26,18 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
 
-    # Recommendation LLM provider: auto | openai | anthropic | gemini | ollama | none
+    # Recommendation LLM provider: auto | openai | anthropic | gemini | ollama | opencode | none
     llm_provider: str = "auto"
 
-    # OpenAI / OpenAI-compatible (e.g., OpenRouter, Groq)
+    # OpenAI / OpenAI-compatible (e.g., OpenCode Go, OpenRouter, Groq)
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-4o-mini"
+    openai_reasoning_effort: str = ""
+
+    # OpenCode CLI (`opencode run --model ...`)
+    opencode_cli_path: str = ""
+    opencode_model: str = "opencode-go/deepseek-v4.1-flash#low"
 
     # Anthropic
     anthropic_api_key: str = ""

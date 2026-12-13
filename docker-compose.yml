@@ -19,6 +19,8 @@ services:
       - ./books:/books
       # zlib CLI session and settings, so `zlib login` survives restarts.
       - ./data/zlib:/root/.config/zlib
+      # Optional: to mount a host OpenCode CLI binary/config, add them in a
+      # gitignored docker-compose.override.yml file.
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

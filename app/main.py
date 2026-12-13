@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -27,6 +28,7 @@ from app.models import (
     ImportResult,
     PairCodeCreateRequest,
     PairRedeemRequest,
+    RecommendationFeedbackCreate,
     RecommendationRequest,
     RecommendationResponse,
     SavedMoodCreate,
@@ -145,12 +147,15 @@ ALL_SETTING_KEYS = [
     "openai_api_key",
     "openai_base_url",
     "openai_model",
+    "openai_reasoning_effort",
     "anthropic_api_key",
     "anthropic_model",
     "gemini_api_key",
     "gemini_model",
     "ollama_base_url",
     "ollama_model",
+    "opencode_cli_path",
+    "opencode_model",
     "hardcover_api_key",
     "amazon_domain",
     "opds_url",
@@ -578,6 +583,32 @@ async def recommend_books(req: RecommendationRequest) -> RecommendationResponse:
     return await get_recommendations(db, req)
 
 
+@app.post("/api/recommendations/feedback")
+async def record_recommendation_feedback(
+    payload: RecommendationFeedbackCreate,
+) -> dict[str, Any]:
+    return db.log_recommendation_feedback(
+        recommendation_id=payload.recommendation_id,
+        title=payload.title,
+        author=payload.author,
+        action=payload.action,
+        rating=payload.rating,
+        book=payload.book,
+    )
+
+
+@app.get("/api/admin/export-training-data")
+async def export_training_data(request: Request) -> Response:
+    _require_admin_if_configured(request)
+    records = db.export_training_records()
+    body = "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + ("\n" if records else "")
+    return Response(
+        content=body,
+        media_type="application/x-ndjson",
+        headers={"Content-Disposition": 'attachment; filename="foir-training-data.jsonl"'},
+    )
+
+
 @app.get("/api/recommendations/history")
 async def recommendation_history() -> list[dict[str, Any]]:
     return db.get_recent_recommendations(limit=8)
@@ -977,6 +1008,7 @@ def _serialize_settings(*, include_admin: bool) -> dict[str, Any]:
         "t3_configured": is_t3_configured(db),
         "kindle_configured": bool(smtp_host),
         "clippings_count": db.count_clippings(),
+        "admin_name": str(get_effective_setting(db, "admin_name") or "").strip(),
     }
     for k in keys:
         val = get_effective_setting(db, k)

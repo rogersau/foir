@@ -6,7 +6,9 @@ import asyncio
 import json
 import random
 import re
+import shutil
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,10 +27,26 @@ from app.sources.base import BookQuery
 from app.sources.registry import find_all_options
 
 
+def _resolve_opencode_bin(db: Database) -> str:
+    explicit = (get_effective_setting(db, "opencode_cli_path") or "").strip()
+    if explicit and Path(explicit).is_file():
+        return explicit
+    found = shutil.which("opencode")
+    if found:
+        return found
+    for candidate in (
+        Path("/usr/local/bin/opencode"),
+        Path.home() / ".opencode" / "bin" / "opencode",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
 def resolve_llm_provider(db: Database) -> str:
     """Determine which LLM provider to use based on settings and available keys."""
     pref = (get_effective_setting(db, "llm_provider") or "auto").strip().lower()
-    if pref in ("openai", "anthropic", "gemini", "ollama", "none"):
+    if pref in ("openai", "anthropic", "gemini", "ollama", "opencode", "none"):
         return pref
 
     # auto mode: pick first configured provider
@@ -38,6 +56,8 @@ def resolve_llm_provider(db: Database) -> str:
         return "anthropic"
     if (get_effective_setting(db, "gemini_api_key") or "").strip():
         return "gemini"
+    if _resolve_opencode_bin(db):
+        return "opencode"
     return "none"
 
 
@@ -61,21 +81,26 @@ async def _call_openai(db: Database, system_prompt: str, user_prompt: str) -> st
     api_key = (get_effective_setting(db, "openai_api_key") or "").strip()
     base_url = (get_effective_setting(db, "openai_base_url") or "https://api.openai.com/v1").rstrip("/")
     model = (get_effective_setting(db, "openai_model") or "gpt-4o-mini").strip()
+    reasoning_effort = (get_effective_setting(db, "openai_reasoning_effort") or "").strip().lower()
     if not api_key:
         raise ValueError("OpenAI API key is not configured.")
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "temperature": 0.7,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if reasoning_effort in ("none", "minimal", "low", "medium", "high"):
+        payload["reasoning_effort"] = reasoning_effort
 
     async with httpx.AsyncClient(timeout=45.0) as client:
         resp = await client.post(
             f"{base_url}/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},
-            json={
-                "model": model,
-                "temperature": 0.7,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            },
+            json=payload,
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"]
@@ -151,6 +176,73 @@ async def _call_ollama(db: Database, system_prompt: str, user_prompt: str) -> st
         return resp.json()["message"]["content"]
 
 
+def _parse_opencode_json_output(raw_stdout: str) -> str:
+    """Extract assistant text from `opencode run --format json` NDJSON output."""
+    chunks: list[str] = []
+    for line in (raw_stdout or "").splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(evt, dict) and evt.get("type") == "text":
+            part = evt.get("part")
+            if isinstance(part, dict) and part.get("text"):
+                chunks.append(str(part["text"]))
+    if chunks:
+        return "".join(chunks).strip()
+    return (raw_stdout or "").strip()
+
+
+async def _call_opencode(db: Database, system_prompt: str, user_prompt: str) -> str:
+    binary = _resolve_opencode_bin(db)
+    if not binary:
+        raise ValueError("OpenCode CLI binary was not found.")
+    model = (
+        get_effective_setting(db, "opencode_model")
+        or "opencode-go/deepseek-v4.1-flash#low"
+    ).strip()
+
+    prompt = (
+        f"Instructions:\n{system_prompt.strip()}\n\n"
+        f"Task:\n{user_prompt.strip()}\n\n"
+        "You may use web search if needed to verify book or series details, "
+        "do not modify any local files, and return ONLY the requested output."
+    )
+
+    proc = await asyncio.create_subprocess_exec(
+        binary,
+        "run",
+        "--standalone",
+        "--archived",
+        "--model",
+        model,
+        "--format",
+        "json",
+        prompt,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        cwd="/tmp",
+    )
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=90.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.communicate()
+        raise RuntimeError("OpenCode CLI timed out.")
+
+    stdout = stdout_b.decode("utf-8", errors="replace")
+    stderr = stderr_b.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0:
+        raise RuntimeError(f"OpenCode CLI exited {proc.returncode}: {stderr[:300]}")
+    text = _parse_opencode_json_output(stdout)
+    if not text:
+        raise RuntimeError("OpenCode CLI returned empty output.")
+    return text
+
+
 async def _call_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
     if provider == "openai":
         return await _call_openai(db, system_prompt, user_prompt)
@@ -160,6 +252,8 @@ async def _call_llm(db: Database, provider: str, system_prompt: str, user_prompt
         return await _call_gemini(db, system_prompt, user_prompt)
     if provider == "ollama":
         return await _call_ollama(db, system_prompt, user_prompt)
+    if provider == "opencode":
+        return await _call_opencode(db, system_prompt, user_prompt)
     raise ValueError(f"Unsupported LLM provider: {provider}")
 
 
@@ -452,7 +546,8 @@ async def get_recommendations(
         recommendations=recommendations,
         warning=warning,
     )
-    db.log_recommendation(req.model_dump(), response.model_dump())
+    rec_id = db.log_recommendation(req.model_dump(), response.model_dump())
+    response.recommendation_id = rec_id
     return response
 
 

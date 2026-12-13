@@ -168,6 +168,16 @@ class RecommendationResponse(BaseModel):
     provider_used: str
     recommendations: list[BookRecommendation]
     warning: str = ""
+    recommendation_id: int | None = None
+
+
+class RecommendationFeedbackCreate(BaseModel):
+    recommendation_id: int | None = None
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    action: Literal["to-read", "currently-reading", "read", "dismissed", "dnf", "grab", "rating"]
+    rating: int | None = Field(default=None, ge=1, le=5)
+    book: dict = Field(default_factory=dict)
 
 
 class ImportResult(BaseModel):
@@ -199,12 +209,15 @@ class AppSettingsUpdate(BaseModel):
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     openai_model: str | None = None
+    openai_reasoning_effort: str | None = None
     anthropic_api_key: str | None = None
     anthropic_model: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str | None = None
     ollama_base_url: str | None = None
     ollama_model: str | None = None
+    opencode_cli_path: str | None = None
+    opencode_model: str | None = None
     hardcover_api_key: str | None = None
     amazon_domain: str | None = None
     opds_url: str | None = None

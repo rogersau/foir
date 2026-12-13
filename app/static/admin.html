@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FOIR — Admin Console</title>
-  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=2" />
   <meta name="theme-color" id="theme-color-meta" content="#f3f0e8" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -27,7 +27,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">§</div>
+        <div class="brand-mark" aria-hidden="true"><img src="/static/logo-mark.png" alt="" /></div>
         <div>
           <h1>FOIR Admin</h1>
           <p class="tagline">System &amp; Integration Settings</p>
@@ -85,6 +85,9 @@
           <h2>Admin Settings</h2>
           <p class="muted">Technical settings hidden from the reader view: LLM keys, book sources, SMTP, T3 Code bridge, and paired devices.</p>
         </div>
+        <div class="header-actions">
+          <a href="/api/admin/export-training-data" class="btn btn-secondary" download="foir-training-data.jsonl">↓ Export Training Data (.jsonl)</a>
+        </div>
       </div>
 
       <div id="admin-banner" class="banner hidden"></div>
@@ -106,6 +109,7 @@
               <option value="anthropic">Anthropic (Claude)</option>
               <option value="gemini">Google Gemini</option>
               <option value="ollama">Local Ollama</option>
+              <option value="opencode">OpenCode CLI (opencode run)</option>
               <option value="none">Free Catalog Only (Open Library + Google Books)</option>
             </select>
           </div>

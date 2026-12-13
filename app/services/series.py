@@ -232,13 +232,17 @@ def _score_candidate(
 
 
 def _resolve_series_llm(db: Database) -> str:
-    """Return configured LLM provider for intelligent ranking/clustering, preferring local Ollama if set."""
+    """Return configured LLM provider for intelligent ranking/clustering."""
     pref = (get_effective_setting(db, "llm_provider") or "auto").strip().lower()
-    if pref in ("ollama", "openai", "anthropic", "gemini"):
+    if pref in ("opencode", "ollama", "openai", "anthropic", "gemini"):
         return pref
     if pref == "none":
         return "none"
-    # In auto mode, check if user configured Ollama explicitly, then cloud keys
+    # In auto mode, check OpenCode CLI, Ollama, then cloud keys
+    from app.services.recommender import _resolve_opencode_bin
+
+    if _resolve_opencode_bin(db):
+        return "opencode"
     if (get_effective_setting(db, "ollama_model") or "").strip() and (
         get_effective_setting(db, "ollama_base_url") or ""
     ).strip():

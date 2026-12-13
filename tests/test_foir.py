@@ -252,7 +252,7 @@ def test_new_gift_and_discovery_features(tmp_path: Path, monkeypatch: pytest.Mon
         json={
             "reader_name": "Sarah",
             "gift_note": "Merry Christmas! Enjoy your quiet reading nook.",
-            "gift_note_from": "Love, James",
+            "gift_note_from": "Love, Sam",
         },
     )
     assert r_pers.status_code == 200

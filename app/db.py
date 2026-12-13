@@ -166,6 +166,19 @@ class Database:
                     books_json TEXT NOT NULL DEFAULT '[]',
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS recommendation_feedback (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recommendation_id INTEGER,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    action TEXT NOT NULL,
+                    rating INTEGER,
+                    book_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_rec_feedback_rec_id ON recommendation_feedback(recommendation_id);
                 """
             )
             now = _now_iso()
@@ -548,15 +561,164 @@ class Database:
                     (key, str(value)),
                 )
 
-    def log_recommendation(self, req: dict[str, Any], resp: dict[str, Any]) -> None:
+    def log_recommendation(self, req: dict[str, Any], resp: dict[str, Any]) -> int:
         with self.connect() as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO recommendation_history (request_json, response_json, created_at)
                 VALUES (?, ?, ?)
                 """,
                 (json.dumps(req), json.dumps(resp), _now_iso()),
             )
+            return int(cur.lastrowid)
+
+    def log_recommendation_feedback(
+        self,
+        *,
+        recommendation_id: int | None,
+        title: str,
+        author: str = "",
+        action: str,
+        rating: int | None = None,
+        book: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO recommendation_feedback (
+                    recommendation_id, title, author, action, rating, book_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    recommendation_id,
+                    title.strip(),
+                    author.strip(),
+                    action.strip(),
+                    rating,
+                    json.dumps(book or {}),
+                    now,
+                ),
+            )
+            return {
+                "id": int(cur.lastrowid),
+                "recommendation_id": recommendation_id,
+                "title": title.strip(),
+                "author": author.strip(),
+                "action": action.strip(),
+                "rating": rating,
+                "created_at": now,
+            }
+
+    def export_training_records(self) -> list[dict[str, Any]]:
+        """Export SFT, DPO preference pairs, and series-pairing records for model post-training."""
+        records: list[dict[str, Any]] = []
+        prefs, ai_summary = self.get_profile_prefs()
+        books = self.list_books(limit=5000)
+
+        with self.connect() as conn:
+            rec_rows = conn.execute(
+                "SELECT id, request_json, response_json, created_at FROM recommendation_history ORDER BY id ASC"
+            ).fetchall()
+            fb_rows = conn.execute(
+                "SELECT id, recommendation_id, title, author, action, rating, book_json, created_at "
+                "FROM recommendation_feedback ORDER BY id ASC"
+            ).fetchall()
+            clip_rows = conn.execute(
+                "SELECT book_title, book_author, quote, created_at FROM clippings ORDER BY id ASC"
+            ).fetchall()
+
+        fb_by_rec: dict[int, list[dict[str, Any]]] = {}
+        for f in fb_rows:
+            item = {
+                "id": f["id"],
+                "recommendation_id": f["recommendation_id"],
+                "title": f["title"],
+                "author": f["author"],
+                "action": f["action"],
+                "rating": f["rating"],
+                "book": json.loads(f["book_json"] or "{}"),
+                "created_at": f["created_at"],
+            }
+            if f["recommendation_id"] is not None:
+                fb_by_rec.setdefault(int(f["recommendation_id"]), []).append(item)
+
+        # 1. Recommendation session logs + linked DPO preference pairs
+        positive_actions = {"to-read", "currently-reading", "grab"}
+        negative_actions = {"dismissed", "dnf"}
+        for r in rec_rows:
+            rec_id = int(r["id"])
+            req = json.loads(r["request_json"] or "{}")
+            resp = json.loads(r["response_json"] or "{}")
+            feedback = fb_by_rec.get(rec_id, [])
+            records.append(
+                {
+                    "type": "recommendation_session",
+                    "recommendation_id": rec_id,
+                    "created_at": r["created_at"],
+                    "request": req,
+                    "response": resp,
+                    "feedback": feedback,
+                    "profile_preferences": prefs,
+                }
+            )
+            positives = [f for f in feedback if f["action"] in positive_actions]
+            negatives = [f for f in feedback if f["action"] in negative_actions]
+            for pos in positives:
+                for neg in negatives:
+                    records.append(
+                        {
+                            "type": "dpo_preference_pair",
+                            "source": "recommendation_feedback",
+                            "recommendation_id": rec_id,
+                            "prompt": {"request": req, "profile_preferences": prefs},
+                            "chosen": pos["book"] or {"title": pos["title"], "author": pos["author"]},
+                            "rejected": neg["book"] or {"title": neg["title"], "author": neg["author"]},
+                        }
+                    )
+
+        # 2. Library books + ratings + series ground truth (useful for series-matching SFT & taste modeling)
+        for b in books:
+            records.append(
+                {
+                    "type": "library_book",
+                    "title": b["title"],
+                    "author": b["author"],
+                    "shelf": b["shelf"],
+                    "rating": b["rating"],
+                    "genres": b["genres"],
+                    "tropes": b["tropes"],
+                    "description": b["description"],
+                    "page_count": b["page_count"],
+                    "published_year": b["published_year"],
+                    "series_name": b["series_name"],
+                    "series_position": b["series_position"],
+                    "series_total": b["series_total"],
+                    "notes": b["notes"],
+                }
+            )
+
+        # 3. Kindle clippings (high-signal prose/vibe/voice examples)
+        for c in clip_rows:
+            records.append(
+                {
+                    "type": "kindle_clipping",
+                    "book_title": c["book_title"],
+                    "book_author": c["book_author"],
+                    "quote": c["quote"],
+                    "created_at": c["created_at"],
+                }
+            )
+
+        # 4. Reader profile snapshot
+        records.append(
+            {
+                "type": "taste_profile_snapshot",
+                "preferences": prefs,
+                "ai_summary": ai_summary,
+            }
+        )
+        return records
 
     def get_recent_recommendations(self, limit: int = 10) -> list[dict[str, Any]]:
         with self.connect() as conn:

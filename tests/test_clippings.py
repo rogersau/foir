@@ -1,4 +1,4 @@
-"""Tests for Stefanie's personalization defaults, Christmas greeting, and Kindle clippings."""
+"""Tests for personalization defaults, Christmas greeting, and Kindle clippings."""
 
 from __future__ import annotations
 
@@ -20,14 +20,22 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(main_module.app)
 
 
-def test_stefanie_defaults_and_greeting_toggle(client: TestClient) -> None:
+def test_personalization_defaults_and_greeting_toggle(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_module.settings, "reader_name", "Alex")
+    monkeypatch.setattr(main_module.settings, "gift_note", "Enjoy your quiet reading corner, Alex!")
+    monkeypatch.setattr(main_module.settings, "gift_note_from", "Love, Sam.")
+    monkeypatch.setattr(main_module.settings, "admin_name", "Sam")
+
     s = client.get("/api/settings").json()
-    assert s["reader_name"] == "Stefanie"
-    assert s["gift_note_from"] == "Love, James."
+    assert s["reader_name"] == "Alex"
+    assert s["gift_note_from"] == "Love, Sam."
+    assert s["admin_name"] == "Sam"
     assert s["christmas_greeting_enabled"] is True
     assert s["show_random_clipping"] is True
     assert s["clippings_count"] == 0
-    assert "Stefanie" in s["gift_note"]
+    assert "Alex" in s["gift_note"]
 
     # Toggle Christmas greeting and random clipping preference
     updated = client.put(
