@@ -71,9 +71,12 @@ def _upload(client: TestClient, files: list[tuple[str, bytes]], shelf: str = "to
 def test_upload_imports_new_epub_and_keeps_file(library) -> None:
     db, books_dir = library
     client = TestClient(main_module.app)
+    # Keep the exact uploaded bytes: ZIP entries embed the creation timestamp,
+    # so two make_epub() calls seconds apart are not byte-identical.
+    epub_bytes = make_epub("Pride and Prejudice", "Jane Austen", "9780141439518")
     response = _upload(
         client,
-        [("Pride and Prejudice.epub", make_epub("Pride and Prejudice", "Jane Austen", "9780141439518"))],
+        [("Pride and Prejudice.epub", epub_bytes)],
         shelf="read",
     )
     assert response.status_code == 200, response.text
@@ -95,7 +98,7 @@ def test_upload_imports_new_epub_and_keeps_file(library) -> None:
 
     files = list(books_dir.glob("*.epub"))
     assert len(files) == 1
-    assert files[0].read_bytes() == make_epub("Pride and Prejudice", "Jane Austen", "9780141439518")
+    assert files[0].read_bytes() == epub_bytes
 
 
 def test_upload_links_existing_book_instead_of_duplicating(library) -> None:

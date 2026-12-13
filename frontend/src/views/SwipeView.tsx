@@ -1,0 +1,1593 @@
+/**
+ * Mood Swipe home view (Wave 4a).
+ *
+ * A faithful Preact port of the legacy `#tab-swipe` section in
+ * `app/static/index.html` plus `initMoodSwipe()` / `renderSwipeDeck()` /
+ * `renderSwipeRadar()` / `renderSynthesizedMoodResult()` in
+ * `app/static/app.js` (roughly lines 496–6195).
+ *
+ * All state lives in `state/swipe.ts` and `state/app.ts`; this view only:
+ * - binds signals to the exact legacy markup/ids/classes,
+ * - owns the local gesture + fly-out animation (the legacy DOM wiring),
+ * - owns small ephemeral UI state (edit panel, liked drawer, save label),
+ * - performs the two legacy in-place mutations of the synthesized profile
+ *   when a summary trope is removed (the backend re-reads the profile when
+ *   saving the mood, so cloning the signal is the equivalent write).
+ *
+ * The dust-jacket cover, cloth fallback, and recommendation cards are the
+ * shared Wave 3 components (`BookCover`, `RecBookCard`).
+ */
+
+import { Fragment } from "preact";
+import type {
+  ComponentChildren,
+  TargetedMouseEvent,
+  TargetedPointerEvent,
+} from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+
+import type { SwipeCard } from "../api/types";
+import BookCover from "../components/BookCover";
+import RecBookCard from "../components/RecBookCard";
+import { MAX_AUTO_DOOM_SCROLL_BATCHES, SWIPE_MIN_VOTES } from "../lib/constants";
+import { formatSpiceDots, formatSpiceLabel, toRoman } from "../lib/format";
+import {
+  activeTab,
+  clipping,
+  clippingDismissed,
+  dismissClippingCard,
+  dismissGiftCard,
+  giftDismissed,
+  loadRandomClipping,
+  readerSettings,
+  showToast,
+} from "../state/app";
+import {
+  activeSwipeCard,
+  autoLoadMoreSwipeMatches,
+  commitSwipe,
+  ensureSwipeDeckLoaded,
+  isSwipeCardSavedToTbr,
+  loadMoreSwipeMatches,
+  markSwipeCardAsRead,
+  peekSwipeCard,
+  resetSwipeSession,
+  runSwipeSynthesize,
+  saveSwipeCardToTbr,
+  saveSynthesizedMood,
+  stopSwipeMatchPolling,
+  swipeCanReveal,
+  swipeCardFlipped,
+  swipeHistory,
+  swipeIndex,
+  swipeLikedOrSuper,
+  swipeMatchAutoBatches,
+  swipeMatchBatchCount,
+  swipeMatchElapsedText,
+  swipeMatchEnriching,
+  swipeMatchError,
+  swipeMatchExhausted,
+  swipeMatchJob,
+  swipeMatchLoading,
+  swipeMatchLoadingMore,
+  swipeMatchName,
+  swipeMatchRecs,
+  swipeMatchStatus,
+  swipeMoodLength,
+  swipeMoodPrompt,
+  swipeMoodSpice,
+  swipePinnedTropes,
+  swipeSynthesized,
+  swipeSynthesizing,
+  swipeTotalDecisions,
+  swipeTropePrefs,
+  swipeVetoedTropes,
+  swipeVotes,
+  swipeWarning,
+  toggleActiveCardFlip,
+  toggleSwipeTrope,
+  undoLastSwipe,
+  type SwipeHistoryDecision,
+  type SwipeHistoryEntry,
+  type SwipeTropePreference,
+} from "../state/swipe";
+
+/* ------------------------------------------------------------------ */
+/* Constants & small helpers                                            */
+/* ------------------------------------------------------------------ */
+
+const FLIP_HINT_FRONT = "↻ Tap cover for blurb";
+const FLIP_HINT_BACK = "↻ Tap for front cover";
+
+const DEFAULT_BLURB =
+  "No extra synopsis available — go with your gut on the vibe and tropes below!";
+const DEFAULT_MOOD_NAME = "Tonight's Book Mood";
+const DEFAULT_VIBE_SUMMARY =
+  "Here's the reading mood we picked up from your swipes.";
+
+const SWIPE_FLY_MS = 210;
+const DRAG_COMMIT_X = 85;
+const DRAG_COMMIT_Y = 95;
+
+type TropeChipState = "neutral" | "pinned" | "vetoed";
+
+function tropeChipState(
+  prefs: Record<string, SwipeTropePreference>,
+  trope: string,
+): TropeChipState {
+  if (prefs[trope] === "boost") return "pinned";
+  if (prefs[trope] === "avoid") return "vetoed";
+  return "neutral";
+}
+
+function tropeChipAria(trope: string, state: TropeChipState): string {
+  if (state === "pinned") return `${trope}: locked in. Tap to clear.`;
+  if (state === "vetoed") return `${trope}: skipped. Tap to lock it in.`;
+  return `${trope}. Tap to skip this trope.`;
+}
+
+/**
+ * Track where append batches start so the feed can show the legacy
+ * `Page II · More matches` divider. Boundaries are recorded when the batch
+ * counter grows and the recommendation list actually got longer.
+ */
+function useRecBatchBoundaries(recsLength: number, batchCount: number): number[] {
+  const [boundaries, setBoundaries] = useState<number[]>([]);
+  const prevRef = useRef({ length: 0, batch: 1 });
+
+  useEffect(() => {
+    if (batchCount <= 1) {
+      prevRef.current = { length: recsLength, batch: 1 };
+      setBoundaries((current) => (current.length ? [] : current));
+      return;
+    }
+
+    const prev = prevRef.current;
+    if (batchCount > prev.batch) {
+      if (recsLength > prev.length && prev.length > 0) {
+        setBoundaries((current) =>
+          current.includes(prev.length) ? current : [...current, prev.length],
+        );
+      }
+      prevRef.current = { length: recsLength, batch: batchCount };
+    } else if (recsLength < prev.length) {
+      prevRef.current = { length: recsLength, batch: batchCount };
+      setBoundaries([]);
+    } else {
+      prevRef.current = { length: recsLength, batch: prev.batch };
+    }
+  }, [recsLength, batchCount]);
+
+  return boundaries;
+}
+
+/* ------------------------------------------------------------------ */
+/* The dust jacket (front cover / back blurb + drag gestures)           */
+/* ------------------------------------------------------------------ */
+
+type FlyDirection = "right" | "left" | "up";
+type DragAxis = "x" | "y-up" | null;
+
+interface DragState {
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+  dragging: boolean;
+  didMove: boolean;
+  lockedAxis: "x" | "y-up" | "scroll" | null;
+  pointerId: number | null;
+}
+
+function createDragState(): DragState {
+  return {
+    startX: 0,
+    startY: 0,
+    dx: 0,
+    dy: 0,
+    dragging: false,
+    didMove: false,
+    lockedAxis: null,
+    pointerId: null,
+  };
+}
+
+interface SwipeCardJacketProps {
+  card: SwipeCard;
+  flipped: boolean;
+  flyDirection: FlyDirection | null;
+  onDecision: (decision: SwipeHistoryDecision) => void;
+  onFlip: () => void;
+}
+
+/**
+ * One active dust jacket. Remounted (via `key`) whenever the active card
+ * changes, so gesture state, inline transforms, and stamp opacity always
+ * start clean for the next book.
+ */
+function SwipeCardJacket({
+  card,
+  flipped,
+  flyDirection,
+  onDecision,
+  onFlip,
+}: SwipeCardJacketProps) {
+  const [dragAxis, setDragAxis] = useState<DragAxis>(null);
+  const cardElRef = useRef<HTMLElement | null>(null);
+  const stampYesRef = useRef<HTMLDivElement | null>(null);
+  const stampNoRef = useRef<HTMLDivElement | null>(null);
+  const stampSuperRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<DragState>(createDragState());
+
+  const slipText = card.quote || card.blurb || "";
+  const slipKicker = card.quote ? "♪ Overheard on BookTok" : "From the jacket";
+
+  const spiceLabel = formatSpiceLabel(card.spice_level);
+  const backMeta = [
+    card.published_year ? String(card.published_year) : "",
+    card.page_count ? `${card.page_count} pp` : "",
+    spiceLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  function resetVisual(): void {
+    const el = cardElRef.current;
+    if (el) el.style.transform = "";
+    if (stampYesRef.current) stampYesRef.current.style.opacity = "0";
+    if (stampNoRef.current) stampNoRef.current.style.opacity = "0";
+    if (stampSuperRef.current) stampSuperRef.current.style.opacity = "0";
+    setDragAxis(null);
+  }
+
+  function handlePointerDown(event: TargetedPointerEvent<HTMLElement>): void {
+    if (flyDirection) return;
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    const target = event.target as HTMLElement | null;
+    if (target && target.closest("button")) return;
+
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      dx: 0,
+      dy: 0,
+      dragging: true,
+      didMove: false,
+      lockedAxis: null,
+      pointerId: event.pointerId,
+    };
+  }
+
+  function handlePointerMove(event: TargetedPointerEvent<HTMLElement>): void {
+    const gesture = dragRef.current;
+    const el = cardElRef.current;
+    if (!gesture.dragging || event.pointerId !== gesture.pointerId || !el) return;
+
+    gesture.dx = event.clientX - gesture.startX;
+    gesture.dy = event.clientY - gesture.startY;
+
+    if (!gesture.lockedAxis) {
+      if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) return;
+      gesture.didMove = true;
+
+      if (Math.abs(gesture.dx) >= Math.abs(gesture.dy)) {
+        gesture.lockedAxis = "x";
+        setDragAxis("x");
+        try {
+          el.setPointerCapture(event.pointerId);
+        } catch {
+          // Pointer capture can fail on some touch browsers — the gesture
+          // still tracks via the element listeners.
+        }
+      } else if (
+        gesture.dy < -16 &&
+        Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.4 &&
+        !flipped
+      ) {
+        gesture.lockedAxis = "y-up";
+        setDragAxis("y-up");
+        try {
+          el.setPointerCapture(event.pointerId);
+        } catch {
+          // See above.
+        }
+      } else {
+        gesture.lockedAxis = "scroll";
+        gesture.dragging = false;
+        return;
+      }
+    }
+
+    if (gesture.lockedAxis === "x") {
+      const rotation = Math.max(-14, Math.min(14, gesture.dx * 0.045));
+      el.style.transform = `translate3d(${gesture.dx}px, ${gesture.dy * 0.14}px, 0) rotate(${rotation}deg)`;
+
+      const strength = Math.min(1, Math.max(0, (Math.abs(gesture.dx) - 20) / 75));
+      if (stampYesRef.current) {
+        stampYesRef.current.style.opacity = gesture.dx > 20 ? String(strength) : "0";
+      }
+      if (stampNoRef.current) {
+        stampNoRef.current.style.opacity = gesture.dx < -20 ? String(strength) : "0";
+      }
+      if (stampSuperRef.current) stampSuperRef.current.style.opacity = "0";
+    } else if (gesture.lockedAxis === "y-up") {
+      const clampedY = Math.min(0, gesture.dy);
+      el.style.transform = `translate3d(${gesture.dx * 0.25}px, ${clampedY}px, 0)`;
+
+      const strength = Math.min(1, Math.max(0, (-clampedY - 25) / 80));
+      if (stampSuperRef.current) stampSuperRef.current.style.opacity = String(strength);
+      if (stampYesRef.current) stampYesRef.current.style.opacity = "0";
+      if (stampNoRef.current) stampNoRef.current.style.opacity = "0";
+    }
+  }
+
+  function handlePointerEnd(event: TargetedPointerEvent<HTMLElement>): void {
+    const gesture = dragRef.current;
+    if (!gesture.dragging || event.pointerId !== gesture.pointerId) return;
+
+    gesture.dragging = false;
+    const el = cardElRef.current;
+    if (el && gesture.pointerId !== null) {
+      try {
+        el.releasePointerCapture(gesture.pointerId);
+      } catch {
+        // Capture may never have been taken.
+      }
+    }
+
+    if (gesture.lockedAxis === "x" && gesture.dx > DRAG_COMMIT_X) {
+      setDragAxis(null);
+      onDecision("yes");
+      return;
+    }
+    if (gesture.lockedAxis === "x" && gesture.dx < -DRAG_COMMIT_X) {
+      setDragAxis(null);
+      onDecision("no");
+      return;
+    }
+    if (gesture.lockedAxis === "y-up" && gesture.dy < -DRAG_COMMIT_Y) {
+      setDragAxis(null);
+      onDecision("super");
+      return;
+    }
+
+    resetVisual();
+
+    // A clean tap (no movement) flips between cover and blurbs.
+    if (!gesture.didMove && event.type === "pointerup") onFlip();
+  }
+
+  const cardClasses = ["dj-card", "swipe-card-active"];
+  if (flipped) cardClasses.push("is-flipped");
+  if (dragAxis) cardClasses.push("is-dragging");
+  if (flyDirection) cardClasses.push(`swipe-card-fly-${flyDirection}`);
+
+  function handleFlipClick(event: TargetedMouseEvent<HTMLButtonElement>): void {
+    event.stopPropagation();
+    onFlip();
+  }
+
+  return (
+    <article
+      class={cardClasses.join(" ")}
+      ref={cardElRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+    >
+      <div class="swipe-stamp swipe-stamp-yes" aria-hidden="true" ref={stampYesRef}>
+        Yes · Into It
+      </div>
+      <div class="swipe-stamp swipe-stamp-no" aria-hidden="true" ref={stampNoRef}>
+        Nope · Pass
+      </div>
+      <div class="swipe-stamp swipe-stamp-super" aria-hidden="true" ref={stampSuperRef}>
+        ★ Saved to TBR
+      </div>
+
+      <div class="dj-front">
+        <button
+          type="button"
+          class="dj-flip-pill"
+          data-dj-flip="1"
+          onClick={handleFlipClick}
+        >
+          ↻ Blurb
+        </button>
+        <span class="dj-side-cue left" aria-hidden="true">
+          ← Pass
+        </span>
+        <span class="dj-side-cue right" aria-hidden="true">
+          Yes →
+        </span>
+
+        <BookCover
+          variant="jacket"
+          fallback="cloth"
+          title={card.title}
+          author={card.author}
+          coverUrl={card.cover_url}
+          alt={card.title}
+          loading="eager"
+        />
+
+        {slipText ? (
+          <div class="dj-slip">
+            <div class="dj-tape" aria-hidden="true" />
+            <div class="dj-slip-kicker">
+              <span>{slipKicker}</span>
+              {card.page_count ? <span>{card.page_count} pp</span> : null}
+            </div>
+            <p class="dj-slip-quote">
+              {card.quote ? `“${card.quote}”` : slipText}
+            </p>
+          </div>
+        ) : null}
+      </div>
+
+      <div class="dj-back">
+        <div class="dj-back-top">
+          <span>Back Cover · {card.vibe || "Blurb"}</span>
+          <button type="button" class="link-btn" data-dj-flip="1" onClick={handleFlipClick}>
+            ↻ Front cover
+          </button>
+        </div>
+        {card.quote ? (
+          <blockquote class="dj-back-quote">“{card.quote}”</blockquote>
+        ) : null}
+        <p class="dj-back-blurb">{card.blurb || DEFAULT_BLURB}</p>
+        <div class="dj-back-foot">
+          <span>{card.author || "Unknown author"}</span>
+          <span>{backMeta}</span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Liked-books drawer row                                               */
+/* ------------------------------------------------------------------ */
+
+function LikedBookRow({ entry }: { entry: SwipeHistoryEntry }) {
+  const card = entry.card;
+  const savedToTbr = isSwipeCardSavedToTbr(card);
+  const [readState, setReadState] = useState<"idle" | "busy" | "done">("idle");
+
+  async function handleAlreadyRead(): Promise<void> {
+    if (readState !== "idle") return;
+    setReadState("busy");
+    const book = await markSwipeCardAsRead(card);
+    setReadState(book ? "done" : "idle");
+  }
+
+  return (
+    <div class="swipe-liked-row">
+      <div class="swipe-liked-book">
+        <span class="swipe-liked-mark" aria-hidden="true">
+          {entry.decision === "super" ? "★" : "♥"}
+        </span>
+        <strong>{card.title}</strong>
+        {card.author ? <span class="muted"> by {card.author}</span> : null}
+      </div>
+
+      <div style="display: flex; gap: 0.35rem; flex-shrink: 0;">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm swipe-quick-tbr-btn"
+          disabled={savedToTbr}
+          onClick={() => {
+            void saveSwipeCardToTbr(card);
+          }}
+        >
+          {savedToTbr ? "✓ On TBR" : "+ Save to TBR"}
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          title="Add to your Read shelf"
+          disabled={readState !== "idle"}
+          onClick={() => {
+            void handleAlreadyRead();
+          }}
+        >
+          {readState === "done"
+            ? "✓ On Read shelf"
+            : readState === "busy"
+              ? "Adding…"
+              : "Already Read"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The view                                                             */
+/* ------------------------------------------------------------------ */
+
+export function SwipeView() {
+  const tab = activeTab.value;
+  const profile = swipeSynthesized.value;
+  const card = activeSwipeCard.value;
+  const peek = peekSwipeCard.value;
+
+  const reader = readerSettings.value;
+  const clip = clipping.value?.clipping ?? null;
+  const totalClippings = clipping.value?.total ?? 0;
+
+  const votes = swipeVotes.value;
+  const history = swipeHistory.value;
+  const canReveal = swipeCanReveal.value;
+  const pinnedTropes = swipePinnedTropes.value;
+  const vetoedTropes = swipeVetoedTropes.value;
+  const tropePrefs = swipeTropePrefs.value;
+
+  const recs = swipeMatchRecs.value;
+  const batchStarts = useRecBatchBoundaries(recs.length, swipeMatchBatchCount.value);
+  const matchJob = swipeMatchJob.value;
+
+  const [flying, setFlying] = useState<FlyDirection | null>(null);
+  const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flyingRef = useRef(false);
+  flyingRef.current = flying !== null;
+  const advanceRef = useRef<(decision: SwipeHistoryDecision) => void>(() => {});
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [moodSaved, setMoodSaved] = useState(false);
+  const [savingMood, setSavingMood] = useState(false);
+  const [likedOpen, setLikedOpen] = useState(false);
+
+  const hadProfileRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  /* ------------------------- derived copy ------------------------- */
+
+  const readerName = (reader?.reader_name || "").trim();
+  const giftNote = (reader?.gift_note || "").trim();
+  const giftFrom = (reader?.gift_note_from || "").trim();
+  const showGiftCard =
+    Boolean(giftNote) &&
+    reader?.christmas_greeting_enabled !== false &&
+    !giftDismissed.value;
+
+  const showClippingCard =
+    Boolean(clip) && reader?.show_random_clipping !== false && !clippingDismissed.value;
+
+  const showResult = Boolean(profile);
+  const showDeck = Boolean(card);
+  const cardKey = card ? `${swipeIndex.value}:${card.title}` : "empty";
+
+  const flipHint = swipeCardFlipped.value ? FLIP_HINT_BACK : FLIP_HINT_FRONT;
+  const loadingText =
+    votes.length > 0
+      ? "Adapting the next stack to your mood…"
+      : "Pulling a stack of books & quotes to read your mood…";
+
+  const likedCards = swipeLikedOrSuper.value;
+  const likedEntries = history.filter(
+    (entry) => entry.decision === "yes" || entry.decision === "super",
+  );
+
+  const totalVotes = votes.length;
+  const likedCount = votes.filter(
+    (vote) => vote.decision === "yes" || vote.decision === "super",
+  ).length;
+  const passedCount = votes.filter((vote) => vote.decision === "no").length;
+  const statsText = totalVotes
+    ? `Read from ${totalVotes} swipe${totalVotes === 1 ? "" : "s"} · ${likedCount} liked · ${passedCount} passed`
+    : "";
+
+  const profileTropes = profile?.tropes ?? [];
+  const profileAvoidTropes = profile?.avoid_tropes ?? [];
+  const resultName =
+    swipeMatchName.value || profile?.suggested_name || DEFAULT_MOOD_NAME;
+  const vibeSummary = profile?.vibe_summary || DEFAULT_VIBE_SUMMARY;
+
+  const matchError = swipeMatchError.value;
+  const matchLoadingText =
+    swipeMatchStatus.value || "Finding your top book matches for tonight…";
+  const matchEnrichText =
+    swipeMatchStatus.value || "Checking covers & download sources…";
+  const showMatchEnrich =
+    swipeMatchEnriching.value && !swipeMatchLoadingMore.value;
+
+  const showMoreWrap =
+    swipeMatchLoadingMore.value ||
+    (recs.length > 0 &&
+      !swipeMatchLoading.value &&
+      !swipeMatchEnriching.value &&
+      !matchJob);
+
+  const showNoMatches =
+    recs.length === 0 &&
+    !swipeMatchLoading.value &&
+    !swipeMatchLoadingMore.value &&
+    !matchError &&
+    (!matchJob || matchJob.status === "enriching");
+
+  const moreIdleVisible =
+    !swipeMatchLoadingMore.value && !swipeMatchExhausted.value;
+  const moreHint =
+    swipeMatchAutoBatches.value >= MAX_AUTO_DOOM_SCROLL_BATCHES
+      ? `Showing ${recs.length} matches — tap to load more`
+      : "Keep scrolling for more matches";
+  const moreEndText = `That's all ${recs.length} matches for this mood — tap Keep Swiping to shift the vibe.`;
+
+  /* --------------------- live mood signal ------------------------- */
+
+  const yesScores = new Map<string, number>();
+  const noScores = new Map<string, number>();
+  pinnedTropes.forEach((trope) => {
+    yesScores.set(trope, (yesScores.get(trope) || 0) + 3);
+  });
+  vetoedTropes.forEach((trope) => {
+    noScores.set(trope, (noScores.get(trope) || 0) + 3);
+  });
+  votes.forEach((vote) => {
+    const weight = vote.decision === "super" ? 2 : 1;
+    (vote.tropes || []).forEach((trope) => {
+      if (vote.decision === "no") {
+        noScores.set(trope, (noScores.get(trope) || 0) + 1);
+      } else {
+        yesScores.set(trope, (yesScores.get(trope) || 0) + weight);
+      }
+    });
+  });
+
+  const vetoedSet = new Set(vetoedTropes);
+  const leaning = Array.from(yesScores.entries())
+    .filter(
+      ([trope, score]) =>
+        score > (noScores.get(trope) || 0) && !vetoedSet.has(trope),
+    )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([trope]) => trope);
+  const rulingOut = Array.from(noScores.entries())
+    .filter(
+      ([trope, score]) => score > (yesScores.get(trope) || 0) || vetoedSet.has(trope),
+    )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([trope]) => trope);
+  const signalVisible = leaning.length > 0 || rulingOut.length > 0;
+
+  /* --------------------- card metadata bits ----------------------- */
+
+  const cardSpiceDots = card ? formatSpiceDots(card.spice_level) : "";
+  const cardMetaBits: ComponentChildren[] = [];
+  if (card) {
+    if (card.published_year) cardMetaBits.push(String(card.published_year));
+    if (card.page_count) cardMetaBits.push(`${card.page_count}pp`);
+    if (cardSpiceDots) {
+      cardMetaBits.push(
+        <span
+          class="dj-spice-dots"
+          title={formatSpiceLabel(card.spice_level)}
+        >
+          {cardSpiceDots}
+        </span>,
+      );
+    }
+  }
+  const cardTropes = (card?.tropes || []).slice(0, 4);
+
+  /* --------------------------- effects ---------------------------- */
+
+  /* Make sure the first deck exists whenever the swipe tab is visible. */
+  useEffect(() => {
+    if (tab !== "swipe" || swipeSynthesized.value) return;
+    ensureSwipeDeckLoaded();
+  }, [tab, profile, card]);
+
+  /* Clear the fly-out state / timer when the active card changes. */
+  useEffect(() => {
+    setFlying(null);
+    if (flyTimerRef.current !== null) {
+      clearTimeout(flyTimerRef.current);
+      flyTimerRef.current = null;
+    }
+  }, [cardKey]);
+
+  /* Never leave a pending commit timer behind on unmount. */
+  useEffect(
+    () => () => {
+      if (flyTimerRef.current !== null) {
+        clearTimeout(flyTimerRef.current);
+        flyTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  /* Keep the keyboard listener pointed at the newest runDecision closure. */
+  useEffect(() => {
+    advanceRef.current = runDecision;
+  });
+
+  /* Entering the result view: scroll up, close transient panels. */
+  useEffect(() => {
+    if (!profile) {
+      hadProfileRef.current = false;
+      setEditOpen(false);
+      setMoodSaved(false);
+      return;
+    }
+    if (!hadProfileRef.current) {
+      hadProfileRef.current = true;
+      setEditOpen(false);
+      setMoodSaved(false);
+      setLikedOpen(false);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+  }, [profile]);
+
+  /* Doom-scroll more matches when the sentinel nears the viewport. */
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!showResult || !showMoreWrap || !sentinel) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          autoLoadMoreSwipeMatches();
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [showResult, showMoreWrap]);
+
+  /* Keyboard shortcuts, only while Mood Swipe is the active tab. */
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (activeTab.value !== "swipe" || swipeSynthesized.value) return;
+
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (document.querySelector(".modal:not(.hidden)")) return;
+
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        advanceRef.current("no");
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        advanceRef.current("yes");
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        advanceRef.current("super");
+      } else if (event.key === " ") {
+        event.preventDefault();
+        if (activeSwipeCard.value) toggleActiveCardFlip();
+      } else if (
+        (event.key === "z" || event.key === "Z" || event.key === "Backspace") &&
+        swipeHistory.value.length &&
+        !flyingRef.current
+      ) {
+        event.preventDefault();
+        undoLastSwipe();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  /* --------------------------- actions ---------------------------- */
+
+  /**
+   * Play the legacy fly-out, then commit the swipe. The state layer advances
+   * the deck immediately when `commitSwipe` runs; the 210ms delay matches the
+   * CSS `swipe-card-fly-*` transition in `swipe.css`.
+   */
+  function runDecision(decision: SwipeHistoryDecision): void {
+    if (flying || swipeSynthesized.value) return;
+    if (!activeSwipeCard.value) return;
+
+    const direction: FlyDirection =
+      decision === "yes" ? "right" : decision === "super" ? "up" : "left";
+
+    setFlying(direction);
+    if (flyTimerRef.current !== null) clearTimeout(flyTimerRef.current);
+    flyTimerRef.current = setTimeout(() => {
+      flyTimerRef.current = null;
+      setFlying(null);
+      commitSwipe(decision);
+    }, SWIPE_FLY_MS);
+  }
+
+  function cancelFly(): void {
+    if (flyTimerRef.current !== null) {
+      clearTimeout(flyTimerRef.current);
+      flyTimerRef.current = null;
+    }
+    setFlying(null);
+  }
+
+  function handleRibbonClick(): void {
+    if (canReveal) {
+      void runSwipeSynthesize();
+      return;
+    }
+    const remaining = Math.max(1, SWIPE_MIN_VOTES - votes.length);
+    showToast(
+      `Swipe ${remaining} more book${remaining === 1 ? "" : "s"} to unlock your matches!`,
+    );
+  }
+
+  function handleReset(): void {
+    cancelFly();
+    void resetSwipeSession();
+  }
+
+  function handleKeepSwiping(): void {
+    cancelFly();
+    stopSwipeMatchPolling({ cancelServer: true });
+    swipeSynthesized.value = null;
+    setEditOpen(false);
+    setMoodSaved(false);
+  }
+
+  function handleStartOver(): void {
+    cancelFly();
+    setEditOpen(false);
+    setMoodSaved(false);
+    void resetSwipeSession();
+  }
+
+  async function handleSaveMood(refreshMatches: boolean): Promise<void> {
+    if (savingMood) return;
+
+    setSavingMood(true);
+    try {
+      const saved = await saveSynthesizedMood({ refreshMatches });
+      if (saved) {
+        setMoodSaved(true);
+        if (refreshMatches) setEditOpen(false);
+      }
+    } finally {
+      setSavingMood(false);
+    }
+  }
+
+  function removeMoodTrope(kind: "tropes" | "avoid_tropes", trope: string): void {
+    const current = swipeSynthesized.value;
+    if (!current) return;
+
+    if (kind === "tropes") {
+      swipeSynthesized.value = {
+        ...current,
+        tropes: current.tropes.filter((item) => item !== trope),
+      };
+    } else {
+      swipeSynthesized.value = {
+        ...current,
+        avoid_tropes: current.avoid_tropes.filter((item) => item !== trope),
+      };
+    }
+  }
+
+  function handleStopMore(): void {
+    stopSwipeMatchPolling({ cancelServer: true });
+    swipeMatchAutoBatches.value = MAX_AUTO_DOOM_SCROLL_BATCHES;
+    swipeMatchLoadingMore.value = false;
+    swipeMatchStatus.value = "";
+    showToast("Paused loading more matches.");
+  }
+
+  function handleNextClipping(): void {
+    if (!clip) return;
+    void loadRandomClipping({ excludeId: clip.id });
+  }
+
+  const ribbonClasses = ["swipe-ribbon"];
+  if (showResult) ribbonClasses.push("hidden");
+  if (canReveal) ribbonClasses.push("is-ready");
+
+  /* ---------------------------- markup ---------------------------- */
+
+  return (
+    <section id="tab-swipe" class={tab === "swipe" ? "tab-panel active" : "tab-panel"}>
+      {/* Optional Christmas / Personal Dedication Card */}
+      {showGiftCard ? (
+        <div id="gift-card" class="gift-card">
+          <div class="gift-card-top">
+            <div class="eyebrow" id="gift-eyebrow">
+              {readerName ? `Ex Libris · For ${readerName}` : "Ex Libris · A Note For You"}
+            </div>
+            <button
+              type="button"
+              class="icon-btn"
+              id="dismiss-gift-btn"
+              title="Fold note away"
+              onClick={dismissGiftCard}
+            >
+              ×
+            </button>
+          </div>
+          <p class="gift-note-text" id="gift-note-text">
+            {giftNote}
+          </p>
+          <div class="gift-signoff" id="gift-signoff">
+            {giftFrom || null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Optional Random Kindle Highlight Card */}
+      {showClippingCard && clip ? (
+        <div id="clipping-card" class="clipping-card">
+          <div class="clipping-card-top">
+            <div class="eyebrow" style="margin-bottom: 0;">
+              From Your Kindle · Highlight
+            </div>
+            <div class="clipping-card-actions">
+              <button
+                type="button"
+                class={totalClippings > 1 ? "link-btn" : "link-btn hidden"}
+                id="next-clipping-btn"
+                title="Show another highlight"
+                onClick={handleNextClipping}
+              >
+                ↻ Another
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                id="dismiss-clipping-btn"
+                title="Hide for now"
+                onClick={dismissClippingCard}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <blockquote class="clipping-quote" id="clipping-quote-text">
+            “{clip.quote}”
+          </blockquote>
+          <div class="clipping-source" id="clipping-quote-source">
+            {clip.book_author
+              ? `— ${clip.book_title}, ${clip.book_author}`
+              : `— ${clip.book_title}`}
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        class={
+          showResult
+            ? "swipe-shell swipe-dust-jacket hidden"
+            : "swipe-shell swipe-dust-jacket"
+        }
+      >
+        {/* Bookmark ribbon pinned to the top-right edge */}
+        <button
+          type="button"
+          id="swipe-ribbon-btn"
+          class={ribbonClasses.join(" ")}
+          title="Swipe at least 3 books, then tap to reveal & save your mood profile"
+          aria-live="polite"
+          onClick={handleRibbonClick}
+        >
+          <span class="swipe-ribbon-num" id="swipe-ribbon-count">
+            {totalVotes}
+          </span>
+          <span class="swipe-ribbon-state" id="swipe-ribbon-state">
+            {swipeSynthesizing.value
+              ? "…"
+              : canReveal
+                ? "Ready"
+                : `of ${SWIPE_MIN_VOTES}`}
+          </span>
+          <span class="swipe-ribbon-star" aria-hidden="true">
+            ✦
+          </span>
+        </button>
+
+        <div
+          id="swipe-warning"
+          class={swipeWarning.value ? "banner banner-info" : "banner banner-info hidden"}
+        >
+          {swipeWarning.value}
+        </div>
+
+        {/* Swipe Stage (Option B: The Dust Jacket) */}
+        <div id="swipe-stage" class="dj-stage-root">
+          <div class="dj-top-bar">
+            <span class="dj-top-left">
+              <span class="swipe-live-dot" aria-hidden="true" />
+              <span id="swipe-card-counter">
+                Card {swipeTotalDecisions.value + 1}
+              </span>
+            </span>
+            <span class="dj-top-cue" id="swipe-flip-hint">
+              {flipHint}
+            </span>
+          </div>
+
+          <div
+            id="swipe-loading"
+            class={showDeck ? "loading-box swipe-loading hidden" : "loading-box swipe-loading"}
+          >
+            <div class="spinner" />
+            <p id="swipe-loading-text">{loadingText}</p>
+          </div>
+
+          <div id="swipe-deck-area" class={showDeck ? "dj-deck-area" : "dj-deck-area hidden"}>
+            {/* Tilted Dust Jacket stack (active + next-book peek) */}
+            <div id="swipe-deck" class="dj-deck" aria-live="polite">
+              {peek ? (
+                <div class="dj-peek" aria-hidden="true">
+                  <BookCover
+                    variant="jacket"
+                    fallback="cloth"
+                    className="dj-peek-cover"
+                    title={peek.title}
+                    author={peek.author}
+                    coverUrl={peek.cover_url}
+                    alt={peek.title}
+                    loading="eager"
+                  />
+                </div>
+              ) : null}
+
+              {card ? (
+                <SwipeCardJacket
+                  key={cardKey}
+                  card={card}
+                  flipped={swipeCardFlipped.value}
+                  flyDirection={flying}
+                  onDecision={runDecision}
+                  onFlip={toggleActiveCardFlip}
+                />
+              ) : null}
+            </div>
+
+            {/* Book title, vibe, metadata, wrapped tropes */}
+            <div id="swipe-meta-below" class="dj-meta-below">
+              {card ? (
+                <Fragment>
+                  <div class="dj-title-row">
+                    <div class="dj-title-left">
+                      <h3>{card.title}</h3>
+                      <div class="dj-title-by">
+                        {card.author ? `by ${card.author}` : "Unknown author"}
+                      </div>
+                    </div>
+                    <div class="dj-title-right">
+                      {card.vibe ? <span class="dj-vibe-tag">{card.vibe}</span> : null}
+                      {cardMetaBits.length ? (
+                        <span class="dj-meta-bits">
+                          {cardMetaBits.map((bit, index) => (
+                            <Fragment key={index}>
+                              {index > 0 ? " · " : null}
+                              {bit}
+                            </Fragment>
+                          ))}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {cardTropes.length ? (
+                    <Fragment>
+                      <div class="dj-tropes-wrap">
+                        {cardTropes.map((trope, index) => {
+                          const state = tropeChipState(tropePrefs, trope);
+                          const chipClasses = ["swipe-trope-chip"];
+                          if (state === "pinned") chipClasses.push("is-pinned");
+                          if (state === "vetoed") chipClasses.push("is-vetoed");
+
+                          return (
+                            <button
+                              key={`${trope}-${index}`}
+                              type="button"
+                              class={chipClasses.join(" ")}
+                              data-swipe-trope={trope}
+                              aria-label={tropeChipAria(trope, state)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleSwipeTrope(trope);
+                              }}
+                            >
+                              {state === "pinned" ? (
+                                <span aria-hidden="true">♥</span>
+                              ) : state === "vetoed" ? (
+                                <span aria-hidden="true">×</span>
+                              ) : null}
+                              <span>{trope}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div class="dj-tropes-hint">Tap trope: × skip · ♥ lock in</div>
+                    </Fragment>
+                  ) : null}
+                </Fragment>
+              ) : null}
+            </div>
+
+            {/* Live 1-line mood signal */}
+            <div
+              id="swipe-signal-line"
+              class={signalVisible ? "dj-signal-line" : "dj-signal-line hidden"}
+            >
+              {leaning.length ? (
+                <span>
+                  Leaning ♥ <b>{leaning.join(", ")}</b>
+                </span>
+              ) : null}
+              {rulingOut.length ? (
+                <span>
+                  Out <s>{rulingOut.join(", ")}</s>
+                </span>
+              ) : null}
+            </div>
+
+            {/* Ergonomic thumb-zone dock */}
+            <div class="dj-dock">
+              <button
+                type="button"
+                class="dj-big dj-pass-btn"
+                id="swipe-no-btn"
+                title="Not tonight (Left arrow)"
+                onClick={() => runDecision("no")}
+              >
+                <span aria-hidden="true">✕</span>
+                <small>Pass</small>
+              </button>
+
+              <div class="dj-mid">
+                <div class="dj-mid-pair">
+                  <button
+                    type="button"
+                    class="dj-mini"
+                    id="swipe-undo-btn"
+                    title="Undo last swipe (Z)"
+                    disabled={history.length === 0 || flying !== null}
+                    onClick={() => {
+                      undoLastSwipe();
+                    }}
+                  >
+                    <span class="g" aria-hidden="true">
+                      ↩
+                    </span>
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    class="dj-mini dj-mini-save"
+                    id="swipe-super-btn"
+                    title="Love this vibe & save to TBR (Up arrow)"
+                    onClick={() => runDecision("super")}
+                  >
+                    <span class="g" aria-hidden="true">
+                      ★
+                    </span>
+                    Save TBR
+                  </button>
+                </div>
+                <div class="dj-sub-links">
+                  <button
+                    type="button"
+                    class="link-btn"
+                    id="swipe-already-read-btn"
+                    title="Add to your Read shelf and skip"
+                    onClick={() => runDecision("skip-read")}
+                  >
+                    Already read
+                  </button>
+                  <span class="muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    class="link-btn"
+                    id="swipe-reset-btn"
+                    onClick={handleReset}
+                  >
+                    Start fresh
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="dj-big dj-yes-btn"
+                id="swipe-yes-btn"
+                title="Yes, into this vibe (Right arrow)"
+                onClick={() => runDecision("yes")}
+              >
+                <span aria-hidden="true">♥</span>
+                <small>Yes</small>
+              </button>
+            </div>
+
+            <div
+              id="swipe-reveal-bar"
+              class={canReveal ? "dj-reveal-bar" : "dj-reveal-bar hidden"}
+            >
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                id="swipe-synthesize-btn"
+                disabled={!canReveal || swipeSynthesizing.value}
+                onClick={() => {
+                  void runSwipeSynthesize();
+                }}
+              >
+                {swipeSynthesizing.value ? "Finding your matches…" : "✦ See My Book Matches"}
+              </button>
+            </div>
+
+            <div class="swipe-kbd-hint" aria-hidden="true">
+              <span>
+                <kbd>←</kbd>Pass
+              </span>
+              <span>
+                <kbd>Space</kbd>Flip
+              </span>
+              <span>
+                <kbd>Z</kbd>Undo
+              </span>
+              <span>
+                <kbd>↑</kbd>Save
+              </span>
+              <span>
+                <kbd>→</kbd>Yes
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Match Reveal: Instant Book Recommendations + 1-Tap Save Mood */}
+      <div
+        id="swipe-result"
+        class={showResult ? "swipe-match-view" : "swipe-match-view hidden"}
+      >
+        <div class="card swipe-match-banner">
+          <div class="swipe-result-top">
+            <div class="eyebrow" style="margin-bottom: 0;">
+              Your Match · Tonight's Mood
+            </div>
+            <div class="swipe-match-nav-links">
+              <button
+                type="button"
+                class="link-btn"
+                id="swipe-keep-swiping-btn"
+                onClick={handleKeepSwiping}
+              >
+                ← Keep Swiping
+              </button>
+              <span class="muted" aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                class="link-btn"
+                id="swipe-start-over-btn"
+                onClick={handleStartOver}
+              >
+                Start Over
+              </button>
+            </div>
+          </div>
+
+          <h2 id="swipe-match-name-display" class="swipe-result-title">
+            {resultName}
+          </h2>
+          <div id="swipe-result-stats" class="swipe-result-stats">
+            {statsText || null}
+          </div>
+
+          <blockquote id="swipe-vibe-summary" class="swipe-vibe-summary">
+            {vibeSummary}
+          </blockquote>
+
+          <div id="swipe-match-summary-pills" class="swipe-match-summary-pills">
+            {profileTropes.map((trope, index) => (
+              <span key={`trope-${trope}-${index}`} class="mini-pill">
+                ♥ {trope}
+              </span>
+            ))}
+            {profileAvoidTropes.map((trope, index) => (
+              <span key={`avoid-${trope}-${index}`} class="mini-pill mini-pill-avoid">
+                × {trope}
+              </span>
+            ))}
+          </div>
+
+          <div class="swipe-match-actions">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              id="swipe-save-only-btn"
+              disabled={savingMood || moodSaved}
+              onClick={() => {
+                void handleSaveMood(false);
+              }}
+            >
+              {moodSaved ? "✓ Saved to Moods" : "+ Save Mood for Later"}
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              id="swipe-toggle-edit-btn"
+              onClick={() => setEditOpen((open) => !open)}
+            >
+              ✎ Rename / Tweak Mood
+            </button>
+          </div>
+
+          <div
+            id="swipe-edit-mood-panel"
+            class={editOpen ? "swipe-edit-panel" : "swipe-edit-panel hidden"}
+          >
+            <div class="field-group">
+              <label class="field-label" for="swipe-mood-name">
+                Mood profile name
+              </label>
+              <input
+                type="text"
+                id="swipe-mood-name"
+                maxLength={60}
+                placeholder="e.g. Witty Slow-Burn Romantasy"
+                value={swipeMatchName.value}
+                onInput={(event) => {
+                  swipeMatchName.value = event.currentTarget.value;
+                }}
+              />
+            </div>
+
+            <div class="swipe-result-pills">
+              <div>
+                <div class="field-label">Craving</div>
+                <div id="swipe-result-tropes" class="pill-list">
+                  {profileTropes.length ? (
+                    profileTropes.map((trope, index) => (
+                      <button
+                        key={`${trope}-${index}`}
+                        type="button"
+                        class="mini-pill mini-pill-removable"
+                        data-rm-win={trope}
+                        title="Remove"
+                        onClick={() => removeMoodTrope("tropes", trope)}
+                      >
+                        {trope} ×
+                      </button>
+                    ))
+                  ) : (
+                    <span class="small muted">None selected</span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div class="field-label">Ruling out</div>
+                <div id="swipe-result-avoid" class="pill-list">
+                  {profileAvoidTropes.length ? (
+                    profileAvoidTropes.map((trope, index) => (
+                      <button
+                        key={`${trope}-${index}`}
+                        type="button"
+                        class="mini-pill mini-pill-avoid mini-pill-removable"
+                        data-rm-avoid={trope}
+                        title="Remove"
+                        onClick={() => removeMoodTrope("avoid_tropes", trope)}
+                      >
+                        {trope} ×
+                      </button>
+                    ))
+                  ) : (
+                    <span class="small muted">No strict exclusions</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group" style="margin-top: 0.9rem;">
+              <label class="field-label" for="swipe-mood-prompt">
+                Mood recipe
+              </label>
+              <textarea
+                id="swipe-mood-prompt"
+                rows={2}
+                value={swipeMoodPrompt.value}
+                onInput={(event) => {
+                  swipeMoodPrompt.value = event.currentTarget.value;
+                }}
+              />
+            </div>
+
+            <div class="refine-grid" style="margin-top: 0.85rem;">
+              <label class="field-group">
+                <span class="field-label">Spice</span>
+                <select
+                  id="swipe-mood-spice"
+                  value={swipeMoodSpice.value}
+                  onChange={(event) => {
+                    swipeMoodSpice.value = event.currentTarget.value;
+                  }}
+                >
+                  <option value="any">Any</option>
+                  <option value="none / closed door">No spice / Closed door</option>
+                  <option value="mild / fade to black">Mild / Fade to black</option>
+                  <option value="medium / open door">Medium / Open door</option>
+                  <option value="high / spicy">High / Very spicy</option>
+                </select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Length</span>
+                <select
+                  id="swipe-mood-length"
+                  value={swipeMoodLength.value}
+                  onChange={(event) => {
+                    swipeMoodLength.value = event.currentTarget.value;
+                  }}
+                >
+                  <option value="any">Any</option>
+                  <option value="short">Short (&lt; 300p)</option>
+                  <option value="medium">Medium (300–450p)</option>
+                  <option value="long">Chunky (450p+)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="cta-buttons" style="margin-top: 1rem;">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                id="swipe-save-and-find-btn"
+                disabled={savingMood}
+                onClick={() => {
+                  void handleSaveMood(true);
+                }}
+              >
+                ✦ Save &amp; Refresh Matches
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Recommended Books Feed */}
+        <div
+          id="swipe-rec-warning"
+          class={matchError ? "banner banner-info" : "banner banner-info hidden"}
+        >
+          {matchError}
+        </div>
+        <div
+          id="swipe-rec-loading"
+          class={swipeMatchLoading.value ? "loading-box" : "loading-box hidden"}
+        >
+          <div class="spinner" />
+          <p id="swipe-rec-loading-text">{matchLoadingText}</p>
+          <span id="swipe-rec-loading-elapsed" class="small muted">
+            {swipeMatchElapsedText.value}
+          </span>
+        </div>
+        <div
+          id="swipe-rec-enrich-status"
+          class={showMatchEnrich ? "rec-enrich-status" : "rec-enrich-status hidden"}
+          aria-live="polite"
+        >
+          <span class="rec-enrich-dot" aria-hidden="true" />
+          <span id="swipe-rec-enrich-text">{matchEnrichText}</span>
+        </div>
+        <div id="swipe-rec-results" class="book-grid">
+          {recs.map((book, index) => {
+            const boundaryIndex = batchStarts.indexOf(index);
+            return (
+              <Fragment key={`${book.title}-${index}`}>
+                {boundaryIndex >= 0 ? (
+                  <div class="rec-batch-divider">
+                    <span>Page {toRoman(2 + boundaryIndex)} · More matches</span>
+                  </div>
+                ) : null}
+                <RecBookCard
+                  book={book}
+                  index={index}
+                  variant="swipe"
+                  isTopPick={index === 0}
+                />
+              </Fragment>
+            );
+          })}
+          {showNoMatches ? (
+            <div class="card">
+              <p class="muted">
+                No matches found — tap Keep Swiping or tweak the mood above.
+              </p>
+            </div>
+          ) : null}
+        </div>
+
+        <div
+          id="swipe-rec-more-wrap"
+          class={showMoreWrap ? "rec-load-more" : "rec-load-more hidden"}
+        >
+          <div id="swipe-rec-more-sentinel" aria-hidden="true" ref={sentinelRef} />
+          <div
+            id="swipe-rec-more-idle"
+            class={moreIdleVisible ? "rec-load-more-row" : "rec-load-more-row hidden"}
+          >
+            <span id="swipe-rec-more-hint" class="small muted">
+              {moreHint}
+            </span>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              id="swipe-rec-more-btn"
+              onClick={() => {
+                void loadMoreSwipeMatches({ auto: false });
+              }}
+            >
+              + Load 6 More
+            </button>
+          </div>
+          <div
+            id="swipe-rec-more-loading"
+            class={
+              swipeMatchLoadingMore.value
+                ? "rec-load-more-loading"
+                : "rec-load-more-loading hidden"
+            }
+          >
+            <div class="spinner spinner-sm" />
+            <span id="swipe-rec-more-text">
+              {swipeMatchStatus.value || "Digging deeper for more matches…"}
+            </span>
+            <button
+              type="button"
+              class="link-btn"
+              id="swipe-rec-more-stop-btn"
+              onClick={handleStopMore}
+            >
+              Stop
+            </button>
+          </div>
+          <div
+            id="swipe-rec-more-end"
+            class={swipeMatchExhausted.value ? "small muted" : "small muted hidden"}
+          >
+            {moreEndText}
+          </div>
+        </div>
+
+        {/* Collapsible list of swipe cards she liked */}
+        <details
+          id="swipe-liked-books-wrap"
+          class={
+            likedCards.length
+              ? "history-drawer swipe-liked-drawer"
+              : "history-drawer swipe-liked-drawer hidden"
+          }
+          open={likedOpen}
+          onToggle={(event) => setLikedOpen(event.currentTarget.open)}
+        >
+          <summary>
+            Books you swiped Yes on (<span id="swipe-liked-count">{likedCards.length}</span>)
+          </summary>
+          <div
+            id="swipe-result-liked-books"
+            class="swipe-liked-list"
+            style="margin-top: 0.6rem;"
+          >
+            {likedEntries.map((entry, index) => (
+              <LikedBookRow key={`${entry.card.title}-${index}`} entry={entry} />
+            ))}
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+}
+
+export default SwipeView;

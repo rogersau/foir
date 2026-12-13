@@ -1,0 +1,386 @@
+/* ==========================================================================
+   Responsive: on a phone it behaves like an e-reader app,
+   with a bottom toolbar instead of a crowded header.
+   ========================================================================== */
+
+@media (max-width: 960px) {
+  .nav-tab {
+    padding: 0.45rem 0.5rem;
+    font-size: 0.92rem;
+  }
+
+  .nav-tab::after {
+    left: 0.5rem;
+    right: 0.5rem;
+  }
+
+  .tagline {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  body {
+    font-size: 16px;
+  }
+
+  .statusbar-inner {
+    padding: 0.25rem 1rem;
+  }
+
+  /* backdrop-filter would trap the fixed bottom toolbar inside the header */
+  .topbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--paper);
+  }
+
+  .topbar-inner {
+    padding: 0.45rem 1rem;
+  }
+
+  .tagline {
+    display: block;
+  }
+
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .brand h1 {
+    font-size: 1.2rem;
+  }
+
+  /* Bottom toolbar */
+  .nav-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 0;
+    padding: 0.35rem 0.4rem calc(0.4rem + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid var(--rule);
+  }
+
+  .nav-tab {
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.35rem 0.2rem;
+    font-size: 0.72rem;
+    font-style: normal !important;
+    position: relative;
+  }
+
+  .nav-tab svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+
+  .nav-tab::after {
+    left: 30%;
+    right: 30%;
+    top: -0.36rem;
+    bottom: auto;
+    height: 2px;
+  }
+
+  .nav-tabs > .sliding-indicator {
+    top: 0;
+    bottom: auto;
+    height: 2px;
+  }
+
+  .nav-tab .badge {
+    position: absolute;
+    top: 0.1rem;
+    left: calc(50% + 6px);
+    font-size: 0.55rem;
+    padding: 0.12rem 0.3rem;
+  }
+
+  .tab-long {
+    display: none;
+  }
+
+  .tab-short {
+    display: inline;
+  }
+
+  .container {
+    padding: 1.4rem 0.85rem calc(6.5rem + env(safe-area-inset-bottom));
+  }
+
+  .colophon {
+    display: none;
+  }
+
+  .card {
+    padding: 1.3rem 1.2rem;
+  }
+
+  .hero-card {
+    padding: 2rem 1.25rem 1.6rem;
+  }
+
+  .hero-head h2 {
+    font-size: 2.05rem;
+  }
+
+  .gift-card {
+    padding: 2rem 1.6rem 1.8rem;
+  }
+
+  .gift-card-top .icon-btn {
+    right: -0.9rem;
+    top: -0.9rem;
+  }
+
+  .gift-card .gift-card-top::before {
+    left: -1.1rem;
+    top: -1.1rem;
+    width: 36px;
+    height: 36px;
+  }
+
+  .gift-card .gift-card-top::after {
+    display: none;
+  }
+
+  .trope-group-row {
+    gap: 0.4rem;
+  }
+
+  .trope-group-label {
+    flex-basis: 100%;
+    min-width: 0;
+    margin-top: 0.2rem;
+  }
+
+  .chip {
+    font-size: 0.86rem;
+    padding: 0.22rem 0.65rem;
+  }
+
+  .trope-tabs {
+    gap: 1.1rem;
+    margin-left: -1.25rem;
+    margin-right: -1.25rem;
+    padding: 0 1.25rem;
+  }
+
+  .refine-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.8rem;
+  }
+
+  .refine-grid .field-group:last-child {
+    grid-column: span 2;
+  }
+
+  .refine-checks {
+    grid-template-columns: 1fr;
+  }
+
+  .options-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6rem 0.8rem;
+    padding: 1rem;
+  }
+
+  .inline-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+  }
+
+  .inline-field select {
+    width: 100%;
+  }
+
+  .options-bar .inline-field:nth-child(3) {
+    grid-column: span 1;
+  }
+
+  .cta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cta-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .cta-buttons .btn {
+    width: 100%;
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+    text-align: center;
+  }
+
+  .cta-buttons .btn-lg:first-child {
+    grid-column: span 2;
+  }
+
+  .cta-buttons .btn:not(:first-child) {
+    font-size: 0.88rem;
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  /* Saved moods: one calm swipeable row */
+  .mood-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -1.25rem;
+    padding: 0 1.25rem 0.15rem;
+  }
+
+  .mood-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mood-pill-wrap {
+    flex-shrink: 0;
+  }
+
+  .provider-pill {
+    justify-content: center;
+  }
+
+  .panel-header h2 {
+    font-size: 2.1rem;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .shelf-filters {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    border-radius: var(--radius);
+    padding: 0.35rem;
+    max-width: 100%;
+  }
+
+  .filter-pill {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 0.35rem 0.65rem;
+  }
+
+  .search-input {
+    max-width: none;
+  }
+
+  .book-grid,
+  .shelf-grid,
+  .series-books-grid,
+  .series-missing-list,
+  .import-grid,
+  .profile-layout,
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rec-card {
+    padding: 1.25rem;
+  }
+
+  .cover-wrap {
+    width: 84px;
+    min-width: 84px;
+    height: 126px;
+  }
+
+  .dna-card {
+    padding: 2.2rem 1.6rem;
+  }
+
+  .yir-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .yir-metric:nth-child(2) {
+    border-right: 0;
+  }
+
+  .yir-metric:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--rule-soft);
+  }
+
+  .yir-bars {
+    gap: 0.2rem;
+  }
+
+  .yir-bar-lbl {
+    font-size: 0.6rem;
+  }
+
+  .toast {
+    top: calc(0.5rem + env(safe-area-inset-top));
+    bottom: auto;
+  }
+
+  .modal {
+    place-items: end center;
+    padding: 0;
+  }
+
+  .modal-card {
+    border-radius: 14px 14px 0 0;
+    max-height: 88vh;
+    padding: 1.5rem 1.2rem calc(1.5rem + env(safe-area-inset-bottom));
+  }
+
+  .catalog-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .catalog-item .source-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 420px) {
+  .status-center {
+    display: none;
+  }
+
+  .statusbar-inner {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  #theme-toggle-label,
+  #change-request-btn-label {
+    display: none;
+  }
+
+  .theme-toggle {
+    padding: 0.35rem 0.55rem;
+  }
+}
+

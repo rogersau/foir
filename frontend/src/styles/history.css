@@ -1,0 +1,253 @@
+/* ---------- Saved moods ---------- */
+
+.mood-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mood-pill-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--pill);
+  overflow: hidden;
+  background: var(--euc-tint);
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.mood-pill-wrap:hover {
+  background: var(--euc-tint-strong);
+  border-color: var(--euc-soft);
+}
+
+.mood-pill-btn {
+  border: none;
+  background: transparent;
+  color: var(--euc-deep);
+  font-family: var(--font-serif);
+  font-size: 0.93rem;
+  font-style: italic;
+  padding: 0.32rem 0.6rem 0.32rem 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.mood-pill-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+.mood-pill-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  padding: 0 0.7rem 0 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mood-pill-del:hover {
+  color: var(--ink);
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+/* ---------- Recent searches ---------- */
+
+.history-drawer {
+  margin-top: 2rem;
+  padding: 0.9rem 1.3rem;
+}
+
+.history-drawer summary {
+  cursor: pointer;
+  font-style: italic;
+  color: var(--ink-muted);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.history-drawer summary::-webkit-details-marker {
+  display: none;
+}
+
+.history-drawer summary::before {
+  content: "›";
+  font-style: normal;
+  transition: transform 0.15s ease;
+}
+
+.history-drawer[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 0.3rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule-soft);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font-family: var(--font-serif);
+  font-size: 0.96rem;
+  color: var(--ink);
+  transition: background-color 0.12s ease;
+}
+
+.history-item:last-child {
+  border-bottom: 0;
+}
+
+.history-item:hover {
+  background: var(--paper);
+}
+
+/* ---------- Year in review ---------- */
+
+.year-review-card {
+  margin-bottom: 1.6rem;
+}
+
+.yir-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0;
+  margin-bottom: 1.4rem;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.yir-metric {
+  padding: 0.95rem 1rem 0.85rem;
+  border-right: 1px solid var(--rule-soft);
+}
+
+.yir-metric:last-child {
+  border-right: 0;
+}
+
+.yir-metric-val {
+  font-family: var(--font-serif);
+  font-size: 1.7rem;
+  font-weight: 400;
+  color: var(--euc-deep);
+  line-height: 1.15;
+  font-variant-numeric: oldstyle-nums;
+}
+
+.yir-metric-lbl {
+  margin-top: 0.25rem;
+  font-size: 0.62rem;
+}
+
+.yir-chart-wrap {
+  padding: 1rem 0 0.4rem;
+  margin-bottom: 1.3rem;
+}
+
+.yir-bars {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.5rem;
+  align-items: end;
+  height: 120px;
+  padding-top: 1rem;
+  border-bottom: 1px solid var(--euc-soft);
+}
+
+.yir-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 0.25rem;
+  position: relative;
+}
+
+.yir-bar-count {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--ink-muted);
+  min-height: 0.9rem;
+}
+
+.yir-bar-fill {
+  width: 100%;
+  max-width: 26px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--euc) 0 2px,
+    var(--euc-soft) 2px 4px
+  );
+  border-radius: 1px 1px 0 0;
+  min-height: 3px;
+}
+
+.yir-bar-fill.empty {
+  background: transparent;
+  height: 0 !important;
+  min-height: 0;
+}
+
+.yir-bar-lbl {
+  position: absolute;
+  bottom: -1.4rem;
+  font-family: var(--font-serif);
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--ink-muted);
+}
+
+.yir-hof-wrap {
+  margin-top: 2rem;
+}
+
+.yir-hof {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.8rem;
+}
+
+.hof-item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.4rem 0;
+}
+
+.hof-mini-cover {
+  width: 36px;
+  min-width: 36px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+}
+

@@ -7,3 +7,7 @@ data/
 books/
 .env
 tests/
+
+# Frontend build artifacts and dependencies (built inside Docker / by npm)
+frontend/node_modules/
+app/static/dist/

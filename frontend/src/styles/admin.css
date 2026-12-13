@@ -1,0 +1,12 @@
+/* ==========================================================================
+   FOIR Admin Console stylesheet
+   --------------------------------------------------------------------------
+   app/static/admin.html links the full reader stylesheet (/static/styles.css)
+   and has no inline <style> block. Importing index.css reproduces that
+   stylesheet exactly, in the original cascade order; admin-only markup
+   (cards, settings grid, sources grid, banners, etc.) uses those shared rules.
+   ========================================================================== */
+
+@import "./index.css";
+
+/* No admin-specific <style> block existed in app/static/admin.html. */

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FOIR — Admin Console</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=2" />
+  <meta name="theme-color" id="theme-color-meta" content="#f3f0e8" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("foir-theme"); } catch (e) {}
+      var theme = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.getElementById("theme-color-meta");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
+    })();
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/entries/admin.tsx"></script>
+</body>
+</html>

@@ -161,6 +161,7 @@ from app.sources.registry import (
 from app.sources.zlib_cli import ZlibCliError, zlib_cli_status
 
 STATIC_DIR = Path(__file__).parent / "static"
+DIST_DIR = STATIC_DIR / "dist"
 SECRET_KEYS = {
     "openai_api_key",
     "anthropic_api_key",
@@ -1670,12 +1671,20 @@ async def update_admin_settings(
 
 
 class RevalidatingStaticFiles(StaticFiles):
-    """Serve static assets with ETag revalidation so CSS/JS updates never go stale."""
+    """Cache content-hashed Vite bundles forever, revalidate everything else.
+
+    Files emitted by Vite under ``dist/assets/`` carry a content hash in their
+    name, so they are safe to cache immutably. Every other static file (icons,
+    manifest, service worker) keeps ETag revalidation so updates never go stale.
+    """
 
     async def get_response(self, path: str, scope: Any) -> Response:
         response = await super().get_response(path, scope)
         if response.status_code in (200, 304):
-            response.headers["Cache-Control"] = "no-cache"
+            if path.startswith("dist/assets/"):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "no-cache"
         return response
 
 
@@ -1685,12 +1694,12 @@ if STATIC_DIR.exists():
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(DIST_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/admin")
 async def admin_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(DIST_DIR / "admin.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/pair")
@@ -1700,7 +1709,7 @@ async def pair_page(request: Request) -> Response:
         and not request.query_params.get("code")
     ):
         return RedirectResponse(url="/", status_code=302)
-    return FileResponse(STATIC_DIR / "pair.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(DIST_DIR / "pair.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/manifest.json")

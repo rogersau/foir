@@ -1,0 +1,1060 @@
+/**
+ * FOIR API domain types.
+ *
+ * The generated OpenAPI types in `./schema` are the source of truth for the
+ * wire format. This module re-exports them and adds the smaller, friendlier
+ * interfaces the UI actually renders, verified against `app/main.py`,
+ * `app/models.py`, and the service layer.
+ */
+
+import type { components, paths } from "./schema";
+
+export type { components, paths };
+export type SchemaComponents = components;
+export type SchemaPaths = paths;
+export type Schemas = components["schemas"];
+export type ApiSchemas = components["schemas"];
+export type ApiPaths = paths;
+
+/* ------------------------------------------------------------------ */
+/* Shared primitives                                                    */
+/* ------------------------------------------------------------------ */
+
+export type Shelf = "read" | "to-read" | "currently-reading" | "dnf" | "dismissed";
+export type VisibleShelf = "all" | "to-read" | "read" | "currently-reading" | "dnf" | "downloaded";
+export type ValidShelf = VisibleShelf;
+export type ValidTab = "swipe" | "discover" | "shelves" | "profile" | "settings";
+export type BookFormat = "" | "kindle" | "physical" | "audiobook" | "library";
+export type DnfType = "" | "soft" | "hard";
+export type ThemePreference = "light" | "dark" | "device";
+export type ResolvedTheme = "light" | "dark";
+export type AdminPasswordSource = "db" | "env" | "none";
+
+export interface Route {
+  tab: ValidTab;
+  shelf: ValidShelf | null;
+}
+
+export interface TropeGroup {
+  label: string;
+  items: string[];
+}
+
+export type TropeCounts = Record<string, number>;
+
+export interface BookTagCount {
+  tag: string;
+  count: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Books & library                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A library book as returned by `/api/books` and `/api/books/{id}`.
+ * Mirrors `BookOut` in `app/models.py` plus a few convenience fields the
+ * SQLite row mapper exposes (e.g. `has_word_stats`).
+ */
+export interface Book {
+  id: number;
+  title: string;
+  author: string;
+  isbn: string;
+  asin: string;
+  shelf: Shelf;
+  rating: number | null;
+  spice_rating: number | null;
+  tears_rating: number | null;
+  would_reread: boolean;
+  progress_pct: number;
+  date_started: string;
+  date_read: string;
+  reread_count: number;
+  read_dates: string[];
+  dnf_type: DnfType | string;
+  dnf_reason: string;
+  book_format: BookFormat | string;
+  custom_tags: string[];
+  cover_url: string;
+  original_cover_url: string;
+  description: string;
+  published_year: number | null;
+  page_count: number | null;
+  genres: string[];
+  tropes: string[];
+  notes: string;
+  source_origin: string;
+  series_name: string;
+  series_position: number | null;
+  series_id: number | null;
+  series_total: number | null;
+  has_epub: boolean;
+  epub_filename: string;
+  epub_saved_at: string;
+  has_word_stats?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Payload accepted by `POST /api/books`. Only `title` is required. */
+export interface BookCreate {
+  title: string;
+  author?: string;
+  isbn?: string;
+  asin?: string;
+  shelf?: Shelf;
+  rating?: number | null;
+  spice_rating?: number | null;
+  tears_rating?: number | null;
+  would_reread?: boolean;
+  progress_pct?: number;
+  date_started?: string;
+  date_read?: string;
+  reread_count?: number;
+  read_dates?: string[];
+  dnf_type?: DnfType;
+  dnf_reason?: string;
+  book_format?: BookFormat;
+  custom_tags?: string[];
+  cover_url?: string;
+  description?: string;
+  published_year?: number | null;
+  page_count?: number | null;
+  genres?: string[];
+  tropes?: string[];
+  notes?: string;
+  source_origin?: string;
+  series_name?: string;
+  series_position?: number | null;
+  series_id?: number | null;
+  series_total?: number | null;
+}
+
+/** Payload accepted by `PATCH /api/books/{id}` (all fields optional). */
+export interface BookUpdate {
+  title?: string | null;
+  author?: string | null;
+  shelf?: Shelf | null;
+  rating?: number | null;
+  spice_rating?: number | null;
+  tears_rating?: number | null;
+  would_reread?: boolean | null;
+  progress_pct?: number | null;
+  date_started?: string | null;
+  date_read?: string | null;
+  reread_count?: number | null;
+  read_dates?: string[] | null;
+  dnf_type?: DnfType | null;
+  dnf_reason?: string | null;
+  book_format?: BookFormat | null;
+  custom_tags?: string[] | null;
+  notes?: string | null;
+  tropes?: string[] | null;
+  genres?: string[] | null;
+  series_name?: string | null;
+  series_position?: number | null;
+  series_id?: number | null;
+  series_total?: number | null;
+}
+
+export interface BookFilters {
+  shelf?: VisibleShelf | Shelf | string;
+  search?: string;
+  sort?: string;
+  tag?: string;
+  book_format?: BookFormat | string;
+}
+
+export interface WordStatEntry {
+  label: string;
+  count: number;
+  category: "character" | "place" | "motif" | "word";
+  members: string[];
+}
+
+export interface WordStats {
+  total_words: number;
+  unique_words: number;
+  words: WordStatEntry[];
+  summary: string;
+  llm_refined: boolean;
+  provider: string;
+  updated_at: string;
+}
+
+export type WordStatsStatus = "ready" | "refining" | "no_epub";
+
+export interface WordStatsResponse {
+  has_epub: boolean;
+  status: WordStatsStatus;
+  stats: WordStats | null;
+}
+
+export interface Clipping {
+  id: number;
+  book_title: string;
+  book_author: string;
+  quote: string;
+  metadata_line: string;
+  created_at: string;
+}
+
+export interface ClippingResponse {
+  clipping: Clipping | null;
+  total: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Series                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface SeriesCatalogBook {
+  position: number | null;
+  title: string;
+  author: string;
+  release_date: string;
+  published_year: number | null;
+  page_count: number | null;
+  cover_url: string;
+  users_count?: number;
+}
+
+export interface SeriesMissingBook {
+  title: string;
+  author: string;
+  position: number | null;
+  release_date?: string;
+  published_year?: number | null;
+  page_count?: number | null;
+  cover_url: string;
+  in_library: boolean;
+  upcoming: boolean;
+  shelf?: Shelf | string;
+  book_id?: number;
+}
+
+export interface SeriesNextBook {
+  title: string;
+  author: string;
+  position: number | null;
+  cover_url: string;
+  in_library: boolean;
+  upcoming: boolean;
+  shelf?: Shelf | string;
+  book_id?: number;
+}
+
+export interface SeriesOverviewItem {
+  series_name: string;
+  series_slug: string;
+  banner_url: string;
+  series_id: number | null;
+  series_total: number | null;
+  author: string;
+  owned_count: number;
+  read_count: number;
+  tbr_count: number;
+  reading_count: number;
+  books: Book[];
+  all_owned_ids: number[];
+  missing_books: SeriesMissingBook[];
+  next_book: SeriesNextBook | null;
+  has_catalog: boolean;
+}
+
+export interface SeriesCatalogResponse {
+  series_name: string;
+  series_id: number | null;
+  total_books: number;
+  books: SeriesCatalogBook[];
+  missing_books: SeriesMissingBook[];
+  next_book: SeriesNextBook | null;
+}
+
+export interface SeriesArtResponse {
+  series_name: string;
+  slug: string;
+  banner_url: string;
+  mime_type: string;
+}
+
+export interface SeriesArtBatchFailure {
+  series_name: string;
+  error: string;
+}
+
+export interface SeriesArtBatchResponse {
+  generated: number;
+  series: string[];
+  failed: SeriesArtBatchFailure[];
+  remaining: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Recommendations & swipe                                              */
+/* ------------------------------------------------------------------ */
+
+export interface RecommendationRequest {
+  tropes?: string[];
+  similar_books?: string[];
+  similar_authors?: string[];
+  mood_prompt?: string;
+  spice_level?: string;
+  length_pref?: string;
+  avoid_warnings?: string[];
+  avoid_tropes?: string[];
+  standalone_only?: boolean;
+  completed_series_only?: boolean;
+  new_releases_only?: boolean;
+  use_taste_profile?: boolean;
+  count?: number;
+  exclude_titles?: string[];
+}
+
+export interface Recommendation {
+  title: string;
+  author: string;
+  isbn: string;
+  published_year: number | null;
+  page_count: number | null;
+  cover_url: string;
+  description: string;
+  reason: string;
+  matched_tropes: string[];
+  genres: string[];
+  verified: boolean;
+  sources: SourceOption[];
+  enriching: boolean;
+}
+
+export interface RecommendationResponse {
+  provider_used: string;
+  recommendations: Recommendation[];
+  warning: string;
+  recommendation_id: number | null;
+}
+
+export type RecommendationJobStatus =
+  | "queued"
+  | "running"
+  | "enriching"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** The job's stored request includes every defaulted field plus any extras. */
+export type RecommendationJobRequest = RecommendationRequest & Record<string, unknown>;
+
+export interface RecommendationJob {
+  id: string;
+  status: RecommendationJobStatus;
+  stage: string;
+  stage_message: string;
+  request: RecommendationJobRequest;
+  provider_used: string;
+  warning: string;
+  recommendations: Recommendation[];
+  enriched_count: number;
+  total_count: number;
+  recommendation_id: number | null;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecommendationJobEnvelope {
+  job: RecommendationJob | null;
+}
+
+export interface RecommendationHistoryItem {
+  id: number;
+  request: RecommendationRequest;
+  response: RecommendationResponse;
+  created_at: string;
+}
+
+export type RecommendationFeedbackAction =
+  | "to-read"
+  | "currently-reading"
+  | "read"
+  | "dismissed"
+  | "dnf"
+  | "grab"
+  | "rating";
+
+export interface RecommendationFeedbackInput {
+  recommendation_id?: number | null;
+  title: string;
+  author?: string;
+  action: RecommendationFeedbackAction;
+  rating?: number | null;
+  book?: Partial<Book> | Partial<Recommendation> | Record<string, unknown>;
+}
+
+export interface RecommendationFeedbackResponse {
+  id?: number;
+  ok?: boolean;
+  [key: string]: unknown;
+}
+
+export interface TbrPickRequest {
+  tropes?: string[];
+  mood_prompt?: string;
+  spice_level?: string;
+  length_pref?: string;
+  avoid_warnings?: string[];
+  mode?: "mood" | "random";
+  count?: number;
+}
+
+export type SwipeDecision = "yes" | "no" | "super";
+
+export interface SwipeVote {
+  title: string;
+  author?: string;
+  decision: SwipeDecision;
+  tropes?: string[];
+  vibe?: string;
+  spice_level?: string;
+}
+
+export interface SwipeCard {
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  quote: string;
+  blurb: string;
+  tropes: string[];
+  vibe: string;
+  spice_level: string;
+  published_year: number | null;
+  page_count: number | null;
+  verified: boolean;
+}
+
+export interface SwipeDeckRequest {
+  votes?: SwipeVote[];
+  pinned_tropes?: string[];
+  vetoed_tropes?: string[];
+  exclude_titles?: string[];
+  count?: number;
+}
+
+export interface SwipeSynthesizeRequest {
+  votes: SwipeVote[];
+  pinned_tropes?: string[];
+  vetoed_tropes?: string[];
+}
+
+export interface SwipeDeckResponse {
+  provider_used: string;
+  cards: SwipeCard[];
+  warning: string;
+}
+
+export interface SwipeSynthesizeResponse {
+  provider_used: string;
+  suggested_name: string;
+  vibe_summary: string;
+  tropes: string[];
+  avoid_tropes: string[];
+  avoid_warnings: string[];
+  mood_prompt: string;
+  spice_level: string;
+  length_pref: string;
+  similar_books: string[];
+  similar_authors: string[];
+  standalone_only: boolean;
+  completed_series_only: boolean;
+}
+
+export interface SavedMood {
+  id: number;
+  name: string;
+  tropes: string[];
+  similar_books: string[];
+  similar_authors: string[];
+  mood_prompt: string;
+  spice_level: string;
+  length_pref: string;
+  avoid_warnings: string[];
+  avoid_tropes: string[];
+  standalone_only: boolean;
+  completed_series_only: boolean;
+  created_at: string;
+}
+
+export interface SavedMoodInput {
+  name: string;
+  tropes?: string[];
+  similar_books?: string[];
+  similar_authors?: string[];
+  mood_prompt?: string;
+  spice_level?: string;
+  length_pref?: string;
+  avoid_warnings?: string[];
+  avoid_tropes?: string[];
+  standalone_only?: boolean;
+  completed_series_only?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Catalog search & sources                                             */
+/* ------------------------------------------------------------------ */
+
+export interface CatalogSearchHit {
+  title: string;
+  author: string;
+  isbn: string;
+  published_year: number | null;
+  page_count: number | null;
+  cover_url: string;
+  description: string;
+  genres: string[];
+  library_book_id?: number;
+  library_shelf?: Shelf;
+  has_epub?: boolean;
+}
+
+/**
+ * A catalog hit enriched in the browser with download/link sources.
+ * Mirrors the objects used by `renderDirectSearchCardHtml`.
+ */
+export interface DirectSearchBook extends CatalogSearchHit {
+  sources: SourceOption[];
+  enriching: boolean;
+}
+
+export interface SourceOption {
+  source_id: string;
+  source_name: string;
+  kind: "link" | "epub";
+  label: string;
+  url: string;
+  file_id: string;
+  format: string;
+  can_send_to_kindle: boolean;
+  details: string;
+}
+
+export interface SourceInfo {
+  source_id: string;
+  display_name: string;
+  description: string;
+  supports_epub_download: boolean;
+  configured: boolean;
+}
+
+export interface ZlibCliStatus {
+  enabled: boolean;
+  binary: string;
+  version: string;
+  logged_in: boolean;
+  quota_known: boolean;
+  daily_remaining: number | null;
+  daily_allowed: number | null;
+  detail: string;
+}
+
+export interface FetchEpubParams {
+  title?: string;
+  author?: string;
+  code?: string;
+  isbn?: string;
+  book_code_id?: string;
+  source?: string;
+  save?: boolean;
+  book_id?: number | null;
+  series_name?: string;
+  series_position?: number | null;
+  series_id?: number | null;
+  cover_url?: string;
+  published_year?: number | null;
+  page_count?: number | null;
+}
+
+/** Parsed result of a raw `/api/fetch-epub` blob response. */
+export interface EpubGrabResult {
+  blob: Blob;
+  filename: string;
+  candidate: string;
+  sourceName: string;
+  epubTitle: string;
+  epubCreator: string;
+  details: string;
+  saved: boolean;
+  savedBookId: string;
+  savedFilename: string;
+  saveError: string;
+}
+
+export interface SendToKindleRequest {
+  title: string;
+  author?: string;
+  source_id: string;
+  file_id?: string;
+  url?: string;
+  kindle_email?: string;
+}
+
+export interface KindleSendResult {
+  status: string;
+  to: string;
+  filename: string;
+  message: string;
+  saved?: string;
+  library_filename?: string;
+}
+
+export type KindleUploadResult = KindleSendResult;
+
+/* ------------------------------------------------------------------ */
+/* Imports                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface ImportResult {
+  source: string;
+  imported: number;
+  updated: number;
+  skipped: number;
+  total_seen: number;
+  linked: number;
+  sample_titles: string[];
+  notes: string[];
+}
+
+/** `/api/import/epubs/scan` returns the shared ImportResult shape. */
+export type EpubScanResult = ImportResult;
+/** `/api/import/epubs` returns the shared ImportResult shape. */
+export type EpubImportResult = ImportResult;
+
+export interface EnrichResult {
+  checked: number;
+  enriched: number;
+  remaining: number;
+  total_needing_before: number;
+}
+
+export interface DetectSeriesResult {
+  checked: number;
+  matched: number;
+  remaining: number;
+  total_needing_before: number;
+  llm_used: boolean;
+  llm_provider?: string;
+  [key: string]: unknown;
+}
+
+export interface HardcoverStatus {
+  configured: boolean;
+  ok: boolean;
+  username?: string;
+  name?: string;
+  books_count?: number;
+  error?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Taste profile                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface TasteProfilePreferences {
+  favorite_tropes: string[];
+  avoid_tropes: string[];
+  avoid_warnings: string[];
+  favorite_authors: string[];
+  preferred_spice: string;
+  preferred_pacing: string;
+  preferred_length: string;
+  extra_notes: string;
+}
+
+export interface TasteProfileStats {
+  total_books: number;
+  read: number;
+  to_read: number;
+  currently_reading: number;
+  dnf_or_dismissed: number;
+  rated: number;
+  avg_rating: number | null;
+  total_pages_read: number;
+  series_count: number;
+}
+
+export interface TopAuthor {
+  author: string;
+  count: number;
+  avg_rating: number | null;
+  score: number;
+}
+
+export interface LovedBook {
+  id: number;
+  title: string;
+  author: string;
+  rating: number | null;
+  spice_rating: number | null;
+  tears_rating: number | null;
+  would_reread: boolean;
+  notes: string;
+  cover_url: string;
+}
+
+export interface DislikedBook {
+  id: number;
+  title: string;
+  author: string;
+  rating: number | null;
+  shelf: Shelf;
+  dnf_type: DnfType | string;
+  dnf_reason: string;
+  notes: string;
+}
+
+export interface TopGenre {
+  name: string;
+  count: number;
+}
+
+export interface YearInReviewTopAuthor {
+  author: string;
+  count: number;
+}
+
+export interface HallOfFameBook {
+  id: number;
+  title: string;
+  author: string;
+  rating: number | null;
+  spice_rating: number | null;
+  cover_url: string;
+  date_read: string;
+}
+
+export interface MonthlyCount {
+  month: string;
+  count: number;
+}
+
+export interface YearInReview {
+  year: number;
+  available_years: number[];
+  books_read: number;
+  pages_read: number;
+  avg_rating: number | null;
+  avg_spice: number | null;
+  top_author: YearInReviewTopAuthor | null;
+  hall_of_fame: HallOfFameBook[];
+  monthly: MonthlyCount[];
+}
+
+export interface TasteProfileResponse {
+  preferences: TasteProfilePreferences;
+  ai_summary: string;
+  reader_name: string;
+  stats: TasteProfileStats;
+  year_in_review: YearInReview;
+  top_authors: TopAuthor[];
+  loved_books: LovedBook[];
+  disliked_books: DislikedBook[];
+  top_genres: TopGenre[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Settings visible to the reader (and the safe subset returned pre-auth). */
+export interface ReaderSettings {
+  effective_llm_provider: string;
+  hardcover_configured: boolean;
+  t3_configured: boolean;
+  kindle_configured: boolean;
+  clippings_count: number;
+  admin_name: string;
+  reader_name: string;
+  gift_note: string;
+  gift_note_from: string;
+  christmas_greeting_enabled: boolean;
+  show_random_clipping: boolean;
+  kindle_email: string;
+  amazon_domain: string;
+}
+
+/** Full admin settings payload from `/api/admin/settings`. */
+export interface AdminSettings extends ReaderSettings {
+  llm_provider: string;
+  openai_api_key: string;
+  openai_api_key_set: boolean;
+  openai_base_url: string;
+  openai_model: string;
+  openai_reasoning_effort: string;
+  anthropic_api_key: string;
+  anthropic_api_key_set: boolean;
+  anthropic_model: string;
+  gemini_api_key: string;
+  gemini_api_key_set: boolean;
+  gemini_model: string;
+  ollama_base_url: string;
+  ollama_model: string;
+  opencode_cli_path: string;
+  opencode_model: string;
+  hardcover_api_key: string;
+  hardcover_api_key_set: boolean;
+  opds_url: string;
+  opds_urls: string;
+  opds_username: string;
+  opds_password: string;
+  opds_password_set: boolean;
+  mirror_url: string;
+  mirror_urls: string;
+  mirror_cookie: string;
+  mirror_cookie_set: boolean;
+  mirror_username: string;
+  mirror_password: string;
+  mirror_password_set: boolean;
+  mirror_api_key: string;
+  mirror_api_key_set: boolean;
+  mirror_search_path: string;
+  zlib_cli_enabled: boolean;
+  zlib_cli_path: string;
+  zlib_cli_language: string;
+  web_search_enabled: boolean;
+  smtp_host: string;
+  smtp_port: number | null;
+  smtp_username: string;
+  smtp_password: string;
+  smtp_password_set: boolean;
+  smtp_from_email: string;
+  smtp_use_tls: boolean;
+  t3_bridge_url: string;
+  t3_bridge_token: string;
+  t3_bridge_token_set: boolean;
+  t3_provider: string;
+  t3_model: string;
+}
+
+/** Every writable setting key, all optional (`AppSettingsUpdate`). */
+export type SettingsUpdate = components["schemas"]["AppSettingsUpdate"];
+
+export interface AdminStatus {
+  password_configured: boolean;
+  password_source: AdminPasswordSource;
+  authenticated: boolean;
+}
+
+export interface AdminAuthResponse {
+  ok: boolean;
+  authenticated: boolean;
+  password_source: AdminPasswordSource;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth & devices                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface PairedDevice {
+  id: number;
+  name: string;
+  user_agent: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+}
+
+export interface PairCode {
+  id: number;
+  label: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface PairCodeResponse extends PairCode {
+  code: string;
+  ttl_minutes: number;
+  pair_url: string;
+}
+
+export interface PairCodeCreateInput {
+  label?: string;
+  ttl_minutes?: number | null;
+}
+
+export interface PairRedeemInput {
+  code: string;
+  device_name?: string;
+}
+
+export interface AuthStatusResponse {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  via: string;
+  device: PairedDevice | null;
+  session_days: number;
+}
+
+export interface AuthDevicesResponse {
+  auth_enabled: boolean;
+  session_days: number;
+  public_url: string;
+  current_device_id: number | null;
+  devices: PairedDevice[];
+  active_codes: PairCode[];
+}
+
+export interface PairResponse {
+  ok: boolean;
+  device: PairedDevice;
+  session_days: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Releases                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface ReleaseAlert {
+  id: number;
+  alert_type: "series_next" | "author_new";
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  release_date: string;
+  published_year: number | null;
+  series_name: string;
+  series_position: number | null;
+  trigger_label: string;
+  status: "new" | "seen" | "dismissed" | "added";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReleaseRadarResponse {
+  unread_count: number;
+  last_checked_at: string;
+  alerts: ReleaseAlert[];
+}
+
+export interface ReleaseCheckResponse {
+  new_alerts: number;
+  total_active: number;
+  unread_count: number;
+  checked_series: number;
+  checked_authors: number;
+  last_checked_at: string;
+  alerts: ReleaseAlert[];
+}
+
+export interface MarkSeenResponse {
+  marked: number;
+  unread_count: number;
+}
+
+export interface AddReleaseToTbrResponse {
+  book: Book;
+  alert: ReleaseAlert;
+}
+
+/* ------------------------------------------------------------------ */
+/* Change requests (T3 Code)                                            */
+/* ------------------------------------------------------------------ */
+
+export type ChangeRequestState =
+  | "idle"
+  | "preparing"
+  | "queued"
+  | "starting"
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export interface ChangeRequest {
+  id: number;
+  title: string;
+  description: string;
+  page_context: string;
+  requested_by: string;
+  thread_id: string;
+  thread_link: string;
+  status: ChangeRequestState | string;
+  last_reply: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Response from `/api/change-requests/status` (T3 Code bridge health). */
+export interface ChangeRequestStatus {
+  configured: boolean;
+  reachable: boolean;
+  detail: string;
+  project?: string;
+  provider?: string;
+  model?: string;
+}
+
+/** Backwards-friendly alias for the bridge-health response. */
+export type ChangeRequestStatusResponse = ChangeRequestStatus;
+
+export interface ChangeRequestCreateInput {
+  description: string;
+  page_context?: string;
+  requested_by?: string;
+}
+
+export interface ChangeRequestFollowUpInput {
+  message: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Artwork, system & misc                                               */
+/* ------------------------------------------------------------------ */
+
+export interface GenerateCoverResponse {
+  book: Book;
+  cover_url: string;
+  patched_epubs: number;
+}
+
+export interface GenerateCoverInput {
+  prompt_hint?: string;
+  style_preset?: string;
+  style_from_book_id?: number | null;
+}
+
+export interface RevertCoverResponse {
+  book: Book;
+  cover_url: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  app?: string;
+  llm_provider?: string;
+  hardcover_configured?: boolean;
+  sources?: SourceInfo[];
+  device_auth_enabled?: boolean;
+}
+
+/** Response from `POST /api/profile/summary`. */
+export interface ProfileSummaryResponse {
+  ai_summary: string;
+}
+
+/** Generic delete/revoke response used by several endpoints. */
+export interface OkResponse {
+  ok: boolean;
+}
+
+export interface DeletedResponse {
+  deleted: boolean;
+}
+
+export interface AuthLogoutResponse {
+  ok: boolean;
+}

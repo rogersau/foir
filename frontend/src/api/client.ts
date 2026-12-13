@@ -1,0 +1,855 @@
+/**
+ * Typed FOIR API client.
+ *
+ * Every endpoint used by the legacy `app.js`, `admin.js`, and `pair.html`
+ * flows has a typed helper here, plus a few server-only endpoints the
+ * Preact rewrite is expected to use (word stats, artwork, training export).
+ *
+ * Notes:
+ * - JSON request bodies are serialised automatically.
+ * - `FormData` bodies are passed through untouched so the browser can set
+ *   the multipart boundary (never overwrite `Content-Type`).
+ * - Blob/download endpoints return the raw `Response` (`books.downloadEpub`,
+ *   `sources.fetchEpub`, `admin.exportTrainingData`).
+ */
+
+import type {
+  AddReleaseToTbrResponse,
+  AdminAuthResponse,
+  AdminSettings,
+  AdminStatus,
+  AuthDevicesResponse,
+  AuthStatusResponse,
+  Book,
+  BookCreate,
+  BookFilters,
+  BookTagCount,
+  BookUpdate,
+  CatalogSearchHit,
+  ChangeRequest,
+  ChangeRequestCreateInput,
+  ChangeRequestFollowUpInput,
+  ChangeRequestStatus,
+  Clipping,
+  ClippingResponse,
+  DeletedResponse,
+  DetectSeriesResult,
+  EnrichResult,
+  FetchEpubParams,
+  GenerateCoverInput,
+  GenerateCoverResponse,
+  HardcoverStatus,
+  HealthResponse,
+  ImportResult,
+  KindleSendResult,
+  KindleUploadResult,
+  MarkSeenResponse,
+  OkResponse,
+  PairCodeCreateInput,
+  PairCodeResponse,
+  PairRedeemInput,
+  PairResponse,
+  ProfileSummaryResponse,
+  ReaderSettings,
+  Recommendation,
+  RecommendationFeedbackInput,
+  RecommendationFeedbackResponse,
+  RecommendationHistoryItem,
+  RecommendationJob,
+  RecommendationJobEnvelope,
+  RecommendationRequest,
+  RecommendationResponse,
+  ReleaseAlert,
+  ReleaseCheckResponse,
+  ReleaseRadarResponse,
+  RevertCoverResponse,
+  SavedMood,
+  SavedMoodInput,
+  SendToKindleRequest,
+  SeriesArtBatchResponse,
+  SeriesArtResponse,
+  SeriesCatalogResponse,
+  SeriesOverviewItem,
+  SettingsUpdate,
+  SourceInfo,
+  SourceOption,
+  SwipeDeckRequest,
+  SwipeDeckResponse,
+  SwipeSynthesizeRequest,
+  SwipeSynthesizeResponse,
+  TbrPickRequest,
+  TasteProfilePreferences,
+  TasteProfileResponse,
+  TropeCounts,
+  WordStatsResponse,
+  ZlibCliStatus,
+} from "./types";
+
+/* ------------------------------------------------------------------ */
+/* Errors & low-level request helpers                                   */
+/* ------------------------------------------------------------------ */
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+  readonly body: unknown;
+
+  constructor(status: number, message: string, detail: unknown = null, body: unknown = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+    this.body = body;
+  }
+}
+
+export type QueryPrimitive = string | number | boolean | null | undefined;
+export type QueryValue = QueryPrimitive | readonly QueryPrimitive[];
+
+export interface ApiOptions extends Omit<RequestInit, "body"> {
+  /** Plain objects are JSON-encoded; FormData/Blob/string bodies pass through. */
+  body?: unknown;
+  /** Disable the legacy 401 -> `/pair` redirect (e.g. for background polls). */
+  redirectOnUnauthorized?: boolean;
+}
+
+function buildQuery(params: Record<string, QueryValue>): string {
+  const search = new URLSearchParams();
+  for (const [key, raw] of Object.entries(params)) {
+    if (raw === undefined || raw === null || raw === "") continue;
+    if (Array.isArray(raw)) {
+      for (const value of raw) {
+        if (value === undefined || value === null || value === "") continue;
+        search.append(key, String(value));
+      }
+    } else {
+      search.set(key, String(raw));
+    }
+  }
+  const query = search.toString();
+  return query ? `?${query}` : "";
+}
+
+function isRawBody(value: unknown): value is BodyInit {
+  if (typeof value === "string") return true;
+  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
+  if (typeof URLSearchParams !== "undefined" && value instanceof URLSearchParams) return true;
+  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
+  if (typeof ArrayBuffer !== "undefined" && value instanceof ArrayBuffer) return true;
+  if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value)) return true;
+  return false;
+}
+
+function describeDetail(detail: unknown): string | null {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (!item || typeof item !== "object") return "";
+        const record = item as Record<string, unknown>;
+        if (typeof record.msg === "string") {
+          const loc = Array.isArray(record.loc) ? record.loc.join(".") : "";
+          return loc ? `${loc}: ${record.msg}` : record.msg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.message === "string") return record.message;
+    if (typeof record.msg === "string") return record.msg;
+  }
+  return null;
+}
+
+function shouldRedirectOn401(url: string): boolean {
+  return !url.startsWith("/api/auth/") && !url.startsWith("/api/admin/");
+}
+
+/**
+ * Fetch a URL without parsing the body. Throws `ApiError` on non-2xx and
+ * applies the legacy 401 -> `/pair` redirect for app endpoints.
+ */
+export async function apiRaw(url: string, opts: ApiOptions = {}): Promise<Response> {
+  const { body, redirectOnUnauthorized = true, headers, ...rest } = opts;
+  const finalHeaders = new Headers(headers);
+
+  let finalBody: BodyInit | undefined;
+  if (body !== undefined && body !== null) {
+    if (isRawBody(body)) {
+      finalBody = body;
+    } else {
+      finalBody = JSON.stringify(body);
+      if (!finalHeaders.has("Content-Type")) {
+        finalHeaders.set("Content-Type", "application/json");
+      }
+    }
+  }
+
+  const response = await fetch(url, {
+    ...rest,
+    headers: finalHeaders,
+    body: finalBody,
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    let parsed: unknown = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = text;
+    }
+    const detail =
+      parsed && typeof parsed === "object" && "detail" in parsed
+        ? (parsed as { detail: unknown }).detail
+        : null;
+
+    if (
+      response.status === 401 &&
+      redirectOnUnauthorized &&
+      shouldRedirectOn401(url) &&
+      typeof window !== "undefined"
+    ) {
+      window.location.assign("/pair");
+    }
+
+    throw new ApiError(
+      response.status,
+      describeDetail(detail) ?? `Request failed (${response.status})`,
+      detail,
+      parsed,
+    );
+  }
+
+  return response;
+}
+
+/** Fetch and parse a JSON endpoint. Empty/204 bodies resolve to `{}`. */
+export async function api<T>(url: string, opts: ApiOptions = {}): Promise<T> {
+  const response = await apiRaw(url, opts);
+  if (response.status === 204 || response.status === 205) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+/** True for transient 502/503/504 responses (Cloudflare during redeploys). */
+export function isGatewayBlip(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  if (err && typeof err === "object" && "message" in err) {
+    return /\((502|503|504)\)/.test(String((err as { message: unknown }).message));
+  }
+  return false;
+}
+
+const GATEWAY_RETRY_DELAY_MS = 1500;
+
+/** Retry a long AI request once when a gateway returns 502/503/504. */
+export async function apiRetryGatewayBlip<T>(
+  url: string,
+  opts: ApiOptions = {},
+  retries = 1,
+): Promise<T> {
+  try {
+    return await api<T>(url, opts);
+  } catch (err) {
+    if (!isGatewayBlip(err) || retries <= 0) throw err;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, GATEWAY_RETRY_DELAY_MS);
+    });
+    return apiRetryGatewayBlip<T>(url, opts, retries - 1);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+function bookPath(bookId: number): string {
+  return `/api/books/${encodeURIComponent(String(bookId))}`;
+}
+
+function appendFile(form: FormData, field: string, file: File | Blob, fallbackName: string): void {
+  if (typeof File !== "undefined" && file instanceof File) {
+    form.append(field, file, file.name);
+  } else {
+    form.append(field, file, fallbackName);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Endpoint groups                                                      */
+/* ------------------------------------------------------------------ */
+
+export const apiClient = {
+  health(): Promise<HealthResponse> {
+    return api<HealthResponse>("/api/health");
+  },
+
+  books: {
+    list(filters: BookFilters = {}): Promise<Book[]> {
+      return api<Book[]>(
+        `/api/books${buildQuery({
+          shelf: filters.shelf ?? "all",
+          search: filters.search ?? "",
+          sort: filters.sort ?? "recent",
+          tag: filters.tag ?? "",
+          book_format: filters.book_format ?? "",
+        })}`,
+      );
+    },
+
+    create(payload: BookCreate): Promise<Book> {
+      return api<Book>("/api/books", { method: "POST", body: payload });
+    },
+
+    update(bookId: number, payload: BookUpdate): Promise<Book> {
+      return api<Book>(bookPath(bookId), { method: "PATCH", body: payload });
+    },
+
+    remove(bookId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(bookPath(bookId), { method: "DELETE" });
+    },
+
+    tags(): Promise<BookTagCount[]> {
+      return api<BookTagCount[]>("/api/books/tags");
+    },
+
+    clippings(bookId: number): Promise<Clipping[]> {
+      return api<Clipping[]>(`${bookPath(bookId)}/clippings`);
+    },
+
+    /** Raw EPUB download (`/api/books/{id}/epub`). */
+    downloadEpub(bookId: number): Promise<Response> {
+      return apiRaw(`${bookPath(bookId)}/epub`);
+    },
+
+    removeEpub(bookId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(`${bookPath(bookId)}/epub`, { method: "DELETE" });
+    },
+
+    wordStats(bookId: number): Promise<WordStatsResponse> {
+      return api<WordStatsResponse>(`${bookPath(bookId)}/word-stats`);
+    },
+
+    refreshWordStats(bookId: number): Promise<WordStatsResponse> {
+      return api<WordStatsResponse>(`${bookPath(bookId)}/word-stats/refresh`, {
+        method: "POST",
+      });
+    },
+
+    enrich(limit = 20, retry = false): Promise<EnrichResult> {
+      return api<EnrichResult>(
+        `/api/books/enrich${buildQuery({ limit, retry: retry ? true : undefined })}`,
+        { method: "POST" },
+      );
+    },
+
+    detectSeries(limit = 25, retry = false): Promise<DetectSeriesResult> {
+      return api<DetectSeriesResult>(
+        `/api/books/detect-series${buildQuery({
+          limit,
+          retry: retry ? true : undefined,
+        })}`,
+        { method: "POST" },
+      );
+    },
+
+    generateCover(bookId: number, payload: GenerateCoverInput = {}): Promise<GenerateCoverResponse> {
+      return api<GenerateCoverResponse>(`${bookPath(bookId)}/generate-cover`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    revertCover(bookId: number): Promise<RevertCoverResponse> {
+      return api<RevertCoverResponse>(`${bookPath(bookId)}/revert-cover`, {
+        method: "POST",
+      });
+    },
+  },
+
+  series: {
+    list(shelf = "all"): Promise<SeriesOverviewItem[]> {
+      return api<SeriesOverviewItem[]>(`/api/series${buildQuery({ shelf })}`);
+    },
+
+    catalog(name: string, seriesId?: number | null): Promise<SeriesCatalogResponse> {
+      return api<SeriesCatalogResponse>(
+        `/api/series/catalog${buildQuery({ name, series_id: seriesId ?? undefined })}`,
+      );
+    },
+
+    generateArt(seriesName: string, promptHint = ""): Promise<SeriesArtResponse> {
+      return api<SeriesArtResponse>("/api/series/generate-art", {
+        method: "POST",
+        body: { series_name: seriesName, prompt_hint: promptHint },
+      });
+    },
+
+    generateArtBatch(limit = 8): Promise<SeriesArtBatchResponse> {
+      return api<SeriesArtBatchResponse>(
+        `/api/series/generate-art/batch${buildQuery({ limit })}`,
+        { method: "POST" },
+      );
+    },
+  },
+
+  catalog: {
+    search(query: string, limit = 8): Promise<CatalogSearchHit[]> {
+      return api<CatalogSearchHit[]>(
+        `/api/catalog/search${buildQuery({ q: query, limit })}`,
+      );
+    },
+  },
+
+  tropes: {
+    counts(): Promise<TropeCounts> {
+      return api<TropeCounts>("/api/tropes/counts");
+    },
+  },
+
+  moods: {
+    list(): Promise<SavedMood[]> {
+      return api<SavedMood[]>("/api/moods");
+    },
+
+    create(payload: SavedMoodInput): Promise<SavedMood> {
+      return api<SavedMood>("/api/moods", { method: "POST", body: payload });
+    },
+
+    remove(moodId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(`/api/moods/${encodeURIComponent(String(moodId))}`, {
+        method: "DELETE",
+      });
+    },
+  },
+
+  recommendations: {
+    run(payload: RecommendationRequest): Promise<RecommendationResponse> {
+      return api<RecommendationResponse>("/api/recommendations", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    createJob(payload: RecommendationRequest): Promise<RecommendationJob> {
+      return apiRetryGatewayBlip<RecommendationJob>("/api/recommendations/jobs", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    latestJob(): Promise<RecommendationJobEnvelope> {
+      return api<RecommendationJobEnvelope>("/api/recommendations/jobs/latest");
+    },
+
+    getJob(jobId: string): Promise<RecommendationJob> {
+      return api<RecommendationJob>(
+        `/api/recommendations/jobs/${encodeURIComponent(jobId)}`,
+      );
+    },
+
+    cancelJob(jobId: string): Promise<RecommendationJob> {
+      return api<RecommendationJob>(
+        `/api/recommendations/jobs/${encodeURIComponent(jobId)}/cancel`,
+        { method: "POST" },
+      );
+    },
+
+    feedback(payload: RecommendationFeedbackInput): Promise<RecommendationFeedbackResponse> {
+      return api<RecommendationFeedbackResponse>("/api/recommendations/feedback", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    history(): Promise<RecommendationHistoryItem[]> {
+      return api<RecommendationHistoryItem[]>("/api/recommendations/history");
+    },
+
+    tbrPick(payload: TbrPickRequest): Promise<RecommendationResponse> {
+      return apiRetryGatewayBlip<RecommendationResponse>("/api/tbr/pick", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    /** Convenience alias for rendering a single history entry's books. */
+    fromHistory(item: RecommendationHistoryItem): Recommendation[] {
+      return item.response?.recommendations ?? [];
+    },
+  },
+
+  swipe: {
+    deck(payload: SwipeDeckRequest): Promise<SwipeDeckResponse> {
+      return apiRetryGatewayBlip<SwipeDeckResponse>("/api/swipe/deck", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    synthesize(payload: SwipeSynthesizeRequest): Promise<SwipeSynthesizeResponse> {
+      return apiRetryGatewayBlip<SwipeSynthesizeResponse>("/api/swipe/synthesize", {
+        method: "POST",
+        body: payload,
+      });
+    },
+  },
+
+  profile: {
+    get(year?: number | null): Promise<TasteProfileResponse> {
+      return api<TasteProfileResponse>(
+        `/api/profile${buildQuery({ year: year ?? undefined })}`,
+      );
+    },
+
+    savePreferences(preferences: TasteProfilePreferences): Promise<TasteProfileResponse> {
+      return api<TasteProfileResponse>("/api/profile/preferences", {
+        method: "PUT",
+        body: preferences,
+      });
+    },
+
+    refreshSummary(): Promise<ProfileSummaryResponse> {
+      return api<ProfileSummaryResponse>("/api/profile/summary", { method: "POST" });
+    },
+  },
+
+  settings: {
+    get(): Promise<ReaderSettings> {
+      return api<ReaderSettings>("/api/settings");
+    },
+
+    update(payload: SettingsUpdate): Promise<ReaderSettings> {
+      return api<ReaderSettings>("/api/settings", { method: "PUT", body: payload });
+    },
+  },
+
+  clippings: {
+    random(excludeId?: number | null): Promise<ClippingResponse> {
+      return api<ClippingResponse>(
+        `/api/clippings/random${buildQuery({ exclude_id: excludeId ?? undefined })}`,
+      );
+    },
+  },
+
+  sources: {
+    list(): Promise<SourceInfo[]> {
+      return api<SourceInfo[]>("/api/sources");
+    },
+
+    lookup(query: {
+      title?: string;
+      author?: string;
+      isbn?: string;
+      code?: string;
+    }): Promise<SourceOption[]> {
+      return api<SourceOption[]>(
+        `/api/sources/lookup${buildQuery({
+          title: query.title ?? "",
+          author: query.author ?? "",
+          isbn: query.isbn ?? "",
+          code: query.code ?? "",
+        })}`,
+      );
+    },
+
+    zlibCliStatus(): Promise<ZlibCliStatus> {
+      return api<ZlibCliStatus>("/api/sources/zlib-cli/status");
+    },
+
+    /**
+     * Raw `/api/fetch-epub` response. Callers stream `response.blob()` and
+     * read the `X-FOIR-*` headers (candidate, source, saved state).
+     */
+    fetchEpub(params: FetchEpubParams, exclude: readonly string[] = []): Promise<Response> {
+      const { book_code_id, save, ...rest } = params;
+      return apiRaw(
+        `/api/fetch-epub${buildQuery({
+          ...rest,
+          id: book_code_id ?? undefined,
+          save: save ?? true,
+          exclude,
+        })}`,
+      );
+    },
+  },
+
+  kindle: {
+    send(payload: SendToKindleRequest): Promise<KindleSendResult> {
+      return api<KindleSendResult>("/api/kindle/send", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    sendUpload(file: File | Blob, title = "", author = ""): Promise<KindleUploadResult> {
+      const form = new FormData();
+      appendFile(form, "file", file, "book.epub");
+      if (title) form.append("title", title);
+      if (author) form.append("author", author);
+      return api<KindleUploadResult>("/api/kindle/send-upload", {
+        method: "POST",
+        body: form,
+      });
+    },
+  },
+
+  imports: {
+    goodreads(file: File | Blob): Promise<ImportResult> {
+      const form = new FormData();
+      appendFile(form, "file", file, "goodreads.csv");
+      return api<ImportResult>("/api/import/goodreads", { method: "POST", body: form });
+    },
+
+    amazon(file: File | Blob): Promise<ImportResult> {
+      const form = new FormData();
+      appendFile(form, "file", file, "amazon_export.csv");
+      return api<ImportResult>("/api/import/amazon", { method: "POST", body: form });
+    },
+
+    storygraph(file: File | Blob): Promise<ImportResult> {
+      const form = new FormData();
+      appendFile(form, "file", file, "storygraph.csv");
+      return api<ImportResult>("/api/import/storygraph", {
+        method: "POST",
+        body: form,
+      });
+    },
+
+    clippings(file: File | Blob): Promise<ImportResult> {
+      const form = new FormData();
+      appendFile(form, "file", file, "My Clippings.txt");
+      return api<ImportResult>("/api/import/clippings", {
+        method: "POST",
+        body: form,
+      });
+    },
+
+    hardcover(): Promise<ImportResult> {
+      return api<ImportResult>("/api/import/hardcover", { method: "POST" });
+    },
+
+    epubs(files: readonly (File | Blob)[], shelf = "to-read"): Promise<ImportResult> {
+      const form = new FormData();
+      files.forEach((file, index) => {
+        appendFile(form, "files", file, `book-${index + 1}.epub`);
+      });
+      form.append("shelf", shelf);
+      return api<ImportResult>("/api/import/epubs", { method: "POST", body: form });
+    },
+
+    scanEpubs(shelf = "to-read"): Promise<ImportResult> {
+      return api<ImportResult>(
+        `/api/import/epubs/scan${buildQuery({ shelf })}`,
+        { method: "POST" },
+      );
+    },
+
+    quickList(text: string, shelf = "read"): Promise<ImportResult> {
+      const form = new FormData();
+      form.append("text", text);
+      form.append("shelf", shelf);
+      return api<ImportResult>("/api/import/quick-list", { method: "POST", body: form });
+    },
+
+    zlibHistory(shelf = "to-read", maxPages?: number): Promise<ImportResult> {
+      return api<ImportResult>(
+        `/api/import/zlib-history${buildQuery({
+          shelf,
+          max_pages: maxPages ?? undefined,
+        })}`,
+        { method: "POST" },
+      );
+    },
+  },
+
+  releases: {
+    list(includeDismissed = false): Promise<ReleaseRadarResponse> {
+      return api<ReleaseRadarResponse>(
+        `/api/releases${buildQuery({
+          include_dismissed: includeDismissed ? true : undefined,
+        })}`,
+      );
+    },
+
+    check(): Promise<ReleaseCheckResponse> {
+      return api<ReleaseCheckResponse>("/api/releases/check", { method: "POST" });
+    },
+
+    markSeen(): Promise<MarkSeenResponse> {
+      return api<MarkSeenResponse>("/api/releases/mark-seen", { method: "POST" });
+    },
+
+    dismiss(alertId: number): Promise<ReleaseAlert> {
+      return api<ReleaseAlert>(
+        `/api/releases/${encodeURIComponent(String(alertId))}/dismiss`,
+        { method: "POST" },
+      );
+    },
+
+    addToTbr(alertId: number): Promise<AddReleaseToTbrResponse> {
+      return api<AddReleaseToTbrResponse>(
+        `/api/releases/${encodeURIComponent(String(alertId))}/add-tbr`,
+        { method: "POST" },
+      );
+    },
+  },
+
+  changeRequests: {
+    status(): Promise<ChangeRequestStatus> {
+      return api<ChangeRequestStatus>("/api/change-requests/status");
+    },
+
+    list(options: { refresh?: boolean; limit?: number } = {}): Promise<ChangeRequest[]> {
+      return api<ChangeRequest[]>(
+        `/api/change-requests${buildQuery({
+          refresh: options.refresh ? true : undefined,
+          limit: options.limit ?? 20,
+        })}`,
+      );
+    },
+
+    create(payload: ChangeRequestCreateInput): Promise<ChangeRequest> {
+      return api<ChangeRequest>("/api/change-requests", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    refresh(requestId: number): Promise<ChangeRequest> {
+      return api<ChangeRequest>(
+        `/api/change-requests/${encodeURIComponent(String(requestId))}/refresh`,
+        { method: "POST" },
+      );
+    },
+
+    followUp(
+      requestId: number,
+      payload: ChangeRequestFollowUpInput,
+    ): Promise<ChangeRequest> {
+      return api<ChangeRequest>(
+        `/api/change-requests/${encodeURIComponent(String(requestId))}/follow-up`,
+        { method: "POST", body: payload },
+      );
+    },
+  },
+
+  auth: {
+    status(): Promise<AuthStatusResponse> {
+      return api<AuthStatusResponse>("/api/auth/status");
+    },
+
+    pair(payload: PairRedeemInput): Promise<PairResponse> {
+      return api<PairResponse>("/api/auth/pair", {
+        method: "POST",
+        body: payload,
+        redirectOnUnauthorized: false,
+      });
+    },
+
+    logout(): Promise<OkResponse> {
+      return api<OkResponse>("/api/auth/logout", {
+        method: "POST",
+        redirectOnUnauthorized: false,
+      });
+    },
+
+    devices(): Promise<AuthDevicesResponse> {
+      return api<AuthDevicesResponse>("/api/auth/devices");
+    },
+
+    createPairCode(payload: PairCodeCreateInput = {}): Promise<PairCodeResponse> {
+      return api<PairCodeResponse>("/api/auth/pair-codes", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    deletePairCode(codeId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/auth/pair-codes/${encodeURIComponent(String(codeId))}`,
+        { method: "DELETE" },
+      );
+    },
+
+    deleteDevice(deviceId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/auth/devices/${encodeURIComponent(String(deviceId))}`,
+        { method: "DELETE" },
+      );
+    },
+  },
+
+  admin: {
+    status(): Promise<AdminStatus> {
+      return api<AdminStatus>("/api/admin/status");
+    },
+
+    setup(password: string): Promise<AdminAuthResponse> {
+      return api<AdminAuthResponse>("/api/admin/setup", {
+        method: "POST",
+        body: { password },
+        redirectOnUnauthorized: false,
+      });
+    },
+
+    login(password: string): Promise<AdminAuthResponse> {
+      return api<AdminAuthResponse>("/api/admin/login", {
+        method: "POST",
+        body: { password },
+        redirectOnUnauthorized: false,
+      });
+    },
+
+    logout(): Promise<OkResponse> {
+      return api<OkResponse>("/api/admin/logout", {
+        method: "POST",
+        redirectOnUnauthorized: false,
+      });
+    },
+
+    changePassword(currentPassword: string, newPassword: string): Promise<OkResponse> {
+      return api<OkResponse>("/api/admin/password", {
+        method: "POST",
+        body: { current_password: currentPassword, new_password: newPassword },
+      });
+    },
+
+    getSettings(): Promise<AdminSettings> {
+      return api<AdminSettings>("/api/admin/settings");
+    },
+
+    updateSettings(payload: SettingsUpdate): Promise<AdminSettings> {
+      return api<AdminSettings>("/api/admin/settings", {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    /** Raw NDJSON training-data export. */
+    exportTrainingData(): Promise<Response> {
+      return apiRaw("/api/admin/export-training-data");
+    },
+  },
+
+  hardcover: {
+    status(): Promise<HardcoverStatus> {
+      return api<HardcoverStatus>("/api/hardcover/status");
+    },
+  },
+} as const;
+
+export default apiClient;

@@ -1,3 +1,17 @@
+# ---- Stage 1: build the Preact reader, admin console, and pair page ----
+FROM node:22-slim AS frontend-build
+
+WORKDIR /src/frontend
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+# vite.config.ts writes to ../app/static/dist → /src/app/static/dist.
+RUN npm run build
+
+
+# ---- Stage 2: Python runtime (no Node.js) ----
 FROM python:3.12-slim
 
 # Z-Library CLI (github.com/heartleo/zlib) used by the zlib_cli book source.
@@ -20,6 +34,7 @@ COPY scripts/install_zlib_cli.py ./scripts/install_zlib_cli.py
 RUN python3 scripts/install_zlib_cli.py "${ZLIB_CLI_VERSION}" /usr/local/bin
 
 COPY app ./app
+COPY --from=frontend-build /src/app/static/dist ./app/static/dist
 
 RUN mkdir -p /data /books
 

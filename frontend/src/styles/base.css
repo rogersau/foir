@@ -1,0 +1,268 @@
+/* ==========================================================================
+   FOIR — "Paperback & E-Ink" edition
+   A quiet, typeset reading room: warm paper, soft ink, hairline rules,
+   serif type everywhere, and the little rituals of an e-reader.
+   ========================================================================== */
+
+:root {
+  /* Paper */
+  --desk: #e3e8e2;
+  --paper: #f3f0e8;
+  --page: #faf8f3;
+  --page-tint: #efebe1;
+  --well: #ebe7dc;
+
+  /* Eucalyptus accents */
+  --euc: #3c6656;
+  --euc-deep: #2c4e41;
+  --euc-soft: #5b8273;
+  --euc-tint: #e6eee9;
+  --euc-tint-strong: #d4e3da;
+  --euc-rule: #bed1c6;
+  --on-euc: #f7faf8;
+
+  /* Ink */
+  --ink: #1d1c1a;
+  --ink-soft: #3b3935;
+  --ink-muted: #6f6b63;
+  --ink-faint: #a29d92;
+  --on-ink: #faf8f3;
+
+  /* Rules */
+  --rule: #d9d3c6;
+  --rule-soft: #e6e1d6;
+  --rule-strong: #1d1c1a;
+
+  /* Depth (paper on a desk, never plastic) */
+  --sheet-shadow:
+    0 0 0 1px rgba(40, 34, 22, 0.045),
+    0 1px 1px rgba(40, 34, 22, 0.04),
+    0 3px 6px -2px rgba(40, 34, 22, 0.05),
+    0 18px 36px -22px rgba(40, 34, 22, 0.22);
+  --sheet-shadow-lift:
+    0 0 0 1px rgba(40, 34, 22, 0.06),
+    0 2px 3px rgba(40, 34, 22, 0.05),
+    0 8px 14px -6px rgba(40, 34, 22, 0.08),
+    0 28px 44px -24px rgba(40, 34, 22, 0.3);
+  --book-shadow:
+    1px 1px 0 rgba(0, 0, 0, 0.06),
+    3px 4px 8px -2px rgba(30, 24, 14, 0.28),
+    10px 14px 20px -12px rgba(30, 24, 14, 0.35);
+
+  --grain-opacity: 0.028;
+  --cover-filter: grayscale(100%) contrast(1.05) brightness(1.02);
+  --cover-filter-hover: grayscale(0%);
+
+  --radius: 3px;
+  --radius-lg: 6px;
+  --pill: 999px;
+
+  --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --measure: 1080px;
+  --topbar-h: 0px;
+}
+
+/* Night reading: warm black page, soft bone ink */
+[data-theme="dark"] {
+  --desk: #0e1110;
+  --paper: #151514;
+  --page: #1b1b19;
+  --page-tint: #22211f;
+  --well: #131312;
+
+  /* Moonlit eucalyptus accents */
+  --euc: #7fa996;
+  --euc-deep: #9ac0ae;
+  --euc-soft: #648c7b;
+  --euc-tint: #1e2823;
+  --euc-tint-strong: #273730;
+  --euc-rule: #354a40;
+  --on-euc: #111815;
+
+  --ink: #e9e5db;
+  --ink-soft: #c9c4b8;
+  --ink-muted: #918c81;
+  --ink-faint: #5f5b54;
+  --on-ink: #151514;
+
+  --rule: #34322e;
+  --rule-soft: #2a2926;
+  --rule-strong: #e9e5db;
+
+  --sheet-shadow:
+    0 0 0 1px rgba(255, 250, 235, 0.05),
+    0 18px 36px -22px rgba(0, 0, 0, 0.8);
+  --sheet-shadow-lift:
+    0 0 0 1px rgba(255, 250, 235, 0.08),
+    0 28px 44px -24px rgba(0, 0, 0, 0.9);
+  --book-shadow:
+    3px 4px 10px -2px rgba(0, 0, 0, 0.6),
+    10px 14px 20px -12px rgba(0, 0, 0, 0.7);
+
+  --grain-opacity: 0.02;
+  --cover-filter: grayscale(100%) brightness(0.85) contrast(1.08);
+  --cover-filter-hover: grayscale(0%) brightness(0.95);
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--desk);
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-optical-sizing: auto;
+  line-height: 1.55;
+  color: var(--ink);
+  background-color: var(--desk);
+  background-image: radial-gradient(ellipse 120% 70% at 50% 0%, var(--paper) 0%, var(--desk) 70%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+/* Preact mounts the reader shell here; mirror the legacy body flex column so
+   the colophon still sits at the bottom of short pages. */
+#app {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+/* Fine paper grain over everything (purely decorative) */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 300;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] body::before {
+  filter: invert(1);
+}
+
+::selection {
+  background: var(--euc);
+  color: var(--on-euc);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  margin: 0;
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: -0.012em;
+  line-height: 1.15;
+}
+
+h3 {
+  font-size: 1.22rem;
+}
+
+p {
+  margin: 0.35rem 0;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+strong {
+  font-weight: 600;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  background: var(--page-tint);
+  padding: 0.06rem 0.32rem;
+  border-radius: 2px;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--rule) !important;
+}
+
+.muted {
+  color: var(--ink-muted);
+}
+
+.small {
+  font-size: 0.86rem;
+}
+
+.hidden {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--euc);
+  outline-offset: 2px;
+}
+
+/* Labels — tracked serif capitals, like a book's running head */
+.eyebrow,
+.field-label,
+.trope-group-label,
+.blurb-label,
+.dna-label,
+.stat-label,
+.yir-metric-lbl,
+.inline-field > span {
+  font-family: var(--font-serif);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--ink-muted);
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+  color: var(--euc-soft);
+}
+
+.eyebrow::before {
+  content: "";
+  width: 1.6rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.field-label {
+  color: var(--ink-soft);
+}

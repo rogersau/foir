@@ -1,0 +1,56 @@
+/* ==========================================================================
+   FOIR reader stylesheet — modular split of app/static/styles.css
+   --------------------------------------------------------------------------
+   Import order is the original source order, top to bottom. Every file below
+   is an unmodified, contiguous slice of the legacy stylesheet, so the
+   concatenated cascade is byte-for-byte identical to app/static/styles.css.
+   The legacy sheet interleaves domains (layout, controls, history, requests,
+   book detail), so those must stay separate slices to avoid moving rules.
+   Do not reorder these imports: source order is part of the design (later
+   responsive and feature sections intentionally override earlier rules).
+   ========================================================================== */
+
+/* Paper/Night tokens, resets, typography, labels */
+@import "./base.css";
+
+/* E-reader status bar, masthead, navigation, theme toggle */
+@import "./header.css";
+
+/* Page layout, paper sheets, form fields */
+@import "./layout.css";
+
+/* Discover hero: moods, trope tabs, chips, fine-tune drawer */
+@import "./discover.css";
+
+/* Buttons, banners, loading states, toasts */
+@import "./controls.css";
+
+/* Book grids, recommendation cards, covers, EPUB grab */
+@import "./books.css";
+
+/* Shelves, series grouping, import cards */
+@import "./shelves.css";
+
+/* Taste profile bookplate, sources/settings, colophon */
+@import "./profile.css";
+
+/* Modal shell and gift dedication page */
+@import "./modals.css";
+
+/* Saved moods, recent searches, year in review */
+@import "./history.css";
+
+/* Phone/tablet responsive overrides (original position, not hoisted) */
+@import "./responsive.css";
+
+/* Request a Change modal and Kindle highlight card */
+@import "./requests.css";
+
+/* Mood Swipe / Dust Jacket */
+@import "./swipe.css";
+
+/* Bespoke ratings, book detail sheet, currently reading, release radar */
+@import "./book-detail.css";
+
+/* Option C reading desk modal and Find a Book search */
+@import "./overrides.css";

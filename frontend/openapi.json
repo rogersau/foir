@@ -1,0 +1,6414 @@
+{
+  "components": {
+    "schemas": {
+      "AdminPasswordChangeRequest": {
+        "properties": {
+          "current_password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 256,
+            "minLength": 6,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "AdminPasswordChangeRequest",
+        "type": "object"
+      },
+      "AdminPasswordRequest": {
+        "properties": {
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "AdminPasswordRequest",
+        "type": "object"
+      },
+      "AdminSetupRequest": {
+        "properties": {
+          "password": {
+            "maxLength": 256,
+            "minLength": 6,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "AdminSetupRequest",
+        "type": "object"
+      },
+      "AppSettingsUpdate": {
+        "properties": {
+          "amazon_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amazon Domain"
+          },
+          "anthropic_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anthropic Api Key"
+          },
+          "anthropic_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anthropic Model"
+          },
+          "christmas_greeting_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Christmas Greeting Enabled"
+          },
+          "gemini_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Api Key"
+          },
+          "gemini_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Model"
+          },
+          "gift_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gift Note"
+          },
+          "gift_note_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gift Note From"
+          },
+          "hardcover_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hardcover Api Key"
+          },
+          "kindle_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kindle Email"
+          },
+          "llm_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Provider"
+          },
+          "mirror_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Api Key"
+          },
+          "mirror_cookie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Cookie"
+          },
+          "mirror_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Password"
+          },
+          "mirror_search_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Search Path"
+          },
+          "mirror_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Url"
+          },
+          "mirror_urls": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Urls"
+          },
+          "mirror_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Username"
+          },
+          "ollama_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ollama Base Url"
+          },
+          "ollama_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ollama Model"
+          },
+          "opds_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opds Password"
+          },
+          "opds_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opds Url"
+          },
+          "opds_urls": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opds Urls"
+          },
+          "opds_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opds Username"
+          },
+          "openai_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openai Api Key"
+          },
+          "openai_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openai Base Url"
+          },
+          "openai_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openai Model"
+          },
+          "openai_reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openai Reasoning Effort"
+          },
+          "opencode_cli_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opencode Cli Path"
+          },
+          "opencode_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opencode Model"
+          },
+          "reader_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader Name"
+          },
+          "show_random_clipping": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Random Clipping"
+          },
+          "smtp_from_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp From Email"
+          },
+          "smtp_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp Host"
+          },
+          "smtp_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp Password"
+          },
+          "smtp_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp Port"
+          },
+          "smtp_use_tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp Use Tls"
+          },
+          "smtp_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smtp Username"
+          },
+          "t3_bridge_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T3 Bridge Token"
+          },
+          "t3_bridge_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T3 Bridge Url"
+          },
+          "t3_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T3 Model"
+          },
+          "t3_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T3 Provider"
+          },
+          "web_search_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search Enabled"
+          },
+          "zlib_cli_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zlib Cli Enabled"
+          },
+          "zlib_cli_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zlib Cli Language"
+          },
+          "zlib_cli_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zlib Cli Path"
+          }
+        },
+        "title": "AppSettingsUpdate",
+        "type": "object"
+      },
+      "Body_import_uploaded_epubs_api_import_epubs_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "shelf": {
+            "default": "to-read",
+            "title": "Shelf",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_import_uploaded_epubs_api_import_epubs_post",
+        "type": "object"
+      },
+      "Body_send_uploaded_epub_to_kindle_api_kindle_send_upload_post": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_send_uploaded_epub_to_kindle_api_kindle_send_upload_post",
+        "type": "object"
+      },
+      "Body_upload_amazon_api_import_amazon_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_amazon_api_import_amazon_post",
+        "type": "object"
+      },
+      "Body_upload_clippings_api_import_clippings_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_clippings_api_import_clippings_post",
+        "type": "object"
+      },
+      "Body_upload_goodreads_api_import_goodreads_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_goodreads_api_import_goodreads_post",
+        "type": "object"
+      },
+      "Body_upload_quick_list_api_import_quick_list_post": {
+        "properties": {
+          "shelf": {
+            "default": "read",
+            "title": "Shelf",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Body_upload_quick_list_api_import_quick_list_post",
+        "type": "object"
+      },
+      "Body_upload_storygraph_api_import_storygraph_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_storygraph_api_import_storygraph_post",
+        "type": "object"
+      },
+      "BookCoverGenerateRequest": {
+        "properties": {
+          "prompt_hint": {
+            "default": "",
+            "title": "Prompt Hint",
+            "type": "string"
+          },
+          "style_from_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style From Book Id"
+          },
+          "style_preset": {
+            "default": "",
+            "title": "Style Preset",
+            "type": "string"
+          }
+        },
+        "title": "BookCoverGenerateRequest",
+        "type": "object"
+      },
+      "BookCreate": {
+        "properties": {
+          "asin": {
+            "default": "",
+            "title": "Asin",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_format": {
+            "default": "",
+            "enum": [
+              "",
+              "kindle",
+              "physical",
+              "audiobook",
+              "library"
+            ],
+            "title": "Book Format",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "custom_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Custom Tags",
+            "type": "array"
+          },
+          "date_read": {
+            "default": "",
+            "title": "Date Read",
+            "type": "string"
+          },
+          "date_started": {
+            "default": "",
+            "title": "Date Started",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "dnf_reason": {
+            "default": "",
+            "title": "Dnf Reason",
+            "type": "string"
+          },
+          "dnf_type": {
+            "default": "",
+            "enum": [
+              "",
+              "soft",
+              "hard"
+            ],
+            "title": "Dnf Type",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "progress_pct": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "read_dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Dates",
+            "type": "array"
+          },
+          "reread_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Reread Count",
+            "type": "integer"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "shelf": {
+            "default": "to-read",
+            "enum": [
+              "read",
+              "to-read",
+              "currently-reading",
+              "dnf",
+              "dismissed"
+            ],
+            "title": "Shelf",
+            "type": "string"
+          },
+          "source_origin": {
+            "default": "manual",
+            "title": "Source Origin",
+            "type": "string"
+          },
+          "spice_rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spice Rating"
+          },
+          "tears_rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tears Rating"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "would_reread": {
+            "default": false,
+            "title": "Would Reread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "BookCreate",
+        "type": "object"
+      },
+      "BookOut": {
+        "properties": {
+          "asin": {
+            "title": "Asin",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "book_format": {
+            "default": "",
+            "title": "Book Format",
+            "type": "string"
+          },
+          "cover_url": {
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "custom_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Custom Tags",
+            "type": "array"
+          },
+          "date_read": {
+            "title": "Date Read",
+            "type": "string"
+          },
+          "date_started": {
+            "default": "",
+            "title": "Date Started",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "dnf_reason": {
+            "default": "",
+            "title": "Dnf Reason",
+            "type": "string"
+          },
+          "dnf_type": {
+            "default": "",
+            "title": "Dnf Type",
+            "type": "string"
+          },
+          "epub_filename": {
+            "default": "",
+            "title": "Epub Filename",
+            "type": "string"
+          },
+          "epub_saved_at": {
+            "default": "",
+            "title": "Epub Saved At",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isbn": {
+            "title": "Isbn",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "original_cover_url": {
+            "default": "",
+            "title": "Original Cover Url",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "progress_pct": {
+            "default": 0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "read_dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Dates",
+            "type": "array"
+          },
+          "reread_count": {
+            "default": 0,
+            "title": "Reread Count",
+            "type": "integer"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "shelf": {
+            "enum": [
+              "read",
+              "to-read",
+              "currently-reading",
+              "dnf",
+              "dismissed"
+            ],
+            "title": "Shelf",
+            "type": "string"
+          },
+          "source_origin": {
+            "title": "Source Origin",
+            "type": "string"
+          },
+          "spice_rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spice Rating"
+          },
+          "tears_rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tears Rating"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "would_reread": {
+            "default": false,
+            "title": "Would Reread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author",
+          "isbn",
+          "asin",
+          "shelf",
+          "rating",
+          "date_read",
+          "cover_url",
+          "description",
+          "published_year",
+          "page_count",
+          "genres",
+          "tropes",
+          "notes",
+          "source_origin",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BookOut",
+        "type": "object"
+      },
+      "BookRecommendation": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "enriching": {
+            "default": false,
+            "title": "Enriching",
+            "type": "boolean"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "matched_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Tropes",
+            "type": "array"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOption"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "author"
+        ],
+        "title": "BookRecommendation",
+        "type": "object"
+      },
+      "BookUpdate": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "book_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "",
+                  "kindle",
+                  "physical",
+                  "audiobook",
+                  "library"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Format"
+          },
+          "custom_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Tags"
+          },
+          "date_read": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Read"
+          },
+          "date_started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Started"
+          },
+          "dnf_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnf Reason"
+          },
+          "dnf_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "",
+                  "soft",
+                  "hard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnf Type"
+          },
+          "genres": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genres"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "read_dates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Dates"
+          },
+          "reread_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reread Count"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Name"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "shelf": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "to-read",
+                  "currently-reading",
+                  "dnf",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shelf"
+          },
+          "spice_rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": -1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spice Rating"
+          },
+          "tears_rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": -1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tears Rating"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tropes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tropes"
+          },
+          "would_reread": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Would Reread"
+          }
+        },
+        "title": "BookUpdate",
+        "type": "object"
+      },
+      "ChangeRequestCreate": {
+        "properties": {
+          "description": {
+            "maxLength": 6000,
+            "minLength": 3,
+            "title": "Description",
+            "type": "string"
+          },
+          "page_context": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Page Context",
+            "type": "string"
+          },
+          "requested_by": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Requested By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "ChangeRequestCreate",
+        "type": "object"
+      },
+      "ChangeRequestFollowUp": {
+        "properties": {
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChangeRequestFollowUp",
+        "type": "object"
+      },
+      "ChangeRequestOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_reply": {
+            "title": "Last Reply",
+            "type": "string"
+          },
+          "page_context": {
+            "title": "Page Context",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "thread_link": {
+            "title": "Thread Link",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "page_context",
+          "requested_by",
+          "thread_id",
+          "thread_link",
+          "status",
+          "last_reply",
+          "error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ChangeRequestOut",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportResult": {
+        "properties": {
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "linked": {
+            "default": 0,
+            "title": "Linked",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "sample_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample Titles",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "total_seen": {
+            "title": "Total Seen",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "imported",
+          "updated",
+          "skipped",
+          "total_seen"
+        ],
+        "title": "ImportResult",
+        "type": "object"
+      },
+      "PairCodeCreateRequest": {
+        "properties": {
+          "label": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Label",
+            "type": "string"
+          },
+          "ttl_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Minutes"
+          }
+        },
+        "title": "PairCodeCreateRequest",
+        "type": "object"
+      },
+      "PairRedeemRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 32,
+            "minLength": 4,
+            "title": "Code",
+            "type": "string"
+          },
+          "device_name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Device Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PairRedeemRequest",
+        "type": "object"
+      },
+      "RecommendationFeedbackCreate": {
+        "properties": {
+          "action": {
+            "enum": [
+              "to-read",
+              "currently-reading",
+              "read",
+              "dismissed",
+              "dnf",
+              "grab",
+              "rating"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book": {
+            "additionalProperties": true,
+            "title": "Book",
+            "type": "object"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "action"
+        ],
+        "title": "RecommendationFeedbackCreate",
+        "type": "object"
+      },
+      "RecommendationJobOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "enriched_count": {
+            "default": 0,
+            "title": "Enriched Count",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "provider_used": {
+            "default": "",
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/BookRecommendation"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "stage": {
+            "default": "queued",
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_message": {
+            "default": "",
+            "title": "Stage Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "enriching",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_count": {
+            "default": 0,
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RecommendationJobOut",
+        "type": "object"
+      },
+      "RecommendationRequest": {
+        "properties": {
+          "avoid_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Tropes",
+            "type": "array"
+          },
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "completed_series_only": {
+            "default": false,
+            "title": "Completed Series Only",
+            "type": "boolean"
+          },
+          "count": {
+            "default": 6,
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "exclude_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Titles",
+            "type": "array"
+          },
+          "length_pref": {
+            "default": "any",
+            "title": "Length Pref",
+            "type": "string"
+          },
+          "mood_prompt": {
+            "default": "",
+            "title": "Mood Prompt",
+            "type": "string"
+          },
+          "new_releases_only": {
+            "default": false,
+            "title": "New Releases Only",
+            "type": "boolean"
+          },
+          "similar_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Authors",
+            "type": "array"
+          },
+          "similar_books": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Books",
+            "type": "array"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "standalone_only": {
+            "default": false,
+            "title": "Standalone Only",
+            "type": "boolean"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "use_taste_profile": {
+            "default": true,
+            "title": "Use Taste Profile",
+            "type": "boolean"
+          }
+        },
+        "title": "RecommendationRequest",
+        "type": "object"
+      },
+      "RecommendationResponse": {
+        "properties": {
+          "provider_used": {
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/BookRecommendation"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_used",
+          "recommendations"
+        ],
+        "title": "RecommendationResponse",
+        "type": "object"
+      },
+      "ReleaseAlertOut": {
+        "properties": {
+          "alert_type": {
+            "enum": [
+              "series_next",
+              "author_new"
+            ],
+            "title": "Alert Type",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "release_date": {
+            "default": "",
+            "title": "Release Date",
+            "type": "string"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "status": {
+            "default": "new",
+            "enum": [
+              "new",
+              "seen",
+              "dismissed",
+              "added"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger_label": {
+            "default": "",
+            "title": "Trigger Label",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alert_type",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ReleaseAlertOut",
+        "type": "object"
+      },
+      "ReleaseRadarStatusOut": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseAlertOut"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "last_checked_at": {
+            "default": "",
+            "title": "Last Checked At",
+            "type": "string"
+          },
+          "unread_count": {
+            "default": 0,
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "title": "ReleaseRadarStatusOut",
+        "type": "object"
+      },
+      "SavedMoodCreate": {
+        "properties": {
+          "avoid_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Tropes",
+            "type": "array"
+          },
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "completed_series_only": {
+            "default": false,
+            "title": "Completed Series Only",
+            "type": "boolean"
+          },
+          "length_pref": {
+            "default": "any",
+            "title": "Length Pref",
+            "type": "string"
+          },
+          "mood_prompt": {
+            "default": "",
+            "title": "Mood Prompt",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "similar_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Authors",
+            "type": "array"
+          },
+          "similar_books": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Books",
+            "type": "array"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "standalone_only": {
+            "default": false,
+            "title": "Standalone Only",
+            "type": "boolean"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SavedMoodCreate",
+        "type": "object"
+      },
+      "SavedMoodOut": {
+        "properties": {
+          "avoid_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Tropes",
+            "type": "array"
+          },
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "completed_series_only": {
+            "default": false,
+            "title": "Completed Series Only",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "length_pref": {
+            "default": "any",
+            "title": "Length Pref",
+            "type": "string"
+          },
+          "mood_prompt": {
+            "default": "",
+            "title": "Mood Prompt",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "similar_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Authors",
+            "type": "array"
+          },
+          "similar_books": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Books",
+            "type": "array"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "standalone_only": {
+            "default": false,
+            "title": "Standalone Only",
+            "type": "boolean"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "id",
+          "created_at"
+        ],
+        "title": "SavedMoodOut",
+        "type": "object"
+      },
+      "SendToKindleRequest": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "file_id": {
+            "default": "",
+            "title": "File Id",
+            "type": "string"
+          },
+          "kindle_email": {
+            "default": "",
+            "title": "Kindle Email",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source_id"
+        ],
+        "title": "SendToKindleRequest",
+        "type": "object"
+      },
+      "SeriesArtGenerateRequest": {
+        "properties": {
+          "prompt_hint": {
+            "default": "",
+            "title": "Prompt Hint",
+            "type": "string"
+          },
+          "series_name": {
+            "minLength": 1,
+            "title": "Series Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_name"
+        ],
+        "title": "SeriesArtGenerateRequest",
+        "type": "object"
+      },
+      "SourceOption": {
+        "properties": {
+          "can_send_to_kindle": {
+            "default": false,
+            "title": "Can Send To Kindle",
+            "type": "boolean"
+          },
+          "details": {
+            "default": "",
+            "title": "Details",
+            "type": "string"
+          },
+          "file_id": {
+            "default": "",
+            "title": "File Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "link",
+              "epub"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_name",
+          "kind",
+          "label"
+        ],
+        "title": "SourceOption",
+        "type": "object"
+      },
+      "SwipeCard": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "blurb": {
+            "default": "",
+            "title": "Blurb",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "vibe": {
+            "default": "",
+            "title": "Vibe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SwipeCard",
+        "type": "object"
+      },
+      "SwipeDeckRequest": {
+        "properties": {
+          "count": {
+            "default": 6,
+            "maximum": 10.0,
+            "minimum": 2.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "exclude_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Titles",
+            "type": "array"
+          },
+          "pinned_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned Tropes",
+            "type": "array"
+          },
+          "vetoed_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Vetoed Tropes",
+            "type": "array"
+          },
+          "votes": {
+            "items": {
+              "$ref": "#/components/schemas/SwipeVote"
+            },
+            "title": "Votes",
+            "type": "array"
+          }
+        },
+        "title": "SwipeDeckRequest",
+        "type": "object"
+      },
+      "SwipeDeckResponse": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/SwipeCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "provider_used": {
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_used"
+        ],
+        "title": "SwipeDeckResponse",
+        "type": "object"
+      },
+      "SwipeMoodProfileOut": {
+        "properties": {
+          "avoid_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Tropes",
+            "type": "array"
+          },
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "completed_series_only": {
+            "default": false,
+            "title": "Completed Series Only",
+            "type": "boolean"
+          },
+          "length_pref": {
+            "default": "any",
+            "title": "Length Pref",
+            "type": "string"
+          },
+          "mood_prompt": {
+            "default": "",
+            "title": "Mood Prompt",
+            "type": "string"
+          },
+          "provider_used": {
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "similar_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Authors",
+            "type": "array"
+          },
+          "similar_books": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Books",
+            "type": "array"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "standalone_only": {
+            "default": false,
+            "title": "Standalone Only",
+            "type": "boolean"
+          },
+          "suggested_name": {
+            "title": "Suggested Name",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "vibe_summary": {
+            "title": "Vibe Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_used",
+          "suggested_name",
+          "vibe_summary"
+        ],
+        "title": "SwipeMoodProfileOut",
+        "type": "object"
+      },
+      "SwipeSynthesizeRequest": {
+        "properties": {
+          "pinned_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned Tropes",
+            "type": "array"
+          },
+          "vetoed_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Vetoed Tropes",
+            "type": "array"
+          },
+          "votes": {
+            "items": {
+              "$ref": "#/components/schemas/SwipeVote"
+            },
+            "minItems": 1,
+            "title": "Votes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "votes"
+        ],
+        "title": "SwipeSynthesizeRequest",
+        "type": "object"
+      },
+      "SwipeVote": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "yes",
+              "no",
+              "super"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "spice_level": {
+            "default": "",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "vibe": {
+            "default": "",
+            "title": "Vibe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "decision"
+        ],
+        "title": "SwipeVote",
+        "type": "object"
+      },
+      "TasteProfileOut": {
+        "properties": {
+          "ai_summary": {
+            "title": "Ai Summary",
+            "type": "string"
+          },
+          "disliked_books": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Disliked Books",
+            "type": "array"
+          },
+          "loved_books": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Loved Books",
+            "type": "array"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/TasteProfilePreferences"
+          },
+          "reader_name": {
+            "default": "",
+            "title": "Reader Name",
+            "type": "string"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          },
+          "top_authors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Top Authors",
+            "type": "array"
+          },
+          "top_genres": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Top Genres",
+            "type": "array"
+          },
+          "year_in_review": {
+            "additionalProperties": true,
+            "title": "Year In Review",
+            "type": "object"
+          }
+        },
+        "required": [
+          "preferences",
+          "ai_summary",
+          "stats",
+          "top_authors",
+          "loved_books",
+          "disliked_books",
+          "top_genres"
+        ],
+        "title": "TasteProfileOut",
+        "type": "object"
+      },
+      "TasteProfilePreferences": {
+        "properties": {
+          "avoid_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Tropes",
+            "type": "array"
+          },
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "extra_notes": {
+            "default": "",
+            "title": "Extra Notes",
+            "type": "string"
+          },
+          "favorite_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Favorite Authors",
+            "type": "array"
+          },
+          "favorite_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Favorite Tropes",
+            "type": "array"
+          },
+          "preferred_length": {
+            "default": "any",
+            "title": "Preferred Length",
+            "type": "string"
+          },
+          "preferred_pacing": {
+            "default": "any",
+            "title": "Preferred Pacing",
+            "type": "string"
+          },
+          "preferred_spice": {
+            "default": "any",
+            "title": "Preferred Spice",
+            "type": "string"
+          }
+        },
+        "title": "TasteProfilePreferences",
+        "type": "object"
+      },
+      "TbrPickRequest": {
+        "properties": {
+          "avoid_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Warnings",
+            "type": "array"
+          },
+          "count": {
+            "default": 3,
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "length_pref": {
+            "default": "any",
+            "title": "Length Pref",
+            "type": "string"
+          },
+          "mode": {
+            "default": "mood",
+            "enum": [
+              "mood",
+              "random"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "mood_prompt": {
+            "default": "",
+            "title": "Mood Prompt",
+            "type": "string"
+          },
+          "spice_level": {
+            "default": "any",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          }
+        },
+        "title": "TbrPickRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FOIR — Fuck Off I'm Reading",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "index__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Index"
+      }
+    },
+    "/admin": {
+      "get": {
+        "operationId": "admin_page_admin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Page"
+      }
+    },
+    "/api/admin/export-training-data": {
+      "get": {
+        "operationId": "export_training_data_api_admin_export_training_data_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export Training Data"
+      }
+    },
+    "/api/admin/login": {
+      "post": {
+        "operationId": "admin_login_api_admin_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Login Api Admin Login Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Login"
+      }
+    },
+    "/api/admin/logout": {
+      "post": {
+        "operationId": "admin_logout_api_admin_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Admin Logout Api Admin Logout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Logout"
+      }
+    },
+    "/api/admin/password": {
+      "post": {
+        "operationId": "admin_change_password_api_admin_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Change Password Api Admin Password Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Change Password"
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "operationId": "get_admin_settings_api_admin_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Admin Settings Api Admin Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Admin Settings"
+      },
+      "put": {
+        "operationId": "update_admin_settings_api_admin_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Admin Settings Api Admin Settings Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Admin Settings"
+      }
+    },
+    "/api/admin/setup": {
+      "post": {
+        "operationId": "admin_setup_api_admin_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Setup Api Admin Setup Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Setup"
+      }
+    },
+    "/api/admin/status": {
+      "get": {
+        "operationId": "admin_status_api_admin_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Status Api Admin Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Status"
+      }
+    },
+    "/api/auth/devices": {
+      "get": {
+        "operationId": "list_devices_api_auth_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Devices Api Auth Devices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Devices"
+      }
+    },
+    "/api/auth/devices/{device_id}": {
+      "delete": {
+        "operationId": "delete_paired_device_api_auth_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Paired Device Api Auth Devices  Device Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Paired Device"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout_device_api_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Logout Device Api Auth Logout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout Device"
+      }
+    },
+    "/api/auth/pair": {
+      "post": {
+        "operationId": "pair_device_api_auth_pair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRedeemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pair Device Api Auth Pair Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pair Device"
+      }
+    },
+    "/api/auth/pair-codes": {
+      "post": {
+        "operationId": "create_pair_code_endpoint_api_auth_pair_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairCodeCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Pair Code Endpoint Api Auth Pair Codes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Pair Code Endpoint"
+      }
+    },
+    "/api/auth/pair-codes/{code_id}": {
+      "delete": {
+        "operationId": "delete_pair_code_api_auth_pair_codes__code_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code_id",
+            "required": true,
+            "schema": {
+              "title": "Code Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Pair Code Api Auth Pair Codes  Code Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Pair Code"
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "operationId": "auth_status_api_auth_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auth Status Api Auth Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Auth Status"
+      }
+    },
+    "/api/book-covers/{book_id}": {
+      "get": {
+        "operationId": "get_book_cover_image_api_book_covers__book_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Cover Image"
+      }
+    },
+    "/api/books": {
+      "get": {
+        "operationId": "list_books_api_books_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "shelf",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Shelf",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "recent",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Tag",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "book_format",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Book Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BookOut"
+                  },
+                  "title": "Response List Books Api Books Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Books"
+      },
+      "post": {
+        "operationId": "add_book_api_books_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Book"
+      }
+    },
+    "/api/books/detect-series": {
+      "post": {
+        "operationId": "detect_series_api_books_detect_series_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "retry",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Retry",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Detect Series Api Books Detect Series Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detect Series"
+      }
+    },
+    "/api/books/enrich": {
+      "post": {
+        "operationId": "enrich_books_api_books_enrich_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "retry",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Retry",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Enrich Books Api Books Enrich Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enrich Books"
+      }
+    },
+    "/api/books/tags": {
+      "get": {
+        "description": "Return all custom shelf tags with book counts.",
+        "operationId": "list_book_tags_api_books_tags_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Book Tags Api Books Tags Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Book Tags"
+      }
+    },
+    "/api/books/{book_id}": {
+      "delete": {
+        "operationId": "delete_book_api_books__book_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Book Api Books  Book Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Book"
+      },
+      "patch": {
+        "operationId": "update_book_api_books__book_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Book"
+      }
+    },
+    "/api/books/{book_id}/clippings": {
+      "get": {
+        "description": "Return Kindle highlights imported for this specific book.",
+        "operationId": "get_book_clippings_api_books__book_id__clippings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Book Clippings Api Books  Book Id  Clippings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Clippings"
+      }
+    },
+    "/api/books/{book_id}/epub": {
+      "delete": {
+        "description": "Remove the stored EPUB file but keep the book on its shelf.",
+        "operationId": "delete_book_epub_api_books__book_id__epub_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Book Epub Api Books  Book Id  Epub Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Book Epub"
+      },
+      "get": {
+        "description": "Download a book's stored EPUB from the local library.",
+        "operationId": "download_book_epub_api_books__book_id__epub_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Book Epub"
+      }
+    },
+    "/api/books/{book_id}/generate-cover": {
+      "post": {
+        "operationId": "create_book_cover_api_books__book_id__generate_cover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookCoverGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Book Cover Api Books  Book Id  Generate Cover Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Book Cover"
+      }
+    },
+    "/api/books/{book_id}/revert-cover": {
+      "post": {
+        "operationId": "restore_book_cover_api_books__book_id__revert_cover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restore Book Cover Api Books  Book Id  Revert Cover Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Book Cover"
+      }
+    },
+    "/api/books/{book_id}/word-stats": {
+      "get": {
+        "description": "Return most-mentioned words for a book's saved EPUB, generating on demand if missing.",
+        "operationId": "get_book_word_stats_api_books__book_id__word_stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Book Word Stats Api Books  Book Id  Word Stats Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Word Stats"
+      }
+    },
+    "/api/books/{book_id}/word-stats/refresh": {
+      "post": {
+        "description": "Re-extract and LLM-group most-mentioned words for a book's saved EPUB.",
+        "operationId": "refresh_book_word_stats_api_books__book_id__word_stats_refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refresh Book Word Stats Api Books  Book Id  Word Stats Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Book Word Stats"
+      }
+    },
+    "/api/catalog/search": {
+      "get": {
+        "operationId": "catalog_search_api_catalog_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Catalog Search Api Catalog Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Catalog Search"
+      }
+    },
+    "/api/change-requests": {
+      "get": {
+        "operationId": "list_change_requests_api_change_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeRequestOut"
+                  },
+                  "title": "Response List Change Requests Api Change Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Change Requests"
+      },
+      "post": {
+        "operationId": "create_change_request_api_change_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Change Request"
+      }
+    },
+    "/api/change-requests/status": {
+      "get": {
+        "operationId": "change_requests_status_api_change_requests_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Requests Status Api Change Requests Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Change Requests Status"
+      }
+    },
+    "/api/change-requests/{request_id}/follow-up": {
+      "post": {
+        "operationId": "followup_change_request_endpoint_api_change_requests__request_id__follow_up_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRequestFollowUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Followup Change Request Endpoint"
+      }
+    },
+    "/api/change-requests/{request_id}/refresh": {
+      "post": {
+        "operationId": "refresh_change_request_endpoint_api_change_requests__request_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Change Request Endpoint"
+      }
+    },
+    "/api/clippings/random": {
+      "get": {
+        "operationId": "get_random_clipping_endpoint_api_clippings_random_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "exclude_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Random Clipping Endpoint Api Clippings Random Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Random Clipping Endpoint"
+      }
+    },
+    "/api/fetch-epub": {
+      "get": {
+        "description": "Fetch, strictly match, and structurally validate an EPUB, then return it.\n\nProvide ``title`` (optionally ``author``) and/or a ``code`` (ISBN-10/13,\nMD5/record id, numeric id, or ASIN — auto-detected). Sources are tried\nin priority order (configured mirror, zlib CLI, local library, OPDS,\nGutenberg, opt-in web search). The first download that is a structurally\nvalid EPUB *and* passes the strict title/author (or code-vs-identifier)\nmatch is streamed back as ``application/epub+zip``. Wrong-book or\ncorrupt downloads are rejected and the next source is tried.\n\nPass an ``X-FOIR-Candidate`` value back as ``exclude`` (repeatable) to\nskip an already-grabbed candidate and receive the next one instead —\nthe single-button \"try another\" flow.",
+        "operationId": "fetch_epub_api_fetch_epub_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "title",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Author",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "isbn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Isbn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Limit to one source_id, e.g. mirror",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Limit to one source_id, e.g. mirror",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also save the validated EPUB into the books directory",
+            "in": "query",
+            "name": "save",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also save the validated EPUB into the books directory",
+              "title": "Save",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Catalog book to attach a saved EPUB to",
+            "in": "query",
+            "name": "book_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Catalog book to attach a saved EPUB to",
+              "title": "Book Id"
+            }
+          },
+          {
+            "description": "Series name to use if a new catalog record is created",
+            "in": "query",
+            "name": "series_name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Series name to use if a new catalog record is created",
+              "title": "Series Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_position",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Position"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
+          },
+          {
+            "description": "Cover to use if a new catalog record is created",
+            "in": "query",
+            "name": "cover_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Cover to use if a new catalog record is created",
+              "title": "Cover Url",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "published_year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Published Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_count",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Count"
+            }
+          },
+          {
+            "description": "Candidate keys to skip (values of X-FOIR-Candidate); repeat to skip several. Used to fetch the next candidate on 'try another'.",
+            "in": "query",
+            "name": "exclude",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Candidate keys to skip (values of X-FOIR-Candidate); repeat to skip several. Used to fetch the next candidate on 'try another'.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Exclude",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fetch Epub"
+      }
+    },
+    "/api/hardcover/status": {
+      "get": {
+        "operationId": "hardcover_status_api_hardcover_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Hardcover Status Api Hardcover Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Hardcover Status"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/import/amazon": {
+      "post": {
+        "operationId": "upload_amazon_api_import_amazon_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_amazon_api_import_amazon_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Amazon"
+      }
+    },
+    "/api/import/clippings": {
+      "post": {
+        "operationId": "upload_clippings_api_import_clippings_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_clippings_api_import_clippings_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Clippings"
+      }
+    },
+    "/api/import/epubs": {
+      "post": {
+        "description": "Upload DRM-free EPUBs, keep them, and link or add each to the library.",
+        "operationId": "import_uploaded_epubs_api_import_epubs_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_uploaded_epubs_api_import_epubs_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Uploaded Epubs"
+      }
+    },
+    "/api/import/epubs/scan": {
+      "post": {
+        "description": "Scan the mounted books folder and link/new-add every EPUB already there.",
+        "operationId": "import_epubs_from_folder_api_import_epubs_scan_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "shelf",
+            "required": false,
+            "schema": {
+              "default": "to-read",
+              "title": "Shelf",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Epubs From Folder"
+      }
+    },
+    "/api/import/goodreads": {
+      "post": {
+        "operationId": "upload_goodreads_api_import_goodreads_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_goodreads_api_import_goodreads_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Goodreads"
+      }
+    },
+    "/api/import/hardcover": {
+      "post": {
+        "operationId": "import_hardcover_api_import_hardcover_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Import Hardcover"
+      }
+    },
+    "/api/import/quick-list": {
+      "post": {
+        "operationId": "upload_quick_list_api_import_quick_list_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_quick_list_api_import_quick_list_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Quick List"
+      }
+    },
+    "/api/import/storygraph": {
+      "post": {
+        "operationId": "upload_storygraph_api_import_storygraph_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_storygraph_api_import_storygraph_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Storygraph"
+      }
+    },
+    "/api/import/zlib-history": {
+      "post": {
+        "description": "Import the Z-Library account's download history via `zlib history --json`.\n\nNothing is downloaded again and no credential passes through FOIR: the CLI\nanswers from the session saved by `zlib login`.",
+        "operationId": "import_zlib_history_api_import_zlib_history_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "shelf",
+            "required": false,
+            "schema": {
+              "default": "to-read",
+              "enum": [
+                "read",
+                "to-read",
+                "currently-reading",
+                "dnf",
+                "dismissed"
+              ],
+              "title": "Shelf",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_pages",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Max Pages",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Zlib History"
+      }
+    },
+    "/api/kindle/send": {
+      "post": {
+        "operationId": "send_from_source_to_kindle_api_kindle_send_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendToKindleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Send From Source To Kindle Api Kindle Send Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send From Source To Kindle"
+      }
+    },
+    "/api/kindle/send-upload": {
+      "post": {
+        "operationId": "send_uploaded_epub_to_kindle_api_kindle_send_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_send_uploaded_epub_to_kindle_api_kindle_send_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Send Uploaded Epub To Kindle Api Kindle Send Upload Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Uploaded Epub To Kindle"
+      }
+    },
+    "/api/moods": {
+      "get": {
+        "operationId": "list_moods_api_moods_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedMoodOut"
+                  },
+                  "title": "Response List Moods Api Moods Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Moods"
+      },
+      "post": {
+        "operationId": "create_mood_api_moods_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedMoodCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMoodOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Mood"
+      }
+    },
+    "/api/moods/{mood_id}": {
+      "delete": {
+        "operationId": "remove_mood_api_moods__mood_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mood_id",
+            "required": true,
+            "schema": {
+              "title": "Mood Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Remove Mood Api Moods  Mood Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Mood"
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "operationId": "get_profile_api_profile_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasteProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Profile"
+      }
+    },
+    "/api/profile/preferences": {
+      "put": {
+        "operationId": "save_profile_preferences_api_profile_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TasteProfilePreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasteProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Profile Preferences"
+      }
+    },
+    "/api/profile/summary": {
+      "post": {
+        "operationId": "refresh_profile_summary_api_profile_summary_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Refresh Profile Summary Api Profile Summary Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Refresh Profile Summary"
+      }
+    },
+    "/api/recommendations": {
+      "post": {
+        "operationId": "recommend_books_api_recommendations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recommend Books"
+      }
+    },
+    "/api/recommendations/feedback": {
+      "post": {
+        "operationId": "record_recommendation_feedback_api_recommendations_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationFeedbackCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Recommendation Feedback Api Recommendations Feedback Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Recommendation Feedback"
+      }
+    },
+    "/api/recommendations/history": {
+      "get": {
+        "operationId": "recommendation_history_api_recommendations_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Recommendation History Api Recommendations History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recommendation History"
+      }
+    },
+    "/api/recommendations/jobs": {
+      "post": {
+        "operationId": "create_recommendation_job_api_recommendations_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Recommendation Job"
+      }
+    },
+    "/api/recommendations/jobs/latest": {
+      "get": {
+        "operationId": "latest_recommendation_job_api_recommendations_jobs_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Latest Recommendation Job Api Recommendations Jobs Latest Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Latest Recommendation Job"
+      }
+    },
+    "/api/recommendations/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_recommendation_job_api_recommendations_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Recommendation Job"
+      }
+    },
+    "/api/recommendations/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_recommendation_job_endpoint_api_recommendations_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Recommendation Job Endpoint"
+      }
+    },
+    "/api/releases": {
+      "get": {
+        "operationId": "list_release_alerts_api_releases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_dismissed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Dismissed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRadarStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Release Alerts"
+      }
+    },
+    "/api/releases/check": {
+      "post": {
+        "operationId": "trigger_release_radar_check_api_releases_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Release Radar Check Api Releases Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Trigger Release Radar Check"
+      }
+    },
+    "/api/releases/mark-seen": {
+      "post": {
+        "operationId": "mark_release_alerts_seen_api_releases_mark_seen_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mark Release Alerts Seen Api Releases Mark Seen Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mark Release Alerts Seen"
+      }
+    },
+    "/api/releases/{alert_id}/add-tbr": {
+      "post": {
+        "operationId": "add_release_alert_to_tbr_api_releases__alert_id__add_tbr_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Release Alert To Tbr Api Releases  Alert Id  Add Tbr Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Release Alert To Tbr"
+      }
+    },
+    "/api/releases/{alert_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_release_alert_api_releases__alert_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseAlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Release Alert"
+      }
+    },
+    "/api/series": {
+      "get": {
+        "operationId": "list_series_api_series_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "shelf",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Shelf",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Series Api Series Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Series"
+      }
+    },
+    "/api/series-art/{slug}": {
+      "get": {
+        "operationId": "get_series_art_api_series_art__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Series Art"
+      }
+    },
+    "/api/series/catalog": {
+      "get": {
+        "operationId": "series_catalog_api_series_catalog_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Series Catalog Api Series Catalog Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Series Catalog"
+      }
+    },
+    "/api/series/generate-art": {
+      "post": {
+        "operationId": "create_series_art_api_series_generate_art_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesArtGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Series Art Api Series Generate Art Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Series Art"
+      }
+    },
+    "/api/series/generate-art/batch": {
+      "post": {
+        "operationId": "create_series_art_batch_api_series_generate_art_batch_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 25,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Series Art Batch Api Series Generate Art Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Series Art Batch"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "operationId": "get_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Settings Api Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "put": {
+        "operationId": "update_settings_api_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Settings Api Settings Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Settings"
+      }
+    },
+    "/api/sources": {
+      "get": {
+        "operationId": "get_sources_api_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Sources Api Sources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Sources"
+      }
+    },
+    "/api/sources/lookup": {
+      "get": {
+        "operationId": "lookup_sources_api_sources_lookup_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "title",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Author",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "isbn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Isbn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Lookup Sources Api Sources Lookup Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Sources"
+      }
+    },
+    "/api/sources/zlib-cli/status": {
+      "get": {
+        "description": "Binary, version, login state and download quota of the zlib CLI.",
+        "operationId": "get_zlib_cli_status_api_sources_zlib_cli_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Zlib Cli Status Api Sources Zlib Cli Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Zlib Cli Status"
+      }
+    },
+    "/api/swipe/deck": {
+      "post": {
+        "operationId": "swipe_deck_api_swipe_deck_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwipeDeckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwipeDeckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Swipe Deck"
+      }
+    },
+    "/api/swipe/synthesize": {
+      "post": {
+        "operationId": "swipe_synthesize_api_swipe_synthesize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwipeSynthesizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwipeMoodProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Swipe Synthesize"
+      }
+    },
+    "/api/tbr/pick": {
+      "post": {
+        "operationId": "tbr_pick_api_tbr_pick_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TbrPickRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tbr Pick"
+      }
+    },
+    "/api/tropes/counts": {
+      "get": {
+        "description": "Per-tag counts of library books, for the \"(n)\" on each trope chip.",
+        "operationId": "get_trope_counts_api_tropes_counts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Trope Counts Api Tropes Counts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Trope Counts"
+      }
+    },
+    "/manifest.json": {
+      "get": {
+        "operationId": "pwa_manifest_manifest_json_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pwa Manifest"
+      }
+    },
+    "/pair": {
+      "get": {
+        "operationId": "pair_page_pair_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pair Page"
+      }
+    },
+    "/sw.js": {
+      "get": {
+        "operationId": "service_worker_sw_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Service Worker"
+      }
+    }
+  }
+}

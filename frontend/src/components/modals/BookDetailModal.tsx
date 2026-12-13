@@ -1,0 +1,1242 @@
+/**
+ * Book Detail & Bespoke Rating Modal — Option C: "Reading Desk".
+ *
+ * A Preact + signals port of the legacy modal markup
+ * (`app/static/index.html` lines 1078–1253) and behaviour
+ * (`app/static/app.js` lines 6367–6964):
+ *
+ * - atmospheric cover hero with the "Book Finished · Rate & Reflect" eyebrow
+ * - shelf / format / would-reread / dates-log pills
+ * - contextual progress (currently reading) & DNF strips
+ * - collapsible dates + re-read log drawer
+ * - half-star overall rating plus 0–5 spice and emotional-damage scales
+ * - distraction-free notes journal and inline custom tags
+ * - blurb, EPUB word stats (with `refining` retry polling), Kindle highlights
+ * - save / delete / local EPUB download + send-to-Kindle footer actions
+ *
+ * The component is mounted once at the app root. It reads `bookDetailState`
+ * and `bookDetailJustFinished`, and returns nothing while the modal is closed,
+ * so every fetch/timer is cleaned up with the dialog itself.
+ */
+
+import { useEffect, useRef, useState } from "preact/hooks";
+
+import apiClient from "../../api/client";
+import type {
+  Book,
+  BookFormat,
+  BookUpdate,
+  Clipping,
+  DnfType,
+  Shelf,
+  WordStatsResponse,
+} from "../../api/types";
+import { SPICE_SHORT_LABELS, TEARS_SHORT_LABELS } from "../../lib/constants";
+import { clothThemeFor } from "../../lib/format";
+import {
+  bookDetailJustFinished,
+  bookDetailState,
+  closeBookDetail,
+  refreshHeaderStats,
+  showToast,
+} from "../../state/app";
+import {
+  customTags,
+  loadCurrentlyReading,
+  loadCustomTags,
+  loadShelves,
+  removeBookFromState,
+  updateBookInState,
+} from "../../state/shelves";
+
+/* ------------------------------------------------------------------ */
+/* Constants (kept byte-for-byte in sync with app.js)                   */
+/* ------------------------------------------------------------------ */
+
+const STAR_STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const;
+const SCALE_STEPS = [0, 1, 2, 3, 4, 5] as const;
+
+const SHELF_OPTIONS: ReadonlyArray<{ value: Shelf; label: string }> = [
+  { value: "to-read", label: "To Be Read" },
+  { value: "currently-reading", label: "Reading" },
+  { value: "read", label: "Read" },
+  { value: "dnf", label: "DNF" },
+  { value: "dismissed", label: "Dismissed" },
+];
+
+const FORMAT_OPTIONS: ReadonlyArray<{ value: BookFormat; label: string }> = [
+  { value: "", label: "Format" },
+  { value: "kindle", label: "Kindle" },
+  { value: "physical", label: "Physical" },
+  { value: "audiobook", label: "Audiobook" },
+  { value: "library", label: "Library" },
+];
+
+/** Legacy `#bd-dnf-type-group .chip` values. */
+const DNF_TYPE_OPTIONS: ReadonlyArray<{ value: Exclude<DnfType, "">; label: string }> = [
+  { value: "soft", label: "Soft DNF · Wrong Mood" },
+  { value: "hard", label: "Hard DNF · Never Again" },
+];
+
+const DNF_QUICK_REASONS: ReadonlyArray<{ reason: string; label: string }> = [
+  { reason: "Slow start", label: "Slow start" },
+  { reason: "Wrong mood right now", label: "Wrong mood" },
+  { reason: "Annoying characters", label: "Annoying characters" },
+  { reason: "Too repetitive", label: "Too repetitive" },
+];
+
+/** Legacy quick chips; library tags are appended so the row stays useful. */
+const DEFAULT_TAG_SUGGESTIONS = [
+  "Comfort Re-read",
+  "Book Hangover",
+  "Beach Read",
+  "Book Club",
+] as const;
+
+const MAX_QUICK_TAGS = 8;
+const CLIPPINGS_LIMIT = 8;
+const WORD_LIST_LIMIT = 18;
+const WORD_STATS_POLL_MS = 3000;
+const WORD_STATS_MAX_RETRIES = 5;
+
+type WordFilter = "all" | "words" | "names";
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+function errorMessage(err: unknown, fallback = "Something went wrong."): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
+  return fallback;
+}
+
+function todayISO(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function numberOrNull(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function normalizeShelf(value: string | null | undefined): Shelf {
+  return value === "to-read" ||
+    value === "currently-reading" ||
+    value === "read" ||
+    value === "dnf" ||
+    value === "dismissed"
+    ? value
+    : "to-read";
+}
+
+function normalizeFormat(value: string | null | undefined): BookFormat {
+  return value === "kindle" ||
+    value === "physical" ||
+    value === "audiobook" ||
+    value === "library"
+    ? value
+    : "";
+}
+
+function normalizeDnfType(value: string | null | undefined): DnfType {
+  return value === "soft" || value === "hard" ? value : "";
+}
+
+function clampPercent(value: number | null | undefined): number {
+  const numeric = Number(value || 0);
+  if (!Number.isFinite(numeric)) return 0;
+  return Math.max(0, Math.min(100, numeric));
+}
+
+function isNameCategory(category: string): boolean {
+  return category === "character" || category === "place";
+}
+
+/** `readout` copy for the spice / tears segmented scales. */
+function scaleReadout(value: number | null, labels: readonly string[]): string {
+  if (value === null || value === undefined) return "Unrated";
+  return labels[value] || `${value} / 5`;
+}
+
+/** Default quick tags first, then any library tags not already applied. */
+function buildTagSuggestions(
+  currentTags: readonly string[],
+  libraryTags: readonly string[],
+): string[] {
+  const taken = new Set(currentTags.map((tag) => String(tag).trim().toLowerCase()));
+  const suggestions: string[] = [];
+
+  for (const candidate of [...DEFAULT_TAG_SUGGESTIONS, ...libraryTags]) {
+    const cleaned = String(candidate || "")
+      .trim()
+      .replace(/^#/, "");
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (taken.has(key)) continue;
+    if (suggestions.some((tag) => tag.toLowerCase() === key)) continue;
+    suggestions.push(cleaned);
+    if (suggestions.length >= MAX_QUICK_TAGS) break;
+  }
+
+  return suggestions;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public component                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Root-mounted book detail dialog. Renders nothing unless a book has been
+ * opened through `openBookDetail()` / the shelves UI.
+ */
+export function BookDetailModal() {
+  const state = bookDetailState.value;
+  const justFinished = bookDetailJustFinished.value;
+
+  if (!state.open || !state.book) return null;
+
+  return (
+    <BookDetailDialog
+      key={state.book.id}
+      book={state.book}
+      justFinished={justFinished}
+      scrollTo={state.scrollTo}
+    />
+  );
+}
+
+export default BookDetailModal;
+
+/* ------------------------------------------------------------------ */
+/* Dialog body (fresh local draft per book)                             */
+/* ------------------------------------------------------------------ */
+
+interface BookDetailDialogProps {
+  book: Book;
+  justFinished: boolean;
+  scrollTo?: string;
+}
+
+function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProps) {
+  /* ----- Ratings, shelf & metadata draft ---------------------------- */
+  const [rating, setRating] = useState<number | null>(() => numberOrNull(book.rating));
+  const [spiceRating, setSpiceRating] = useState<number | null>(() =>
+    numberOrNull(book.spice_rating),
+  );
+  const [tearsRating, setTearsRating] = useState<number | null>(() =>
+    numberOrNull(book.tears_rating),
+  );
+  const [wouldReread, setWouldReread] = useState<boolean>(() => Boolean(book.would_reread));
+  const [dnfType, setDnfType] = useState<DnfType>(() => normalizeDnfType(book.dnf_type));
+  const [rereadCount, setRereadCount] = useState<number>(() => Number(book.reread_count || 0));
+  const [readDates, setReadDates] = useState<string[]>(() =>
+    Array.isArray(book.read_dates) ? [...book.read_dates] : [],
+  );
+  const [tags, setTags] = useState<string[]>(() =>
+    Array.isArray(book.custom_tags) ? [...book.custom_tags] : [],
+  );
+
+  const [shelf, setShelf] = useState<Shelf>(() => normalizeShelf(book.shelf));
+  const [bookFormat, setBookFormat] = useState<BookFormat>(() =>
+    normalizeFormat(book.book_format),
+  );
+  const [progress, setProgress] = useState<number>(() => clampPercent(book.progress_pct));
+  const [dnfReason, setDnfReason] = useState<string>(() => book.dnf_reason || "");
+  const [dateStarted, setDateStarted] = useState<string>(() =>
+    (book.date_started || "").slice(0, 10),
+  );
+  const [dateRead, setDateRead] = useState<string>(() => (book.date_read || "").slice(0, 10));
+  const [notes, setNotes] = useState<string>(() => book.notes || "");
+
+  const [logOpen, setLogOpen] = useState<boolean>(false);
+  /** The pill label is captured once (legacy only rewrites it when opening). */
+  const [logLabel] = useState<string>(() =>
+    book.date_read ? `${book.date_read.slice(0, 10)} ▾` : "Dates & Log ▾",
+  );
+
+  const [tagInput, setTagInput] = useState<string>("");
+
+  /* ----- Async sections --------------------------------------------- */
+  const [wordStats, setWordStats] = useState<WordStatsResponse | null>(null);
+  const [wordFilter, setWordFilter] = useState<WordFilter>("all");
+  const [wordsError, setWordsError] = useState<string>("");
+  const [wordsRefreshing, setWordsRefreshing] = useState<boolean>(false);
+  const [clippings, setClippings] = useState<Clipping[]>([]);
+  const [coverFailed, setCoverFailed] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [sendingKindle, setSendingKindle] = useState<boolean>(false);
+
+  const wordsWrapRef = useRef<HTMLDivElement | null>(null);
+  const tagInputRef = useRef<HTMLInputElement | null>(null);
+  const wordRetryTimerRef = useRef<number | null>(null);
+  const aliveRef = useRef<boolean>(true);
+
+  /* ----- Mount/unmount: Escape close + timer hygiene ----------------- */
+  useEffect(() => {
+    aliveRef.current = true;
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") closeBookDetail();
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      aliveRef.current = false;
+      document.removeEventListener("keydown", onKeyDown);
+      if (wordRetryTimerRef.current !== null) {
+        window.clearTimeout(wordRetryTimerRef.current);
+        wordRetryTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  /* ----- Word stats: initial fetch + `refining` retry polling -------- */
+  useEffect(() => {
+    if (!book.has_epub) return;
+
+    let cancelled = false;
+
+    const run = async (attempt: number): Promise<void> => {
+      try {
+        const data = await apiClient.books.wordStats(book.id);
+        if (cancelled || !aliveRef.current) return;
+
+        setWordStats(data);
+        setWordsError("");
+
+        if (data?.status === "refining" && attempt < WORD_STATS_MAX_RETRIES) {
+          wordRetryTimerRef.current = window.setTimeout(() => {
+            void run(attempt + 1);
+          }, WORD_STATS_POLL_MS);
+        }
+      } catch (err) {
+        if (cancelled || !aliveRef.current) return;
+        setWordsError(
+          errorMessage(err, "Could not load word stats — tap Refresh to try again."),
+        );
+      }
+    };
+
+    void run(0);
+
+    return () => {
+      cancelled = true;
+      if (wordRetryTimerRef.current !== null) {
+        window.clearTimeout(wordRetryTimerRef.current);
+        wordRetryTimerRef.current = null;
+      }
+    };
+  }, [book.id, book.has_epub]);
+
+  /* ----- Kindle highlights for this book ---------------------------- */
+  useEffect(() => {
+    let cancelled = false;
+
+    setClippings([]);
+    apiClient.books
+      .clippings(book.id)
+      .then((items) => {
+        if (cancelled || !aliveRef.current) return;
+        setClippings(Array.isArray(items) ? items.slice(0, CLIPPINGS_LIMIT) : []);
+      })
+      .catch(() => {
+        // Legacy silently ignores highlight failures.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id]);
+
+  /* ----- Optional deep link into the word stats section -------------- */
+  useEffect(() => {
+    if (scrollTo !== "words" || !book.has_epub) return;
+    const timer = window.setTimeout(() => {
+      wordsWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [scrollTo, book.has_epub]);
+
+  /* ----- Tag helpers ------------------------------------------------- */
+  const addTag = (rawTag: string): void => {
+    const cleaned = String(rawTag || "")
+      .trim()
+      .replace(/^#/, "");
+    if (!cleaned) return;
+    setTags((current) =>
+      current.some((tag) => tag.toLowerCase() === cleaned.toLowerCase())
+        ? current
+        : [...current, cleaned],
+    );
+  };
+
+  const handleAddTagClick = (): void => {
+    addTag(tagInput);
+    setTagInput("");
+    tagInputRef.current?.focus();
+  };
+
+  const handleTagInputKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addTag(tagInput);
+    setTagInput("");
+  };
+
+  /* ----- Shelf / would-reread / drawer ------------------------------- */
+  const handleMarkFinished = (): void => {
+    setShelf("read");
+    setProgress(100);
+    if (!dateRead) setDateRead(todayISO());
+    showToast("Marked finished! Add your rating & tap Save.");
+  };
+
+  const handleLogReread = (): void => {
+    const nextCount = rereadCount + 1;
+    const today = todayISO();
+    setRereadCount(nextCount);
+    setReadDates((dates) => [...dates, today]);
+    setDateRead(today);
+    setShelf("read");
+    showToast(`Logged re-read #${nextCount}!`);
+  };
+
+  /* ----- Word stats actions ------------------------------------------ */
+  const handleRefreshWordStats = async (): Promise<void> => {
+    if (wordsRefreshing) return;
+    setWordsRefreshing(true);
+    try {
+      const data = await apiClient.books.refreshWordStats(book.id);
+      if (aliveRef.current) {
+        setWordStats(data);
+        setWordsError("");
+      }
+      showToast("Word analysis updated.");
+    } catch (err) {
+      showToast(errorMessage(err, "Could not refresh word stats."), true);
+    } finally {
+      if (aliveRef.current) setWordsRefreshing(false);
+    }
+  };
+
+  /* ----- Persistence -------------------------------------------------- */
+  const handleSave = async (): Promise<void> => {
+    if (saving) return;
+    setSaving(true);
+
+    const payload: BookUpdate = {
+      shelf,
+      book_format: bookFormat,
+      progress_pct: progress,
+      date_started: dateStarted,
+      date_read: dateRead,
+      rating: rating === null ? 0 : rating,
+      spice_rating: spiceRating === null ? -1 : spiceRating,
+      tears_rating: tearsRating === null ? -1 : tearsRating,
+      would_reread: Boolean(wouldReread),
+      reread_count: rereadCount,
+      read_dates: readDates,
+      dnf_type: dnfType,
+      dnf_reason: dnfReason.trim(),
+      custom_tags: tags,
+      notes: notes.trim(),
+    };
+
+    try {
+      const updated = await apiClient.books.update(book.id, payload);
+      updateBookInState(updated);
+      closeBookDetail();
+      showToast("Saved!");
+      void loadShelves();
+      void refreshHeaderStats();
+      void loadCustomTags();
+      void loadCurrentlyReading();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+      if (aliveRef.current) setSaving(false);
+    }
+  };
+
+  const handleDelete = async (): Promise<void> => {
+    if (deleting) return;
+    const confirmed =
+      typeof window === "undefined" ||
+      window.confirm(`Remove "${book.title || "this book"}" from your library? This can't be undone.`);
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await apiClient.books.remove(book.id);
+      removeBookFromState(book.id);
+      closeBookDetail();
+      showToast("Removed from library.");
+      void refreshHeaderStats();
+      void loadCustomTags();
+      void loadCurrentlyReading();
+    } catch (err) {
+      showToast(errorMessage(err, "Couldn't remove that book."), true);
+      if (aliveRef.current) setDeleting(false);
+    }
+  };
+
+  const handleSendToKindle = async (): Promise<void> => {
+    if (sendingKindle || !book.has_epub) return;
+    setSendingKindle(true);
+    try {
+      const response = await apiClient.books.downloadEpub(book.id);
+      const blob = await response.blob();
+      const filename = book.epub_filename || "book.epub";
+      const file =
+        typeof File !== "undefined"
+          ? new File([blob], filename, { type: "application/epub+zip" })
+          : blob;
+      const result = await apiClient.kindle.sendUpload(file, book.title || "", book.author || "");
+      showToast(result.message || "EPUB sent to Kindle!");
+    } catch (err) {
+      showToast(errorMessage(err, "Could not send this EPUB to Kindle."), true);
+    } finally {
+      if (aliveRef.current) setSendingKindle(false);
+    }
+  };
+
+  /* ----- Derived copy ------------------------------------------------- */
+  const eyebrow = justFinished ? "Book Finished · Rate & Reflect" : "Reading Desk";
+
+  const subBits = [
+    book.series_name
+      ? `${book.series_name}${book.series_position ? ` #${book.series_position}` : ""}`
+      : "",
+    book.page_count ? `${book.page_count}p` : "",
+    book.published_year ? String(book.published_year) : "",
+  ].filter(Boolean);
+
+  const hasCover = Boolean(book.cover_url) && !coverFailed;
+
+  const hasRating = rating !== null && rating > 0;
+  const spiceIsSet = spiceRating !== null && spiceRating !== undefined;
+  const tearsIsSet = tearsRating !== null && tearsRating !== undefined;
+
+  const rereadLabel =
+    rereadCount > 0
+      ? `Read ${rereadCount + 1}×${
+          readDates.length ? ` · ${readDates.slice(-2).join(", ")}` : ""
+        }`
+      : "First read";
+
+  const tagSuggestions = buildTagSuggestions(tags, customTags.value);
+
+  const stats = wordStats?.stats ?? null;
+  const statWords = stats && Array.isArray(stats.words) ? stats.words : [];
+  const hasNameWords = statWords.some((word) => isNameCategory(word.category));
+  const hasOtherWords = statWords.some((word) => !isNameCategory(word.category));
+  const filtersVisible =
+    Boolean(stats) && statWords.length > 0 && hasNameWords && hasOtherWords;
+  const effectiveFilter: WordFilter = filtersVisible ? wordFilter : "all";
+  const filteredWords = statWords.filter((word) => {
+    if (effectiveFilter === "names") return isNameCategory(word.category);
+    if (effectiveFilter === "words") return !isNameCategory(word.category);
+    return true;
+  });
+  const maxWordCount = Math.max(1, ...filteredWords.map((word) => Number(word.count || 0)));
+
+  const totalWords = Number(stats?.total_words || 0);
+  const metaParts: string[] = [];
+  if (totalWords > 0) metaParts.push(`${totalWords.toLocaleString()} words`);
+  if (wordStats?.status === "refining") {
+    metaParts.push("Grouping similar words with AI…");
+  } else if (stats?.llm_refined) {
+    metaParts.push("Grouped with AI");
+  }
+
+  const wordsVisible = Boolean(book.has_epub) && wordStats?.has_epub !== false;
+  let wordsMeta = "Loading word breakdown…";
+  if (!wordStats) {
+    wordsMeta = wordsError || "Loading word breakdown…";
+  } else if (!stats || !Array.isArray(stats.words) || !stats.words.length) {
+    wordsMeta = "No word stats yet — tap Refresh to analyze this EPUB.";
+  } else {
+    wordsMeta = metaParts.join(" · ");
+  }
+
+  const wordsSummaryVisible =
+    Boolean(stats?.summary) && Boolean(stats?.words?.length) && wordsVisible;
+
+  const clippingsVisible = clippings.length > 0;
+
+  return (
+    <div
+      id="book-detail-modal"
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bd-title"
+    >
+      <div
+        id="close-book-detail-backdrop"
+        class="modal-backdrop"
+        onClick={() => closeBookDetail()}
+      />
+
+      <div class="modal-card book-detail-card oc-modal">
+        <button
+          type="button"
+          class="icon-btn oc-close-btn"
+          id="close-book-detail-btn"
+          aria-label="Close"
+          onClick={() => closeBookDetail()}
+        >
+          ×
+        </button>
+
+        {/* Centered Atmospheric Cover Hero */}
+        <div class="oc-hero" style={{ position: "relative", overflow: "hidden" }}>
+          {hasCover ? (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: "-24%",
+                backgroundImage: `url(${JSON.stringify(book.cover_url)})`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                filter: "blur(28px) saturate(1.05)",
+                opacity: 0.22,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          <div style={{ position: "relative" }}>
+            <div class="oc-eyebrow" id="bd-eyebrow">
+              {eyebrow}
+            </div>
+            {justFinished ? (
+              <div
+                class="small"
+                id="bd-just-finished"
+                style={{
+                  marginTop: "-0.4rem",
+                  marginBottom: "0.6rem",
+                  color: "var(--euc)",
+                }}
+              >
+                ✓ Just finished! Add your rating &amp; notes.
+              </div>
+            ) : null}
+            <div class="oc-cover-wrap" id="bd-cover-wrap" style={{ position: "relative" }}>
+              {hasCover ? (
+                <img
+                  src={book.cover_url}
+                  alt={book.title}
+                  onError={() => setCoverFailed(true)}
+                />
+              ) : (
+                <div
+                  class={`dj-cloth ${clothThemeFor(book.title)}`}
+                  style={{ padding: "0.45rem 0.35rem", gap: "0.2rem" }}
+                >
+                  <span class="dj-cloth-mark" style={{ fontSize: "0.72rem" }}>
+                    ❧
+                  </span>
+                  <span
+                    class="dj-cloth-title"
+                    style={{ fontSize: "0.62rem", lineHeight: 1.18 }}
+                  >
+                    {book.title || "Untitled"}
+                  </span>
+                  <span
+                    class="dj-cloth-author"
+                    style={{ fontSize: "0.4rem", letterSpacing: "0.08em" }}
+                  >
+                    {book.author || "Unknown author"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <h3 id="bd-title" class="oc-title">
+              {book.title || "Untitled"}
+            </h3>
+            <div id="bd-author" class="oc-author">
+              {book.author || "Unknown author"}
+            </div>
+            <div id="bd-submeta" class="oc-submeta">
+              {subBits.join(" · ")}
+            </div>
+
+            {/* Inline Interactive Pills */}
+            <div class="oc-inline-pills">
+              <select
+                id="bd-shelf"
+                class="oc-pill-select"
+                aria-label="Shelf"
+                value={shelf}
+                onChange={(event) => setShelf(event.currentTarget.value as Shelf)}
+              >
+                {SHELF_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                id="bd-format"
+                class="oc-pill-select"
+                aria-label="Format"
+                value={bookFormat}
+                onChange={(event) => setBookFormat(event.currentTarget.value as BookFormat)}
+              >
+                {FORMAT_OPTIONS.map((option) => (
+                  <option key={option.value || "none"} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                class={wouldReread ? "oc-pill-btn active" : "oc-pill-btn"}
+                id="bd-would-reread-btn"
+                aria-pressed={wouldReread ? "true" : "false"}
+                onClick={() => setWouldReread((value) => !value)}
+              >
+                ♥ Re-read
+              </button>
+              <button
+                type="button"
+                class={logOpen ? "oc-pill-btn active" : "oc-pill-btn"}
+                id="bd-toggle-log-btn"
+                aria-expanded={logOpen ? "true" : "false"}
+                onClick={() => setLogOpen((open) => !open)}
+              >
+                {logLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="oc-body">
+          {/* Contextual Progress Strip (Currently Reading) */}
+          <div
+            id="bd-progress-row"
+            class={shelf === "currently-reading" ? "oc-context-strip" : "oc-context-strip hidden"}
+          >
+            <div class="row-between">
+              <span class="oc-scale-name">Reading Progress</span>
+              <span class="small mono" id="bd-progress-val">
+                {progress}%
+              </span>
+            </div>
+            <div class="oc-progress-line">
+              <input
+                type="range"
+                id="bd-progress"
+                min={0}
+                max={100}
+                step={5}
+                value={progress}
+                onInput={(event) =>
+                  setProgress(Number(event.currentTarget.value) || 0)
+                }
+              />
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                id="bd-mark-finished-btn"
+                onClick={handleMarkFinished}
+              >
+                ✓ Finished!
+              </button>
+            </div>
+            {book.page_count ? (
+              <div class="small muted" style={{ marginTop: "0.35rem" }}>
+                {Math.round((progress / 100) * book.page_count).toLocaleString()} of{" "}
+                {book.page_count.toLocaleString()} pages
+              </div>
+            ) : null}
+          </div>
+
+          {/* Contextual DNF Strip */}
+          <div
+            id="bd-dnf-row"
+            class={shelf === "dnf" ? "oc-context-strip" : "oc-context-strip hidden"}
+          >
+            <div class="oc-scale-name" style={{ marginBottom: "0.4rem" }}>
+              DNF Details
+            </div>
+            <div class="bd-pill-group" id="bd-dnf-type-group">
+              {DNF_TYPE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  class={dnfType === option.value ? "chip selected" : "chip"}
+                  data-dnf-type={option.value}
+                  onClick={() =>
+                    setDnfType((current) => (current === option.value ? "" : option.value))
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              id="bd-dnf-reason"
+              style={{ marginTop: "0.55rem" }}
+              placeholder="Why did you drop it? (optional)"
+              value={dnfReason}
+              onInput={(event) => setDnfReason(event.currentTarget.value)}
+            />
+            <div class="bd-quick-chips" id="bd-dnf-quick-reasons">
+              {DNF_QUICK_REASONS.map((item) => (
+                <button
+                  key={item.reason}
+                  type="button"
+                  class="mini-pill bd-dnf-chip"
+                  data-reason={item.reason}
+                  onClick={() =>
+                    setDnfReason((current) =>
+                      current.trim() ? `${current.trim()}; ${item.reason}` : item.reason,
+                    )
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Collapsible Dates & Re-read Log Drawer */}
+          <div id="bd-log-drawer" class={logOpen ? "oc-log-drawer" : "oc-log-drawer hidden"}>
+            <div class="two-col">
+              <label class="field-group">
+                <span class="oc-scale-name">Date Started</span>
+                <input
+                  type="date"
+                  id="bd-date-started"
+                  value={dateStarted}
+                  onInput={(event) => setDateStarted(event.currentTarget.value)}
+                />
+              </label>
+              <label class="field-group">
+                <span class="oc-scale-name">Date Finished</span>
+                <input
+                  type="date"
+                  id="bd-date-read"
+                  value={dateRead}
+                  onInput={(event) => setDateRead(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+            <div class="row-between" style={{ marginTop: "0.65rem" }}>
+              <span class="small muted" id="bd-reread-label">
+                {rereadLabel}
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="bd-log-reread-btn"
+                onClick={handleLogReread}
+              >
+                + Log Re-read
+              </button>
+            </div>
+          </div>
+
+          {/* 3 Minimalist Segmented Scales */}
+          <div class="oc-scales">
+            <div class="oc-scale-block">
+              <div class="oc-scale-head">
+                <span class="oc-scale-name">Overall Rating</span>
+                <div class="oc-scale-right">
+                  <span class="oc-scale-val oc-val-gold" id="bd-star-readout">
+                    {hasRating ? `${rating} ★` : "Unrated"}
+                  </span>
+                  <button
+                    type="button"
+                    class={hasRating ? "oc-clear-link" : "oc-clear-link hidden"}
+                    id="bd-star-clear"
+                    onClick={() => setRating(null)}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div
+                class="oc-track oc-track-10"
+                id="bd-star-track"
+                role="group"
+                aria-label="Star rating"
+              >
+                {STAR_STEPS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    class={`oc-seg ${hasRating && value <= rating! ? "on-gold" : ""}`}
+                    data-val={value}
+                    title={`${value} ★`}
+                    aria-label={`Rate ${value} stars`}
+                    onClick={() =>
+                      setRating((current) => (current === value ? null : value))
+                    }
+                  />
+                ))}
+              </div>
+              <div class="oc-ticks">
+                <span>0.5</span>
+                <span>2.5</span>
+                <span>5.0 ★</span>
+              </div>
+            </div>
+
+            <div class="oc-scale-block">
+              <div class="oc-scale-head">
+                <span class="oc-scale-name">Spice Level</span>
+                <div class="oc-scale-right">
+                  <span class="oc-scale-val oc-val-spice" id="bd-spice-readout">
+                    {scaleReadout(spiceRating, SPICE_SHORT_LABELS)}
+                  </span>
+                  <button
+                    type="button"
+                    class={spiceIsSet ? "oc-clear-link" : "oc-clear-link hidden"}
+                    id="bd-spice-clear"
+                    onClick={() => setSpiceRating(null)}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div
+                class="oc-track oc-track-6"
+                id="bd-spice-track"
+                role="group"
+                aria-label="Spice rating"
+              >
+                {SCALE_STEPS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    class={`oc-seg ${spiceIsSet && value <= spiceRating! ? "on-spice" : ""}`}
+                    data-val={value}
+                    title={SPICE_SHORT_LABELS[value]}
+                    aria-label={SPICE_SHORT_LABELS[value]}
+                    onClick={() =>
+                      setSpiceRating((current) => (current === value ? null : value))
+                    }
+                  />
+                ))}
+              </div>
+              <div class="oc-ticks">
+                <span>Closed door</span>
+                <span>Steamy</span>
+                <span>Scorching 🌶️</span>
+              </div>
+            </div>
+
+            <div class="oc-scale-block">
+              <div class="oc-scale-head">
+                <span class="oc-scale-name">Emotional Damage</span>
+                <div class="oc-scale-right">
+                  <span class="oc-scale-val oc-val-tears" id="bd-tears-readout">
+                    {scaleReadout(tearsRating, TEARS_SHORT_LABELS)}
+                  </span>
+                  <button
+                    type="button"
+                    class={tearsIsSet ? "oc-clear-link" : "oc-clear-link hidden"}
+                    id="bd-tears-clear"
+                    onClick={() => setTearsRating(null)}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div
+                class="oc-track oc-track-6"
+                id="bd-tears-track"
+                role="group"
+                aria-label="Emotional damage rating"
+              >
+                {SCALE_STEPS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    class={`oc-seg ${tearsIsSet && value <= tearsRating! ? "on-tears" : ""}`}
+                    data-val={value}
+                    title={TEARS_SHORT_LABELS[value]}
+                    aria-label={TEARS_SHORT_LABELS[value]}
+                    onClick={() =>
+                      setTearsRating((current) => (current === value ? null : value))
+                    }
+                  />
+                ))}
+              </div>
+              <div class="oc-ticks">
+                <span>Dry eyes</span>
+                <span>Cried</span>
+                <span>Destroyed 💧</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Distraction-Free Personal Notes Journal */}
+          <div class="oc-journal">
+            <label class="oc-scale-name" for="bd-notes">
+              Notes &amp; Favorite Lines
+            </label>
+            <textarea
+              id="bd-notes"
+              rows={4}
+              placeholder="Jot down your thoughts, favorite quotes, who recommended it, or what gave you a book hangover..."
+              value={notes}
+              onInput={(event) => setNotes(event.currentTarget.value)}
+            />
+          </div>
+
+          {/* Inline Custom Tags */}
+          <div class="oc-tags-section">
+            <div id="bd-tags-list" class="pill-list">
+              {tags.map((tag, index) => (
+                <span class="bd-tag-chip" key={`${tag}-${index}`}>
+                  #{tag}{" "}
+                  <button
+                    type="button"
+                    data-remove-tag={index}
+                    aria-label={`Remove ${tag}`}
+                    onClick={() =>
+                      setTags((current) => current.filter((_, idx) => idx !== index))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div class="oc-tag-add-row">
+              <input
+                ref={tagInputRef}
+                type="text"
+                id="bd-tag-input"
+                class="oc-tag-input"
+                placeholder="+ Add tag (Comfort Re-read, Book Hangover…)"
+                enterkeyhint="done"
+                value={tagInput}
+                onInput={(event) => setTagInput(event.currentTarget.value)}
+                onKeyDown={handleTagInputKeyDown}
+              />
+              <button
+                type="button"
+                class="link-btn"
+                id="bd-add-tag-btn"
+                onClick={handleAddTagClick}
+              >
+                Add
+              </button>
+            </div>
+            <div class="bd-quick-chips" id="bd-tag-suggestions">
+              {tagSuggestions.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  class="mini-pill bd-tag-suggest"
+                  data-tag={tag}
+                  onClick={() => addTag(tag)}
+                >
+                  + {tag}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Collapsible Blurb */}
+          <details
+            id="bd-blurb-wrap"
+            class={book.description ? "shelf-blurb" : "shelf-blurb hidden"}
+            style={{ marginTop: "0.75rem" }}
+          >
+            <summary>Book Blurb</summary>
+            <p id="bd-blurb-text">{book.description}</p>
+          </details>
+
+          {/* EPUB Word Stats */}
+          <div
+            ref={wordsWrapRef}
+            id="bd-words-wrap"
+            class={wordsVisible ? "bd-words-wrap" : "bd-words-wrap hidden"}
+          >
+            <div class="row-between" style={{ marginBottom: "0.35rem" }}>
+              <span class="oc-scale-name">Most Mentioned Words</span>
+              <button
+                type="button"
+                class="link-btn small"
+                id="bd-words-refresh-btn"
+                disabled={wordsRefreshing}
+                onClick={() => void handleRefreshWordStats()}
+              >
+                {wordsRefreshing ? "Analyzing…" : "↻ Refresh"}
+              </button>
+            </div>
+            <div id="bd-words-meta" class="small muted">
+              {wordsMeta}
+            </div>
+            <p
+              id="bd-words-summary"
+              class={wordsSummaryVisible ? "bd-words-summary" : "bd-words-summary hidden"}
+            >
+              {wordsSummaryVisible ? stats?.summary : ""}
+            </p>
+            <div
+              id="bd-words-filters"
+              class={filtersVisible ? "bd-words-filters" : "bd-words-filters hidden"}
+              role="tablist"
+              aria-label="Word filter"
+            >
+              <button
+                type="button"
+                class={effectiveFilter === "all" ? "mini-pill active" : "mini-pill"}
+                data-word-filter="all"
+                onClick={() => setWordFilter("all")}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                class={effectiveFilter === "words" ? "mini-pill active" : "mini-pill"}
+                data-word-filter="words"
+                onClick={() => setWordFilter("words")}
+              >
+                Words &amp; Motifs
+              </button>
+              <button
+                type="button"
+                class={effectiveFilter === "names" ? "mini-pill active" : "mini-pill"}
+                data-word-filter="names"
+                onClick={() => setWordFilter("names")}
+              >
+                Characters &amp; Places
+              </button>
+            </div>
+            <div id="bd-words-list" class="bd-words-list">
+              {stats && statWords.length > 0
+                ? filteredWords.slice(0, WORD_LIST_LIMIT).map((word, index) => {
+                    const count = Number(word.count || 0);
+                    const pct = Math.max(6, Math.round((count / maxWordCount) * 100));
+                    const members = Array.isArray(word.members) ? word.members : [];
+                    const extraMembers = members.filter(
+                      (member) =>
+                        String(member).toLowerCase() !==
+                        String(word.label || "").toLowerCase(),
+                    );
+                    const showCategory =
+                      word.category === "character" ||
+                      word.category === "place" ||
+                      word.category === "motif";
+
+                    return (
+                      <div class="bd-word-row" key={`${word.label}-${index}`}>
+                        <div class="bd-word-bar" style={{ width: `${pct}%` }} />
+                        <div class="bd-word-main">
+                          <span class="bd-word-label">{word.label}</span>
+                          {showCategory ? (
+                            <span class="bd-word-cat">{word.category}</span>
+                          ) : null}
+                          {extraMembers.length > 0 ? (
+                            <span class="bd-word-members">
+                              ({extraMembers.slice(0, 4).join(", ")})
+                            </span>
+                          ) : null}
+                        </div>
+                        <span class="bd-word-count">{count.toLocaleString()}</span>
+                      </div>
+                    );
+                  })
+                : null}
+            </div>
+          </div>
+
+          {/* Kindle Highlights */}
+          <div
+            id="bd-clippings-wrap"
+            class={clippingsVisible ? "bd-clippings-wrap" : "bd-clippings-wrap hidden"}
+          >
+            <div class="oc-scale-name" style={{ marginBottom: "0.45rem" }}>
+              Your Kindle Highlights
+            </div>
+            <div id="bd-clippings-list" class="bd-clippings-list">
+              {clippings.map((clipping) => (
+                <blockquote class="bd-clipping-item" key={clipping.id}>
+                  {`\u201C${clipping.quote}\u201D`}
+                </blockquote>
+              ))}
+            </div>
+          </div>
+
+          <div class="oc-footer">
+            <button
+              type="button"
+              class="link-btn"
+              id="bd-cancel-btn"
+              onClick={() => closeBookDetail()}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="bd-save-btn"
+              disabled={saving}
+              onClick={() => void handleSave()}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+
+          {/* Local EPUB utilities + destructive action */}
+          <div
+            class="row-between"
+            style={{ marginTop: "0.7rem", flexWrap: "wrap", gap: "0.5rem" }}
+          >
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.9rem",
+                flexWrap: "wrap",
+              }}
+            >
+              {book.has_epub ? (
+                <a
+                  class="link-btn"
+                  id="bd-download-epub"
+                  href={`/api/books/${book.id}/epub`}
+                  download={book.epub_filename || ""}
+                >
+                  ↓ Download EPUB
+                </a>
+              ) : null}
+              {book.has_epub ? (
+                <button
+                  type="button"
+                  class="link-btn"
+                  id="bd-send-kindle-btn"
+                  disabled={sendingKindle}
+                  onClick={() => void handleSendToKindle()}
+                >
+                  {sendingKindle ? "Sending…" : "Send to Kindle →"}
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              class="link-btn"
+              id="bd-delete-btn"
+              disabled={deleting}
+              onClick={() => void handleDelete()}
+            >
+              {deleting ? "Removing…" : "Delete book"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

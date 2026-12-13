@@ -1,0 +1,1412 @@
+/**
+ * FOIR Admin Console.
+ *
+ * A Preact + TypeScript port of `app/static/admin.html` and
+ * `app/static/admin.js` with identical markup, CSS classes, IDs, copy and
+ * behaviour: theme toggle, first-time setup / login gate, system settings,
+ * book sources, T3 Code bridge, change requests, paired devices, and the
+ * admin password form.
+ */
+
+import { Fragment } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+
+import { apiClient } from "../api/client";
+import type {
+  AdminSettings,
+  AdminStatus,
+  AuthDevicesResponse,
+  ChangeRequest,
+  HardcoverStatus,
+  PairCodeResponse,
+  ResolvedTheme,
+  SettingsUpdate,
+  SourceInfo,
+  ThemePreference,
+  ZlibCliStatus,
+} from "../api/types";
+import { THEME_META_COLORS, THEME_STORAGE_KEY } from "../lib/constants";
+
+/* ------------------------------------------------------------------ */
+/* Theme helpers (mirrors admin.js)                                     */
+/* ------------------------------------------------------------------ */
+
+function getSystemTheme(): ResolvedTheme {
+  return typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+function getThemePreference(): ThemePreference {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "device";
+}
+
+function applyTheme(
+  pref: ThemePreference,
+  { persist = true }: { persist?: boolean } = {},
+): ResolvedTheme {
+  const normalized: ThemePreference =
+    pref === "light" || pref === "dark" ? pref : "device";
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const effective: ResolvedTheme =
+    normalized === "device" ? getSystemTheme() : normalized;
+  document.documentElement.setAttribute("data-theme", effective);
+  const meta = document.getElementById("theme-color-meta");
+  if (meta) meta.setAttribute("content", THEME_META_COLORS[effective]);
+  return effective;
+}
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+interface BannerMessage {
+  msg: string;
+  error: boolean;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return String(err);
+}
+
+function formatZlibStatus(status: ZlibCliStatus): string {
+  if (!status.enabled) return "Disabled.";
+  if (!status.binary) return `Binary not found (${status.binary || "zlib"}).`;
+  return `✓ Ready (${status.binary}${status.version ? ` · ${status.version}` : ""})`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings form state                                                  */
+/* ------------------------------------------------------------------ */
+
+interface SettingsFormState {
+  llm_provider: string;
+  openai_api_key: string;
+  openai_base_url: string;
+  openai_model: string;
+  anthropic_api_key: string;
+  anthropic_model: string;
+  gemini_api_key: string;
+  gemini_model: string;
+  ollama_base_url: string;
+  ollama_model: string;
+  hardcover_api_key: string;
+  opds_url: string;
+  opds_username: string;
+  opds_password: string;
+  zlib_cli_enabled: boolean;
+  zlib_cli_path: string;
+  zlib_cli_language: string;
+  kindle_email: string;
+  smtp_host: string;
+  smtp_port: string;
+  smtp_username: string;
+  smtp_password: string;
+  smtp_from_email: string;
+  t3_bridge_url: string;
+  t3_bridge_token: string;
+  t3_provider: string;
+  t3_model: string;
+}
+
+const EMPTY_SETTINGS_FORM: SettingsFormState = {
+  llm_provider: "auto",
+  openai_api_key: "",
+  openai_base_url: "",
+  openai_model: "",
+  anthropic_api_key: "",
+  anthropic_model: "",
+  gemini_api_key: "",
+  gemini_model: "",
+  ollama_base_url: "",
+  ollama_model: "",
+  hardcover_api_key: "",
+  opds_url: "",
+  opds_username: "",
+  opds_password: "",
+  zlib_cli_enabled: true,
+  zlib_cli_path: "",
+  zlib_cli_language: "",
+  kindle_email: "",
+  smtp_host: "",
+  smtp_port: "587",
+  smtp_username: "",
+  smtp_password: "",
+  smtp_from_email: "",
+  t3_bridge_url: "",
+  t3_bridge_token: "",
+  t3_provider: "",
+  t3_model: "",
+};
+
+function settingsToForm(settings: AdminSettings): SettingsFormState {
+  return {
+    llm_provider: settings.llm_provider || "auto",
+    openai_api_key: "",
+    openai_base_url: settings.openai_base_url || "",
+    openai_model: settings.openai_model || "",
+    anthropic_api_key: "",
+    anthropic_model: settings.anthropic_model || "",
+    gemini_api_key: "",
+    gemini_model: settings.gemini_model || "",
+    ollama_base_url: settings.ollama_base_url || "",
+    ollama_model: settings.ollama_model || "",
+    hardcover_api_key: "",
+    opds_url: settings.opds_url || "",
+    opds_username: settings.opds_username || "",
+    opds_password: "",
+    zlib_cli_enabled: settings.zlib_cli_enabled !== false,
+    zlib_cli_path: settings.zlib_cli_path || "",
+    zlib_cli_language: settings.zlib_cli_language || "",
+    kindle_email: settings.kindle_email || "",
+    smtp_host: settings.smtp_host || "",
+    smtp_port: String(settings.smtp_port || 587),
+    smtp_username: settings.smtp_username || "",
+    smtp_password: "",
+    smtp_from_email: settings.smtp_from_email || "",
+    t3_bridge_url: settings.t3_bridge_url || "",
+    t3_bridge_token: "",
+    t3_provider: settings.t3_provider || "",
+    t3_model: settings.t3_model || "",
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Component                                                            */
+/* ------------------------------------------------------------------ */
+
+export function AdminApp() {
+  const [theme, setTheme] = useState<ResolvedTheme>(() => {
+    const preference = getThemePreference();
+    return preference === "device" ? getSystemTheme() : preference;
+  });
+  const [adminStatus, setAdminStatus] = useState<AdminStatus | null>(null);
+  const [authBanner, setAuthBanner] = useState<BannerMessage | null>(null);
+  const [adminBanner, setAdminBanner] = useState<BannerMessage | null>(null);
+  const [toast, setToast] = useState<BannerMessage | null>(null);
+
+  const [loginPassword, setLoginPassword] = useState("");
+  const [setupPassword, setSetupPassword] = useState("");
+  const [setupConfirm, setSetupConfirm] = useState("");
+
+  const [settingsSnapshot, setSettingsSnapshot] = useState<AdminSettings | null>(null);
+  const [form, setForm] = useState<SettingsFormState>(EMPTY_SETTINGS_FORM);
+  const [sources, setSources] = useState<SourceInfo[]>([]);
+  const [zlibStatusText, setZlibStatusText] = useState("Checking the zlib CLI…");
+  const [hardcoverStatusText, setHardcoverStatusText] = useState<string | null>(null);
+  const [t3StatusText, setT3StatusText] = useState("Checking T3 Code bridge…");
+  const [testingHardcover, setTestingHardcover] = useState(false);
+  const [testingT3, setTestingT3] = useState(false);
+
+  const [changeRequests, setChangeRequests] = useState<ChangeRequest[] | null>(null);
+  const [changeRequestsError, setChangeRequestsError] = useState<string | null>(null);
+
+  const [pairedDevices, setPairedDevices] = useState<AuthDevicesResponse | null>(null);
+  const [deviceStatusText, setDeviceStatusText] = useState("Checking device pairing status…");
+  const [pairLabel, setPairLabel] = useState("");
+  const [generatedPair, setGeneratedPair] = useState<PairCodeResponse | null>(null);
+  const [generatingPair, setGeneratingPair] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string, isError = false) => {
+    setToast({ msg, error: isError });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
+      setToast(null);
+      toastTimer.current = null;
+    }, 3400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  /* --------------------------- Theme --------------------------- */
+
+  useEffect(() => {
+    setTheme(applyTheme(getThemePreference(), { persist: false }));
+
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return undefined;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemChange = () => {
+      if (getThemePreference() === "device") {
+        setTheme(applyTheme("device", { persist: false }));
+      }
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onSystemChange);
+      return () => mq.removeEventListener("change", onSystemChange);
+    }
+    if (typeof mq.addListener === "function") {
+      mq.addListener(onSystemChange);
+      return () => mq.removeListener(onSystemChange);
+    }
+    return undefined;
+  }, []);
+
+  const toggleTheme = () => {
+    const next: ResolvedTheme =
+      document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    setTheme(applyTheme(next));
+  };
+
+  /* --------------------------- Loaders --------------------------- */
+
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const status = await apiClient.admin.status();
+      setAdminStatus(status);
+    } catch (err) {
+      setAdminStatus({
+        password_configured: true,
+        password_source: "none",
+        authenticated: false,
+      });
+      setAuthBanner({ msg: errorMessage(err), error: true });
+    }
+  }, []);
+
+  const refreshZlibStatus = useCallback(async () => {
+    try {
+      const status = await apiClient.sources.zlibCliStatus();
+      setZlibStatusText(formatZlibStatus(status));
+    } catch (err) {
+      setZlibStatusText(`Could not check zlib CLI: ${errorMessage(err)}`);
+    }
+  }, []);
+
+  const loadChangeRequests = useCallback(async () => {
+    try {
+      const items = await apiClient.changeRequests.list({ refresh: true, limit: 15 });
+      setChangeRequests(items);
+      setChangeRequestsError(null);
+    } catch (err) {
+      setChangeRequestsError(errorMessage(err));
+    }
+  }, []);
+
+  const loadPairedDevices = useCallback(async () => {
+    try {
+      const data = await apiClient.auth.devices();
+      setPairedDevices(data);
+      setDeviceStatusText(
+        data.auth_enabled
+          ? `Device pairing is ON. Paired devices stay signed in for ${data.session_days} days.`
+          : "Device pairing is OFF (set DEVICE_AUTH_ENABLED=true in .env for remote access).",
+      );
+    } catch (err) {
+      setDeviceStatusText(`Could not load paired devices: ${errorMessage(err)}`);
+    }
+  }, []);
+
+  const refreshT3Status = useCallback(async () => {
+    try {
+      const status = await apiClient.changeRequests.status();
+      setT3StatusText(
+        status.reachable
+          ? `✓ ${status.detail || "Connected to T3 Code"}`
+          : `✗ ${status.detail || "Not reachable"}`,
+      );
+    } catch (err) {
+      setT3StatusText(`✗ ${errorMessage(err)}`);
+    }
+  }, []);
+
+  const refreshDashboard = useCallback(async () => {
+    try {
+      const [settings, sourceList] = await Promise.all([
+        apiClient.admin.getSettings(),
+        apiClient.sources.list(),
+      ]);
+      setSettingsSnapshot(settings);
+      setForm(settingsToForm(settings));
+      setSources(sourceList);
+    } catch (err) {
+      setAdminBanner({ msg: errorMessage(err), error: true });
+    }
+    void refreshZlibStatus();
+    void loadPairedDevices();
+    void loadChangeRequests();
+    void refreshT3Status();
+  }, [loadChangeRequests, loadPairedDevices, refreshT3Status, refreshZlibStatus]);
+
+  const authenticated = adminStatus?.authenticated === true;
+  const setupMode = adminStatus !== null && !adminStatus.password_configured;
+  const loginMode = adminStatus !== null && adminStatus.password_configured;
+  const passwordFromEnv = adminStatus?.password_source === "env";
+
+  useEffect(() => {
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  useEffect(() => {
+    if (authenticated) void refreshDashboard();
+  }, [authenticated, refreshDashboard]);
+
+  /* --------------------------- Handlers --------------------------- */
+
+  const handleLogin = async (event: Event) => {
+    event.preventDefault();
+    try {
+      await apiClient.admin.login(loginPassword);
+      setLoginPassword("");
+      setAuthBanner(null);
+      await refreshAuthStatus();
+    } catch (err) {
+      setAuthBanner({ msg: errorMessage(err), error: true });
+    }
+  };
+
+  const handleSetup = async (event: Event) => {
+    event.preventDefault();
+    if (setupPassword !== setupConfirm) {
+      setAuthBanner({ msg: "Passwords do not match.", error: true });
+      return;
+    }
+    try {
+      await apiClient.admin.setup(setupPassword);
+      setSetupPassword("");
+      setSetupConfirm("");
+      setAuthBanner(null);
+      showToast("Admin password created!");
+      await refreshAuthStatus();
+    } catch (err) {
+      setAuthBanner({ msg: errorMessage(err), error: true });
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await apiClient.admin.logout();
+    } catch {
+      // ignore
+    }
+    await refreshAuthStatus();
+  };
+
+  const updateForm = <K extends keyof SettingsFormState>(
+    key: K,
+    value: SettingsFormState[K],
+  ) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSaveSettings = async (event: Event) => {
+    event.preventDefault();
+    const payload: SettingsUpdate = {
+      llm_provider: form.llm_provider,
+      openai_api_key: form.openai_api_key,
+      openai_base_url: form.openai_base_url.trim(),
+      openai_model: form.openai_model.trim(),
+      anthropic_api_key: form.anthropic_api_key,
+      anthropic_model: form.anthropic_model.trim(),
+      gemini_api_key: form.gemini_api_key,
+      gemini_model: form.gemini_model.trim(),
+      ollama_base_url: form.ollama_base_url.trim(),
+      ollama_model: form.ollama_model.trim(),
+      hardcover_api_key: form.hardcover_api_key,
+      opds_url: form.opds_url.trim(),
+      opds_username: form.opds_username.trim(),
+      opds_password: form.opds_password,
+      zlib_cli_enabled: form.zlib_cli_enabled,
+      zlib_cli_path: form.zlib_cli_path.trim(),
+      zlib_cli_language: form.zlib_cli_language.trim(),
+      kindle_email: form.kindle_email.trim(),
+      smtp_host: form.smtp_host.trim(),
+      smtp_port: parseInt(form.smtp_port, 10) || 587,
+      smtp_username: form.smtp_username.trim(),
+      smtp_password: form.smtp_password,
+      smtp_from_email: form.smtp_from_email.trim(),
+      t3_bridge_url: form.t3_bridge_url.trim(),
+      t3_bridge_token: form.t3_bridge_token,
+      t3_provider: form.t3_provider.trim(),
+      t3_model: form.t3_model.trim(),
+    };
+    try {
+      await apiClient.admin.updateSettings(payload);
+      setForm((prev) => ({
+        ...prev,
+        openai_api_key: "",
+        anthropic_api_key: "",
+        gemini_api_key: "",
+        hardcover_api_key: "",
+        opds_password: "",
+        smtp_password: "",
+        t3_bridge_token: "",
+      }));
+      setAdminBanner({ msg: "Admin settings saved!", error: false });
+      await refreshDashboard();
+    } catch (err) {
+      setAdminBanner({ msg: errorMessage(err), error: true });
+    }
+  };
+
+  const handleTestHardcover = async () => {
+    setTestingHardcover(true);
+    try {
+      const result: HardcoverStatus = await apiClient.hardcover.status();
+      setHardcoverStatusText(
+        result.ok
+          ? `✓ Connected as @${result.username || result.name} (${result.books_count} books)`
+          : `✗ ${result.error || "Not connected"}`,
+      );
+    } catch (err) {
+      setHardcoverStatusText(`✗ ${errorMessage(err)}`);
+    } finally {
+      setTestingHardcover(false);
+    }
+  };
+
+  const handleTestT3Bridge = async () => {
+    setTestingT3(true);
+    try {
+      await refreshT3Status();
+    } finally {
+      setTestingT3(false);
+    }
+  };
+
+  const handleGeneratePairCode = async () => {
+    setGeneratingPair(true);
+    try {
+      const created = await apiClient.auth.createPairCode({ label: pairLabel.trim() });
+      setGeneratedPair(created);
+      setPairLabel("");
+      showToast("Pairing code generated!");
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    } finally {
+      setGeneratingPair(false);
+    }
+  };
+
+  const handleCopyPairLink = async () => {
+    if (!generatedPair?.pair_url) return;
+    try {
+      await navigator.clipboard.writeText(generatedPair.pair_url);
+      showToast("Pairing link copied!");
+    } catch {
+      showToast("Could not copy automatically — select the link below.", true);
+    }
+  };
+
+  const handleCopyPairCode = async () => {
+    if (!generatedPair?.code) return;
+    try {
+      await navigator.clipboard.writeText(generatedPair.code);
+      showToast("Pairing code copied!");
+    } catch {
+      showToast("Could not copy automatically — select the code above.", true);
+    }
+  };
+
+  const handleRevokeDevice = async (deviceId: number) => {
+    try {
+      await apiClient.auth.deleteDevice(deviceId);
+      showToast("Device revoked.");
+      await loadPairedDevices();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  };
+
+  const handleChangePassword = async (event: Event) => {
+    event.preventDefault();
+    try {
+      await apiClient.admin.changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      showToast("Admin password updated!");
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  };
+
+  /* --------------------------- Render --------------------------- */
+
+  return (
+    <Fragment>
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <img src="/static/logo-mark.png?v=2" alt="" width={36} height={36} />
+            </div>
+            <div>
+              <h1>FOIR Admin</h1>
+              <p class="tagline">System &amp; Integration Settings</p>
+            </div>
+          </div>
+
+          <div class="header-controls">
+            <a href="/" class="btn btn-secondary btn-sm">
+              ← Back to FOIR
+            </a>
+            <button
+              type="button"
+              class={`btn btn-ghost btn-sm${authenticated ? "" : " hidden"}`}
+              id="admin-logout-btn"
+              onClick={() => void handleLogout()}
+            >
+              Sign Out
+            </button>
+            <button
+              type="button"
+              class="theme-toggle"
+              id="theme-toggle-btn"
+              title="Toggle Paper / Night mode"
+              aria-label="Toggle dark mode"
+              onClick={toggleTheme}
+            >
+              <span id="theme-toggle-icon">{theme === "dark" ? "☀" : "☾"}</span>
+              <span id="theme-toggle-label">{theme === "dark" ? "Paper" : "Night"}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container" style={{ paddingTop: "2rem", paddingBottom: "3rem" }}>
+        {/* ==================== AUTH GATE (SETUP / LOGIN) ==================== */}
+        <section
+          id="admin-auth-section"
+          class={adminStatus !== null && !authenticated ? undefined : "hidden"}
+          style={{ maxWidth: "440px", margin: "2rem auto" }}
+        >
+          <div class="card stack">
+            <div class="eyebrow" id="admin-auth-eyebrow">
+              {setupMode ? "First-Time Setup" : "Admin Access"}
+            </div>
+            <h2 id="admin-auth-heading">
+              {setupMode ? "Create Admin Password" : "Sign in to FOIR Admin"}
+            </h2>
+            <p class="muted small" id="admin-auth-desc">
+              {setupMode
+                ? "Set a password for /admin so technical settings stay hidden from the main FOIR app. You can also override it anytime via ADMIN_PASSWORD in .env."
+                : "Enter your admin password to manage API keys, book sources, SMTP, T3 Code, and paired devices."}
+            </p>
+
+            <div
+              id="admin-auth-banner"
+              class={
+                authBanner
+                  ? `banner ${authBanner.error ? "banner-error" : "banner-success"}`
+                  : "banner hidden"
+              }
+            >
+              {authBanner?.msg}
+            </div>
+
+            <form
+              id="admin-login-form"
+              class={loginMode ? "stack" : "stack hidden"}
+              onSubmit={handleLogin}
+            >
+              <div class="field-group">
+                <label class="field-label" for="admin-login-password">
+                  Admin Password
+                </label>
+                <input
+                  type="password"
+                  id="admin-login-password"
+                  autocomplete="current-password"
+                  required
+                  value={loginPassword}
+                  onInput={(event) => setLoginPassword(event.currentTarget.value)}
+                />
+              </div>
+              <button type="submit" class="btn btn-primary btn-lg" id="admin-login-btn">
+                Sign In
+              </button>
+            </form>
+
+            <form
+              id="admin-setup-form"
+              class={setupMode ? "stack" : "stack hidden"}
+              onSubmit={handleSetup}
+            >
+              <div class="field-group">
+                <label class="field-label" for="admin-setup-password">
+                  Choose Admin Password (min 6 characters)
+                </label>
+                <input
+                  type="password"
+                  id="admin-setup-password"
+                  minlength={6}
+                  autocomplete="new-password"
+                  required
+                  value={setupPassword}
+                  onInput={(event) => setSetupPassword(event.currentTarget.value)}
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="admin-setup-confirm">
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  id="admin-setup-confirm"
+                  minlength={6}
+                  autocomplete="new-password"
+                  required
+                  value={setupConfirm}
+                  onInput={(event) => setSetupConfirm(event.currentTarget.value)}
+                />
+              </div>
+              <button type="submit" class="btn btn-primary btn-lg" id="admin-setup-btn">
+                Set Admin Password
+              </button>
+            </form>
+          </div>
+        </section>
+
+        {/* ==================== ADMIN DASHBOARD ==================== */}
+        <section id="admin-dashboard" class={authenticated ? undefined : "hidden"}>
+          <div class="panel-header">
+            <div>
+              <div class="eyebrow">Back Office · Configuration</div>
+              <h2>Admin Settings</h2>
+              <p class="muted">
+                Technical settings hidden from the reader view: LLM keys, book sources,
+                SMTP, T3 Code bridge, and paired devices.
+              </p>
+            </div>
+            <div class="header-actions">
+              <a
+                href="/api/admin/export-training-data"
+                class="btn btn-secondary"
+                download="foir-training-data.jsonl"
+              >
+                ↓ Export Training Data (.jsonl)
+              </a>
+            </div>
+          </div>
+
+          <div
+            id="admin-banner"
+            class={
+              adminBanner
+                ? `banner ${adminBanner.error ? "banner-error" : "banner-success"}`
+                : "banner hidden"
+            }
+          >
+            {adminBanner?.msg}
+          </div>
+
+          <div class="card" style={{ marginBottom: "1.5rem" }}>
+            <h3>Active Book Sources</h3>
+            <p class="muted small">
+              FOIR checks every configured book source when displaying recommendations.
+            </p>
+            <div id="sources-status-list" class="sources-grid">
+              {sources.map((src) => (
+                <div class="source-tile" key={src.source_id}>
+                  <div class="row-between">
+                    <strong>{src.display_name}</strong>
+                    <span class={`source-status ${src.configured ? "on" : "off"}`}>
+                      {src.configured ? "Active" : "Not configured"}
+                    </span>
+                  </div>
+                  <p class="small muted" style={{ marginTop: "0.35rem" }}>
+                    {src.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <form id="admin-settings-form" class="settings-grid" onSubmit={handleSaveSettings}>
+            <div class="card stack">
+              <h3>Recommendation Engine (LLM)</h3>
+              <div class="field-group">
+                <label class="field-label">Provider</label>
+                <select
+                  id="set-llm-provider"
+                  value={form.llm_provider}
+                  onChange={(event) => updateForm("llm_provider", event.currentTarget.value)}
+                >
+                  <option value="auto">Auto (use first configured key)</option>
+                  <option value="openai">OpenAI / OpenAI-Compatible</option>
+                  <option value="anthropic">Anthropic (Claude)</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="ollama">Local Ollama</option>
+                  <option value="opencode">OpenCode CLI (opencode run)</option>
+                  <option value="none">Free Catalog Only (Open Library + Google Books)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label">
+                  OpenAI API Key{" "}
+                  <span class="secret-badge" id="badge-openai_api_key">
+                    {settingsSnapshot?.openai_api_key_set ? "✓ configured" : ""}
+                  </span>
+                </label>
+                <input
+                  type="password"
+                  id="set-openai-key"
+                  placeholder="sk-... (leave blank to keep existing)"
+                  value={form.openai_api_key}
+                  onInput={(event) => updateForm("openai_api_key", event.currentTarget.value)}
+                />
+              </div>
+              <div class="two-col">
+                <div class="field-group">
+                  <label class="field-label">OpenAI Base URL</label>
+                  <input
+                    type="text"
+                    id="set-openai-url"
+                    placeholder="https://api.openai.com/v1"
+                    value={form.openai_base_url}
+                    onInput={(event) => updateForm("openai_base_url", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">OpenAI Model</label>
+                  <input
+                    type="text"
+                    id="set-openai-model"
+                    placeholder="gpt-4o-mini"
+                    value={form.openai_model}
+                    onInput={(event) => updateForm("openai_model", event.currentTarget.value)}
+                  />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-group">
+                  <label class="field-label">
+                    Anthropic Key{" "}
+                    <span class="secret-badge" id="badge-anthropic_api_key">
+                      {settingsSnapshot?.anthropic_api_key_set ? "✓ configured" : ""}
+                    </span>
+                  </label>
+                  <input
+                    type="password"
+                    id="set-anthropic-key"
+                    placeholder="sk-ant-..."
+                    value={form.anthropic_api_key}
+                    onInput={(event) => updateForm("anthropic_api_key", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Anthropic Model</label>
+                  <input
+                    type="text"
+                    id="set-anthropic-model"
+                    placeholder="claude-3-5-sonnet-latest"
+                    value={form.anthropic_model}
+                    onInput={(event) => updateForm("anthropic_model", event.currentTarget.value)}
+                  />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-group">
+                  <label class="field-label">
+                    Gemini API Key{" "}
+                    <span class="secret-badge" id="badge-gemini_api_key">
+                      {settingsSnapshot?.gemini_api_key_set ? "✓ configured" : ""}
+                    </span>
+                  </label>
+                  <input
+                    type="password"
+                    id="set-gemini-key"
+                    placeholder="AIza..."
+                    value={form.gemini_api_key}
+                    onInput={(event) => updateForm("gemini_api_key", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Gemini Model</label>
+                  <input
+                    type="text"
+                    id="set-gemini-model"
+                    placeholder="gemini-flash-lite-latest"
+                    value={form.gemini_model}
+                    onInput={(event) => updateForm("gemini_model", event.currentTarget.value)}
+                  />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-group">
+                  <label class="field-label">Ollama URL</label>
+                  <input
+                    type="text"
+                    id="set-ollama-url"
+                    placeholder="http://host.docker.internal:11434"
+                    value={form.ollama_base_url}
+                    onInput={(event) => updateForm("ollama_base_url", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Ollama Model</label>
+                  <input
+                    type="text"
+                    id="set-ollama-model"
+                    placeholder="llama3.1"
+                    value={form.ollama_model}
+                    onInput={(event) => updateForm("ollama_model", event.currentTarget.value)}
+                  />
+                </div>
+              </div>
+
+              <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "0.4rem 0" }} />
+              <div class="field-group">
+                <label class="field-label">
+                  Hardcover.app API Token{" "}
+                  <span class="secret-badge" id="badge-hardcover_api_key">
+                    {settingsSnapshot?.hardcover_api_key_set ? "✓ configured" : ""}
+                  </span>
+                </label>
+                <input
+                  type="password"
+                  id="set-hardcover-key"
+                  placeholder="Paste your Hardcover Bearer token (leave blank to keep existing)"
+                  value={form.hardcover_api_key}
+                  onInput={(event) => updateForm("hardcover_api_key", event.currentTarget.value)}
+                />
+                <div class="field-hint-row">
+                  <span class="small muted" id="hardcover-status-text">
+                    {hardcoverStatusText ?? (
+                      <Fragment>
+                        Get a token at{" "}
+                        <a
+                          href="https://hardcover.app/account/api"
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          hardcover.app/account/api
+                        </a>
+                        .
+                      </Fragment>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    id="test-hardcover-btn"
+                    disabled={testingHardcover}
+                    onClick={() => void handleTestHardcover()}
+                  >
+                    Test Hardcover
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="card stack">
+                <h3>OPDS &amp; Mirror Book Sources</h3>
+                <div class="field-group">
+                  <label class="field-label">
+                    OPDS Catalog URL (Calibre-Web / Kavita / Standard Ebooks)
+                  </label>
+                  <input
+                    type="text"
+                    id="set-opds-url"
+                    placeholder="http://calibre-web:8083/opds"
+                    value={form.opds_url}
+                    onInput={(event) => updateForm("opds_url", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">OPDS Username</label>
+                    <input
+                      type="text"
+                      id="set-opds-user"
+                      placeholder="optional"
+                      value={form.opds_username}
+                      onInput={(event) =>
+                        updateForm("opds_username", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">
+                      OPDS Password{" "}
+                      <span class="secret-badge" id="badge-opds_password">
+                        {settingsSnapshot?.opds_password_set ? "✓ configured" : ""}
+                      </span>
+                    </label>
+                    <input
+                      type="password"
+                      id="set-opds-pass"
+                      placeholder="optional"
+                      value={form.opds_password}
+                      onInput={(event) => updateForm("opds_password", event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div class="card stack">
+                <h3>Z-Library (zlib CLI)</h3>
+                <p class="muted small">
+                  Searches and downloads EPUBs through the <code>zlib</code> CLI using the
+                  session saved by <code>zlib login</code>.
+                </p>
+                <label class="checkbox-pill">
+                  <input
+                    type="checkbox"
+                    id="set-zlib-cli-enabled"
+                    checked={form.zlib_cli_enabled}
+                    onChange={(event) =>
+                      updateForm("zlib_cli_enabled", event.currentTarget.checked)
+                    }
+                  />
+                  <span>Use Z-Library as a book source</span>
+                </label>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">Binary Path</label>
+                    <input
+                      type="text"
+                      id="set-zlib-cli-path"
+                      placeholder="zlib (found on PATH)"
+                      value={form.zlib_cli_path}
+                      onInput={(event) => updateForm("zlib_cli_path", event.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Language Filter</label>
+                    <input
+                      type="text"
+                      id="set-zlib-cli-language"
+                      placeholder="english (optional)"
+                      value={form.zlib_cli_language}
+                      onInput={(event) =>
+                        updateForm("zlib_cli_language", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                </div>
+                <p class="small muted" id="zlib-cli-status">
+                  {zlibStatusText}
+                </p>
+              </div>
+
+              <div class="card stack">
+                <h3>Send-to-Kindle (SMTP)</h3>
+                <p class="muted small">
+                  Approve the sender email inside Amazon Personal Document Settings.
+                </p>
+                <div class="field-group">
+                  <label class="field-label">Default Kindle Email</label>
+                  <input
+                    type="email"
+                    id="set-kindle-email"
+                    placeholder="yourname_123@kindle.com"
+                    value={form.kindle_email}
+                    onInput={(event) => updateForm("kindle_email", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">SMTP Host</label>
+                    <input
+                      type="text"
+                      id="set-smtp-host"
+                      placeholder="smtp.gmail.com"
+                      value={form.smtp_host}
+                      onInput={(event) => updateForm("smtp_host", event.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">SMTP Port</label>
+                    <input
+                      type="number"
+                      id="set-smtp-port"
+                      placeholder="587"
+                      value={form.smtp_port}
+                      onInput={(event) => updateForm("smtp_port", event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">SMTP Username</label>
+                    <input
+                      type="text"
+                      id="set-smtp-user"
+                      placeholder="you@gmail.com"
+                      value={form.smtp_username}
+                      onInput={(event) => updateForm("smtp_username", event.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">
+                      SMTP Password / App Password{" "}
+                      <span class="secret-badge" id="badge-smtp_password">
+                        {settingsSnapshot?.smtp_password_set ? "✓ configured" : ""}
+                      </span>
+                    </label>
+                    <input
+                      type="password"
+                      id="set-smtp-pass"
+                      placeholder="app password"
+                      value={form.smtp_password}
+                      onInput={(event) => updateForm("smtp_password", event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label class="field-label">From Email</label>
+                  <input
+                    type="email"
+                    id="set-smtp-from"
+                    placeholder="you@gmail.com"
+                    value={form.smtp_from_email}
+                    onInput={(event) => updateForm("smtp_from_email", event.currentTarget.value)}
+                  />
+                </div>
+              </div>
+
+              <div class="card stack">
+                <h3>T3 Code Change Requests</h3>
+                <p class="muted small">
+                  Connects the in-app <strong>✎ Request</strong> button to the host-side{" "}
+                  <code>scripts/t3_bridge.py</code> service.
+                </p>
+                <div class="field-group">
+                  <label class="field-label">T3 Bridge URL</label>
+                  <input
+                    type="text"
+                    id="set-t3-bridge-url"
+                    placeholder="http://host.docker.internal:3774"
+                    value={form.t3_bridge_url}
+                    onInput={(event) => updateForm("t3_bridge_url", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">
+                    T3 Bridge Token{" "}
+                    <span class="secret-badge" id="badge-t3_bridge_token">
+                      {settingsSnapshot?.t3_bridge_token_set ? "✓ configured" : ""}
+                    </span>
+                  </label>
+                  <input
+                    type="password"
+                    id="set-t3-bridge-token"
+                    placeholder="Shared bearer token (leave blank to keep existing)"
+                    value={form.t3_bridge_token}
+                    onInput={(event) => updateForm("t3_bridge_token", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">Provider Override (optional)</label>
+                    <input
+                      type="text"
+                      id="set-t3-provider"
+                      placeholder="Leave blank for T3 default"
+                      value={form.t3_provider}
+                      onInput={(event) => updateForm("t3_provider", event.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Model Override (optional)</label>
+                    <input
+                      type="text"
+                      id="set-t3-model"
+                      placeholder="Leave blank for T3 default"
+                      value={form.t3_model}
+                      onInput={(event) => updateForm("t3_model", event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+                <div class="field-hint-row">
+                  <span class="small muted" id="t3-bridge-status-text">
+                    {t3StatusText}
+                  </span>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    id="test-t3-bridge-btn"
+                    disabled={testingT3}
+                    onClick={() => void handleTestT3Bridge()}
+                  >
+                    Test T3 Code
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="full-span">
+              <button type="submit" class="btn btn-primary btn-lg">
+                Save Admin Settings
+              </button>
+            </div>
+          </form>
+
+          <div class="card stack" style={{ marginTop: "1.5rem" }}>
+            <div class="row-between">
+              <div>
+                <h3>Recent In-App Change Requests</h3>
+                <p class="muted small">Includes direct links to the T3 Code threads.</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                id="admin-refresh-requests-btn"
+                onClick={() => void loadChangeRequests()}
+              >
+                Refresh
+              </button>
+            </div>
+            <div id="admin-change-requests-list" class="change-requests-list">
+              {changeRequests === null && !changeRequestsError ? (
+                <p class="small muted">No change requests yet.</p>
+              ) : changeRequestsError ? (
+                <p class="small muted">Could not load requests: {changeRequestsError}</p>
+              ) : changeRequests !== null && changeRequests.length === 0 ? (
+                <p class="small muted">No change requests yet.</p>
+              ) : (
+                (changeRequests ?? []).map((item) => {
+                  const when = item.created_at
+                    ? new Date(item.created_at).toLocaleString()
+                    : "";
+                  return (
+                    <div class="change-req-item" key={item.id}>
+                      <div class="change-req-header">
+                        <div>
+                          <div class="change-req-title">{item.title || "Change request"}</div>
+                          <div class="change-req-meta">
+                            {when}
+                            {item.requested_by ? ` · ${item.requested_by}` : ""}
+                            {item.page_context ? ` · ${item.page_context}` : ""}
+                          </div>
+                        </div>
+                        <span class="change-req-status">{item.status || "starting"}</span>
+                      </div>
+                      <div class="change-req-desc">{item.description}</div>
+                      {item.last_reply ? (
+                        <div class="change-req-reply">{item.last_reply}</div>
+                      ) : null}
+                      {item.error ? (
+                        <p class="small" style={{ color: "#9e3b2e" }}>
+                          {item.error}
+                        </p>
+                      ) : null}
+                      {item.thread_link ? (
+                        <div>
+                          <a
+                            href={item.thread_link}
+                            target="_blank"
+                            rel="noopener"
+                            class="small"
+                          >
+                            Open in T3 Code ↗
+                          </a>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div
+            class="card stack"
+            id="paired-devices-card"
+            style={{ marginTop: "1.5rem" }}
+          >
+            <div class="row-between">
+              <div>
+                <h3>Remote Access &amp; Paired Devices</h3>
+                <p class="muted small" id="device-auth-status-text">
+                  {deviceStatusText}
+                </p>
+              </div>
+              <span
+                class={`source-status${
+                  pairedDevices ? (pairedDevices.auth_enabled ? " on" : " off") : ""
+                }`}
+                id="device-auth-pill"
+              >
+                {pairedDevices
+                  ? pairedDevices.auth_enabled
+                    ? "Protected"
+                    : "Open (Local)"
+                  : "Checking…"}
+              </span>
+            </div>
+
+            <div class="search-row" style={{ marginTop: "0.25rem" }}>
+              <input
+                type="text"
+                id="new-pair-label"
+                placeholder="Optional label (e.g. Wife's iPhone)"
+                maxlength={80}
+                value={pairLabel}
+                onInput={(event) => setPairLabel(event.currentTarget.value)}
+              />
+              <button
+                type="button"
+                class="btn btn-primary"
+                id="generate-pair-code-btn"
+                disabled={generatingPair}
+                onClick={() => void handleGeneratePairCode()}
+              >
+                Generate Pairing Code
+              </button>
+            </div>
+
+            <div
+              id="generated-pair-box"
+              class={generatedPair ? "banner banner-success" : "banner banner-success hidden"}
+            >
+              <div class="stack" style={{ gap: "0.45rem" }}>
+                <div class="row-between">
+                  <span>
+                    One-time pairing code (valid{" "}
+                    <strong id="generated-pair-ttl">
+                      {String(generatedPair?.ttl_minutes || 15)}
+                    </strong>{" "}
+                    min):
+                  </span>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    id="copy-pair-link-btn"
+                    onClick={() => void handleCopyPairLink()}
+                  >
+                    Copy One-Tap Link
+                  </button>
+                </div>
+                <div
+                  id="generated-pair-code"
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "1.5rem",
+                    fontWeight: 600,
+                    letterSpacing: "0.14em",
+                    cursor: "pointer",
+                  }}
+                  title="Click to copy pairing code"
+                  onClick={() => void handleCopyPairCode()}
+                >
+                  {generatedPair?.code ?? ""}
+                </div>
+                <div
+                  class="small muted"
+                  id="generated-pair-url"
+                  style={{ wordBreak: "break-all" }}
+                >
+                  {generatedPair?.pair_url ?? ""}
+                </div>
+              </div>
+            </div>
+
+            <div id="paired-devices-list" class="stack" style={{ gap: "0.5rem" }}>
+              {pairedDevices && pairedDevices.devices.length > 0 ? (
+                pairedDevices.devices.map((device) => {
+                  const lastSeen = device.last_seen_at
+                    ? new Date(device.last_seen_at).toLocaleDateString()
+                    : "";
+                  return (
+                    <div class="source-tile row-between" key={device.id}>
+                      <div>
+                        <strong>{device.name}</strong>
+                        <p class="small muted" style={{ marginTop: "0.2rem" }}>
+                          Last active: {lastSeen || "just now"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-sm revoke-device-btn"
+                        data-device-id={device.id}
+                        onClick={() => void handleRevokeDevice(device.id)}
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  );
+                })
+              ) : pairedDevices ? (
+                <p class="small muted">No paired devices yet.</p>
+              ) : null}
+            </div>
+          </div>
+
+          <div class="card stack" id="admin-password-card" style={{ marginTop: "1.5rem" }}>
+            <h3>Admin Password</h3>
+            <p class="muted small" id="admin-password-source-note">
+              {passwordFromEnv
+                ? "Admin password is set via ADMIN_PASSWORD in .env. Update it there to change it."
+                : "Change your /admin password below. Changing it signs out other admin sessions."}
+            </p>
+            <form
+              id="admin-change-password-form"
+              class={passwordFromEnv ? "two-col hidden" : "two-col"}
+              onSubmit={handleChangePassword}
+            >
+              <div class="field-group">
+                <label class="field-label" for="admin-cur-pw">
+                  Current Password
+                </label>
+                <input
+                  type="password"
+                  id="admin-cur-pw"
+                  autocomplete="current-password"
+                  required
+                  value={currentPassword}
+                  onInput={(event) => setCurrentPassword(event.currentTarget.value)}
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="admin-new-pw">
+                  New Password (min 6 chars)
+                </label>
+                <input
+                  type="password"
+                  id="admin-new-pw"
+                  minlength={6}
+                  autocomplete="new-password"
+                  required
+                  value={newPassword}
+                  onInput={(event) => setNewPassword(event.currentTarget.value)}
+                />
+              </div>
+              <div class="full-span">
+                <button type="submit" class="btn btn-secondary">
+                  Update Admin Password
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <div
+        id="toast"
+        class={toast ? `toast ${toast.error ? "toast-error" : ""}` : "toast hidden"}
+      >
+        {toast?.msg}
+      </div>
+    </Fragment>
+  );
+}
+
+export default AdminApp;

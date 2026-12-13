@@ -212,14 +212,21 @@ Then set `T3_BRIDGE_URL=http://host.docker.internal:3774` and `T3_BRIDGE_TOKEN=<
 
 ## Local Development & Testing
 
+The frontend lives in `frontend/` (Preact + `@preact/signals` + TypeScript, bundled by Vite). FastAPI serves the production build from `app/static/dist/`, so build it once before starting the backend:
+
 ```bash
+npm --prefix frontend install
+npm --prefix frontend run build
+
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Run the test suite:
+For live frontend development, run `npm --prefix frontend run dev` in a second terminal (Vite proxies the API to `http://127.0.0.1:8000`). Typecheck with `npm --prefix frontend run check`.
+
+Run the test suite (after a frontend build):
 
 ```bash
 python3 -m pytest
@@ -236,7 +243,8 @@ app/
   pair.py            # CLI helper for generating device pairing codes
   services/          # Recommender, Hardcover, series tracker, importers, auth, EPUB validation, Kindle SMTP
   sources/           # Pluggable book sources (mirror, zlib_cli, local_folder, opds, gutendex, libby, etc.)
-  static/            # Vanilla HTML/CSS/JS E-Ink PWA (index, admin, pair, service worker)
+  static/            # Runtime PWA assets (icons, manifest, service worker) + built dist/
+frontend/            # Preact + Signals + TypeScript source, Vite config, page templates
 docs/                # EPUB fetch API spec & book source integration guide
 scripts/             # zlib CLI installer & optional T3 Code bridge
 tests/               # Pytest suite

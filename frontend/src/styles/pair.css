@@ -1,0 +1,64 @@
+/* ==========================================================================
+   FOIR Pair Device stylesheet
+   --------------------------------------------------------------------------
+   app/static/pair.html links the full reader stylesheet (/static/styles.css)
+   and then adds the inline <style> block below. These imports are the same
+   ordered modules as index.css (starting with base.css), so the reader rules
+   are reproduced exactly in their original cascade order; the page-specific
+   rules follow afterwards, matching the original document order.
+   ========================================================================== */
+
+@import "./base.css";
+@import "./header.css";
+@import "./layout.css";
+@import "./discover.css";
+@import "./controls.css";
+@import "./books.css";
+@import "./shelves.css";
+@import "./profile.css";
+@import "./modals.css";
+@import "./history.css";
+@import "./responsive.css";
+@import "./requests.css";
+@import "./swipe.css";
+@import "./book-detail.css";
+@import "./overrides.css";
+
+/* --- Inline <style> block from app/static/pair.html --- */
+
+    .pair-shell {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .pair-card {
+      width: min(440px, 100%);
+      padding: 2rem 1.75rem;
+    }
+    .pair-header {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      margin-bottom: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--rule);
+    }
+    .pair-code-input {
+      font-family: var(--font-mono);
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 0.85rem 1rem;
+    }
+    .pair-tip {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--rule-soft);
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
