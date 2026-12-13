@@ -3,6 +3,8 @@ services:
     build: .
     container_name: foir
     restart: unless-stopped
+    # Let an in-flight AI request finish instead of a 502 when redeploying.
+    stop_grace_period: 60s
     ports:
       - "8000:8000"
     env_file:

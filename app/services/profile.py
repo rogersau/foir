@@ -55,6 +55,8 @@ def _build_year_in_review(
     pages_read = sum((b.get("page_count") or 0) for b in books_in_year)
     rated = [b["rating"] for b in books_in_year if b.get("rating") is not None]
     avg_rating = round(sum(rated) / len(rated), 2) if rated else None
+    spiced = [b["spice_rating"] for b in books_in_year if b.get("spice_rating") is not None]
+    avg_spice = round(sum(spiced) / len(spiced), 2) if spiced else None
 
     monthly = [0] * 12
     for _, month in entries:
@@ -75,11 +77,12 @@ def _build_year_in_review(
             "title": b["title"],
             "author": b["author"],
             "rating": b["rating"],
+            "spice_rating": b.get("spice_rating"),
             "cover_url": b["cover_url"],
             "date_read": b["date_read"],
         }
         for b in books_in_year
-        if (b.get("rating") or 0) == 5
+        if (b.get("rating") or 0) >= 5
     ][:8]
 
     return {
@@ -88,6 +91,7 @@ def _build_year_in_review(
         "books_read": len(books_in_year),
         "pages_read": pages_read,
         "avg_rating": avg_rating,
+        "avg_spice": avg_spice,
         "top_author": top_author,
         "hall_of_fame": hall_of_fame,
         "monthly": [
@@ -190,6 +194,10 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
                 "title": b["title"],
                 "author": b["author"],
                 "rating": b["rating"],
+                "spice_rating": b.get("spice_rating"),
+                "tears_rating": b.get("tears_rating"),
+                "would_reread": bool(b.get("would_reread")),
+                "notes": (b.get("notes") or "")[:160],
                 "cover_url": b["cover_url"],
             }
             for b in loved[:15]
@@ -201,6 +209,9 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
                 "author": b["author"],
                 "rating": b["rating"],
                 "shelf": b["shelf"],
+                "dnf_type": b.get("dnf_type") or "",
+                "dnf_reason": (b.get("dnf_reason") or "")[:120],
+                "notes": (b.get("notes") or "")[:120],
             }
             for b in disliked[:10]
         ],
@@ -212,12 +223,20 @@ def format_profile_for_prompt(profile: TasteProfileOut) -> str:
     """Produce a concise summary of the reader's taste profile for LLM prompts."""
     lines: list[str] = []
     if profile.loved_books:
-        loved_str = ", ".join(
-            f'"{b["title"]}" by {b["author"]}'
-            + (f" ({b['rating']}★)" if b.get("rating") else "")
-            for b in profile.loved_books[:12]
-        )
-        lines.append(f"Books she loved: {loved_str}")
+        loved_parts: list[str] = []
+        for b in profile.loved_books[:12]:
+            bits: list[str] = []
+            if b.get("rating"):
+                bits.append(f"{b['rating']}★")
+            if b.get("spice_rating") is not None:
+                bits.append(f"{b['spice_rating']}🌶️")
+            if b.get("would_reread"):
+                bits.append("would re-read")
+            tag_str = f" ({', '.join(bits)})" if bits else ""
+            note = (b.get("notes") or "").strip()
+            note_str = f' — note: "{note[:90]}"' if note else ""
+            loved_parts.append(f'"{b["title"]}" by {b["author"]}{tag_str}{note_str}')
+        lines.append(f"Books she loved: {'; '.join(loved_parts)}")
     if profile.top_authors:
         authors_str = ", ".join(a["author"] for a in profile.top_authors[:8])
         lines.append(f"Favorite authors from history: {authors_str}")
@@ -234,10 +253,12 @@ def format_profile_for_prompt(profile: TasteProfileOut) -> str:
             f"Frequent genres/shelves: {', '.join(g['name'] for g in profile.top_genres[:8])}"
         )
     if profile.disliked_books:
-        dis_str = ", ".join(
-            f'"{b["title"]}" by {b["author"]}' for b in profile.disliked_books[:8]
-        )
-        lines.append(f"Disliked / DNF books (avoid similar vibes): {dis_str}")
+        dis_parts: list[str] = []
+        for b in profile.disliked_books[:8]:
+            reason = (b.get("dnf_reason") or b.get("notes") or "").strip()
+            suffix = f" ({b['dnf_type']} DNF: {reason[:80]})" if reason and b.get("dnf_type") else (f" ({reason[:80]})" if reason else "")
+            dis_parts.append(f'"{b["title"]}" by {b["author"]}{suffix}')
+        lines.append(f"Disliked / DNF books (avoid similar vibes): {'; '.join(dis_parts)}")
     avoid_all = list(
         dict.fromkeys(
             (profile.preferences.avoid_tropes or [])

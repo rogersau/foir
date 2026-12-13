@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import json
 import random
 import re
@@ -132,26 +133,51 @@ async def _call_anthropic(db: Database, system_prompt: str, user_prompt: str) ->
         return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
 
 
+DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+
+
 async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> str:
     api_key = (get_effective_setting(db, "gemini_api_key") or "").strip()
-    model = (get_effective_setting(db, "gemini_model") or "gemini-2.0-flash").strip()
+    configured = (
+        get_effective_setting(db, "gemini_model") or DEFAULT_GEMINI_MODEL
+    ).strip()
+    model = configured.removeprefix("models/") or DEFAULT_GEMINI_MODEL
     if not api_key:
         raise ValueError("Gemini API key is not configured.")
+
+    body = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {"temperature": 0.7},
+    }
 
     async with httpx.AsyncClient(timeout=45.0) as client:
         resp = await client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             params={"key": api_key},
-            json={
-                "system_instruction": {"parts": [{"text": system_prompt}]},
-                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {"temperature": 0.7},
-            },
+            json=body,
         )
+        # If a previously saved model ID has been retired (404), fall back once
+        # to Google's current cheapest Flash-Lite alias.
+        if resp.status_code == 404 and model != DEFAULT_GEMINI_MODEL:
+            resp = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{DEFAULT_GEMINI_MODEL}:generateContent",
+                params={"key": api_key},
+                json=body,
+            )
         resp.raise_for_status()
         candidates = resp.json().get("candidates") or []
-        parts = candidates[0]["content"]["parts"]
-        return "".join(p.get("text", "") for p in parts)
+        if not candidates:
+            raise RuntimeError("Gemini returned no candidates.")
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        text = "".join(
+            p.get("text", "")
+            for p in parts
+            if isinstance(p, dict) and not p.get("thought")
+        ).strip()
+        if not text:
+            raise RuntimeError("Gemini returned empty output.")
+        return text
 
 
 async def _call_ollama(db: Database, system_prompt: str, user_prompt: str) -> str:
@@ -208,8 +234,8 @@ async def _call_opencode(db: Database, system_prompt: str, user_prompt: str) -> 
     prompt = (
         f"Instructions:\n{system_prompt.strip()}\n\n"
         f"Task:\n{user_prompt.strip()}\n\n"
-        "You may use web search if needed to verify book or series details, "
-        "do not modify any local files, and return ONLY the requested output."
+        "Answer directly from your own knowledge. Do not call tools, browse the "
+        "web, or read/write files. Return ONLY the requested output."
     )
 
     proc = await asyncio.create_subprocess_exec(
@@ -227,11 +253,18 @@ async def _call_opencode(db: Database, system_prompt: str, user_prompt: str) -> 
         cwd="/tmp",
     )
     try:
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=90.0)
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=60.0)
     except asyncio.TimeoutError:
         proc.kill()
         await proc.communicate()
         raise RuntimeError("OpenCode CLI timed out.")
+    except asyncio.CancelledError:
+        try:
+            proc.kill()
+            await proc.communicate()
+        except ProcessLookupError:
+            pass
+        raise
 
     stdout = stdout_b.decode("utf-8", errors="replace")
     stderr = stderr_b.decode("utf-8", errors="replace").strip()
@@ -257,10 +290,16 @@ async def _call_llm(db: Database, provider: str, system_prompt: str, user_prompt
     raise ValueError(f"Unsupported LLM provider: {provider}")
 
 
+def _norm_title(title: str) -> str:
+    t = re.sub(r"\([^)]*\)", "", (title or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
 async def _metadata_fallback_candidates(
     req: RecommendationRequest,
     profile_authors: list[str],
     exclude_keys: set[str],
+    exclude_titles_norm: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Free metadata-only recommendation fallback using Open Library + Google Books."""
     queries: list[str] = []
@@ -281,11 +320,13 @@ async def _metadata_fallback_candidates(
 
     candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
+    excluded_norm = exclude_titles_norm or set()
     for q in queries[:4]:
-        hits = await search_catalog(q, limit=6)
+        hits = await search_catalog(q, limit=max(6, req.count + len(excluded_norm)))
         for h in hits:
             k = normalize_key(h["title"], h["author"])
-            if k in exclude_keys or k in seen:
+            tn = _norm_title(h["title"])
+            if k in exclude_keys or tn in excluded_norm or k in seen:
                 continue
             seen.add(k)
             reason_bits = []
@@ -308,16 +349,106 @@ async def _metadata_fallback_candidates(
     return candidates[: req.count]
 
 
-async def get_recommendations(
-    db: Database, req: RecommendationRequest
+def _candidate_to_initial_recommendation(
+    cand: dict[str, Any], *, enriching: bool = True
+) -> BookRecommendation:
+    return BookRecommendation(
+        title=str(cand.get("title") or "").strip(),
+        author=str(cand.get("author") or "").strip(),
+        isbn=str(cand.get("isbn") or "").strip(),
+        published_year=cand.get("published_year"),
+        page_count=cand.get("page_count"),
+        cover_url=str(cand.get("cover_url") or "").strip(),
+        description=str(cand.get("blurb") or cand.get("description") or "").strip(),
+        reason=str(cand.get("reason") or "").strip(),
+        matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
+        genres=[str(g) for g in (cand.get("genres") or [])][:6],
+        verified=bool(cand.get("verified")),
+        sources=[],
+        enriching=enriching,
+    )
+
+
+async def _enrich_candidate(
+    client: httpx.AsyncClient, db: Database, cand: dict[str, Any]
+) -> BookRecommendation:
+    if cand.get("verified") and cand.get("cover_url") and cand.get("blurb"):
+        meta = {
+            "title": str(cand.get("title") or "").strip(),
+            "author": str(cand.get("author") or "").strip(),
+            "isbn": str(cand.get("isbn") or "").strip(),
+            "published_year": cand.get("published_year"),
+            "page_count": cand.get("page_count"),
+            "cover_url": str(cand.get("cover_url") or "").strip(),
+            "description": str(cand.get("blurb") or "").strip(),
+            "genres": list(cand.get("genres") or [])[:6],
+            "verified": True,
+        }
+    else:
+        meta = await verify_and_enrich_book(
+            client,
+            title=str(cand.get("title") or "").strip(),
+            author=str(cand.get("author") or "").strip(),
+            isbn=str(cand.get("isbn") or "").strip(),
+        )
+        if cand.get("cover_url") and not meta["cover_url"]:
+            meta["cover_url"] = str(cand["cover_url"]).strip()
+        if cand.get("published_year") and not meta["published_year"]:
+            meta["published_year"] = cand["published_year"]
+        if cand.get("page_count") and not meta["page_count"]:
+            meta["page_count"] = cand["page_count"]
+        if cand.get("genres") and not meta["genres"]:
+            meta["genres"] = list(cand["genres"])[:6]
+        if cand.get("verified"):
+            meta["verified"] = True
+    sources = await find_all_options(
+        BookQuery(
+            title=meta["title"],
+            author=meta["author"],
+            isbn=meta["isbn"],
+        ),
+        client,
+        db,
+    )
+    return BookRecommendation(
+        title=meta["title"],
+        author=meta["author"],
+        isbn=meta["isbn"],
+        published_year=meta["published_year"],
+        page_count=meta["page_count"],
+        cover_url=meta["cover_url"],
+        description=meta["description"] or str(cand.get("blurb") or "").strip(),
+        reason=str(cand.get("reason") or "").strip(),
+        matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
+        genres=meta["genres"],
+        verified=meta["verified"],
+        sources=sources,
+        enriching=False,
+    )
+
+
+async def run_recommendations_pipeline(
+    db: Database,
+    req: RecommendationRequest,
+    *,
+    on_stage: Callable[[str, str], None] | None = None,
+    on_picks: Callable[[list[BookRecommendation], str, str], None] | None = None,
+    on_book_enriched: Callable[[int, BookRecommendation, int, int], None] | None = None,
 ) -> RecommendationResponse:
-    """Generate, verify, enrich, and attach book sources for recommendations."""
+    """Generate picks first, then progressively verify, enrich, and attach sources."""
     all_books = db.list_books(limit=5000)
     excluded_books = [
         b for b in all_books if b["shelf"] in ("read", "currently-reading", "dnf", "dismissed")
     ]
+    session_exclude_titles = [t.strip() for t in (req.exclude_titles or []) if t and t.strip()]
     exclude_keys = {normalize_key(b["title"], b["author"]) for b in excluded_books}
-    exclude_titles_lower = {b["title"].strip().lower() for b in excluded_books}
+    exclude_titles_lower = {b["title"].strip().lower() for b in excluded_books} | {
+        t.lower() for t in session_exclude_titles
+    }
+    exclude_titles_norm = {_norm_title(b["title"]) for b in excluded_books} | {
+        _norm_title(t) for t in session_exclude_titles
+    }
+    exclude_titles_norm.discard("")
 
     profile = build_taste_profile(db)
     provider = resolve_llm_provider(db)
@@ -328,6 +459,8 @@ async def get_recommendations(
     hardcover_by_key: dict[str, dict[str, Any]] = {}
 
     if hardcover_active:
+        if on_stage:
+            on_stage("catalog", "Checking live Hardcover catalog…")
         try:
             hardcover_candidates = await discover_hardcover_candidates(
                 db,
@@ -343,6 +476,13 @@ async def get_recommendations(
             warning = f"Hardcover live lookup failed ({exc})."
 
     if provider != "none":
+        if on_stage:
+            on_stage(
+                "picking",
+                "Digging deeper for more picks…"
+                if session_exclude_titles
+                else "Picking books to match your mood & taste…",
+            )
         current_year = datetime.now().year
         system_prompt = (
             "You are an expert, enthusiastic book concierge for FOIR (Fuck Off I'm Reading). "
@@ -378,6 +518,10 @@ async def get_recommendations(
             user_parts.append(
                 f"STRICTLY AVOID these content warnings / tropes: {', '.join(req.avoid_warnings)}"
             )
+        if req.avoid_tropes:
+            user_parts.append(
+                f"STRICTLY AVOID these tropes / vibes (not in the mood for them): {', '.join(req.avoid_tropes)}"
+            )
         if req.standalone_only:
             user_parts.append("Constraint: Standalone books ONLY (not part of an ongoing series).")
         if req.completed_series_only:
@@ -409,6 +553,15 @@ async def get_recommendations(
             profile_text = format_profile_for_prompt(profile)
             if profile_text:
                 user_parts.append(f"\nReader's Taste Profile:\n{profile_text}")
+
+        if session_exclude_titles:
+            shown_sample = ", ".join(
+                f'"{t}"' for t in session_exclude_titles[:100]
+            )
+            user_parts.append(
+                "\nALREADY SHOWN IN THIS SESSION (DO NOT REPEAT ANY OF THESE — dig deeper for fresh, distinct recommendations): "
+                + shown_sample
+            )
 
         if excluded_books:
             excl_sample = ", ".join(
@@ -454,6 +607,8 @@ async def get_recommendations(
             provider = "hardcover"
             raw_candidates = hardcover_candidates
         else:
+            if on_stage:
+                on_stage("picking", "Searching open book catalogs…")
             if provider == "none":
                 provider = "metadata-fallback"
                 warning = (
@@ -464,91 +619,78 @@ async def get_recommendations(
                 req,
                 [a["author"] for a in profile.top_authors],
                 exclude_keys,
+                exclude_titles_norm=exclude_titles_norm,
             )
 
-    # Deduplicate against already read / dismissed
+    # Deduplicate against already read / dismissed / already shown in session
     filtered: list[dict[str, Any]] = []
     seen_rec: set[str] = set()
+    seen_titles: set[str] = set()
     for c in raw_candidates:
         title = str(c.get("title") or "").strip()
         author = str(c.get("author") or "").strip()
         k = normalize_key(title, author)
-        if not title or k in exclude_keys or title.lower() in exclude_titles_lower or k in seen_rec:
+        tn = _norm_title(title)
+        if (
+            not title
+            or k in exclude_keys
+            or title.lower() in exclude_titles_lower
+            or tn in exclude_titles_norm
+            or k in seen_rec
+            or tn in seen_titles
+        ):
             continue
         seen_rec.add(k)
+        if tn:
+            seen_titles.add(tn)
         filtered.append(c)
 
     filtered = filtered[: req.count]
 
-    async def enrich_one(
-        client: httpx.AsyncClient, cand: dict[str, Any]
-    ) -> BookRecommendation:
-        if cand.get("verified") and cand.get("cover_url") and cand.get("blurb"):
-            meta = {
-                "title": str(cand.get("title") or "").strip(),
-                "author": str(cand.get("author") or "").strip(),
-                "isbn": str(cand.get("isbn") or "").strip(),
-                "published_year": cand.get("published_year"),
-                "page_count": cand.get("page_count"),
-                "cover_url": str(cand.get("cover_url") or "").strip(),
-                "description": str(cand.get("blurb") or "").strip(),
-                "genres": list(cand.get("genres") or [])[:6],
-                "verified": True,
-            }
-        else:
-            meta = await verify_and_enrich_book(
-                client,
-                title=str(cand.get("title") or "").strip(),
-                author=str(cand.get("author") or "").strip(),
-                isbn=str(cand.get("isbn") or "").strip(),
-            )
-            if cand.get("cover_url") and not meta["cover_url"]:
-                meta["cover_url"] = str(cand["cover_url"]).strip()
-            if cand.get("published_year") and not meta["published_year"]:
-                meta["published_year"] = cand["published_year"]
-            if cand.get("page_count") and not meta["page_count"]:
-                meta["page_count"] = cand["page_count"]
-            if cand.get("genres") and not meta["genres"]:
-                meta["genres"] = list(cand["genres"])[:6]
-            if cand.get("verified"):
-                meta["verified"] = True
-        sources = await find_all_options(
-            BookQuery(
-                title=meta["title"],
-                author=meta["author"],
-                isbn=meta["isbn"],
-            ),
-            client,
-            db,
-        )
-        return BookRecommendation(
-            title=meta["title"],
-            author=meta["author"],
-            isbn=meta["isbn"],
-            published_year=meta["published_year"],
-            page_count=meta["page_count"],
-            cover_url=meta["cover_url"],
-            description=meta["description"] or str(cand.get("blurb") or "").strip(),
-            reason=str(cand.get("reason") or "").strip(),
-            matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
-            genres=meta["genres"],
-            verified=meta["verified"],
-            sources=sources,
-        )
+    recommendations: list[BookRecommendation] = [
+        _candidate_to_initial_recommendation(c, enriching=True) for c in filtered
+    ]
+    if on_picks:
+        on_picks(list(recommendations), provider, warning)
 
-    async with httpx.AsyncClient() as client:
-        recommendations = list(
-            await asyncio.gather(*(enrich_one(client, c) for c in filtered))
-        )
+    if filtered:
+        enriched_done = 0
+        total = len(filtered)
+
+        async def _enrich_indexed(
+            client: httpx.AsyncClient, idx: int, cand: dict[str, Any]
+        ) -> None:
+            nonlocal enriched_done
+            try:
+                enriched = await _enrich_candidate(client, db, cand)
+            except Exception:
+                enriched = _candidate_to_initial_recommendation(cand, enriching=False)
+            recommendations[idx] = enriched
+            enriched_done += 1
+            if on_book_enriched:
+                on_book_enriched(idx, enriched, enriched_done, total)
+
+        async with httpx.AsyncClient() as client:
+            await asyncio.gather(
+                *(_enrich_indexed(client, i, c) for i, c in enumerate(filtered))
+            )
 
     response = RecommendationResponse(
         provider_used=provider,
         recommendations=recommendations,
         warning=warning,
     )
-    rec_id = db.log_recommendation(req.model_dump(), response.model_dump())
-    response.recommendation_id = rec_id
+    if not session_exclude_titles:
+        rec_id = db.log_recommendation(req.model_dump(), response.model_dump())
+        response.recommendation_id = rec_id
     return response
+
+
+async def get_recommendations(
+    db: Database, req: RecommendationRequest
+) -> RecommendationResponse:
+    """Generate, verify, enrich, and attach book sources for recommendations."""
+    return await run_recommendations_pipeline(db, req)
 
 
 async def generate_taste_summary(db: Database) -> str:

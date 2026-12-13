@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     # Google Gemini
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-flash-lite-latest"
 
     # Ollama (local)
     ollama_base_url: str = "http://host.docker.internal:11434"

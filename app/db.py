@@ -88,6 +88,9 @@ class Database:
                     notes TEXT NOT NULL DEFAULT '',
                     source_origin TEXT NOT NULL DEFAULT 'manual',
                     enrichment_attempted_at TEXT NOT NULL DEFAULT '',
+                    epub_path TEXT NOT NULL DEFAULT '',
+                    epub_saved_at TEXT NOT NULL DEFAULT '',
+                    word_stats_json TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -202,6 +205,55 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_rec_feedback_rec_id ON recommendation_feedback(recommendation_id);
+
+                CREATE TABLE IF NOT EXISTS recommendation_jobs (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    stage TEXT NOT NULL DEFAULT 'queued',
+                    stage_message TEXT NOT NULL DEFAULT '',
+                    request_json TEXT NOT NULL DEFAULT '{}',
+                    provider_used TEXT NOT NULL DEFAULT '',
+                    warning TEXT NOT NULL DEFAULT '',
+                    recommendations_json TEXT NOT NULL DEFAULT '[]',
+                    enriched_count INTEGER NOT NULL DEFAULT 0,
+                    total_count INTEGER NOT NULL DEFAULT 0,
+                    recommendation_id INTEGER,
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_rec_jobs_created ON recommendation_jobs(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS swipe_pool (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    norm_key TEXT NOT NULL UNIQUE,
+                    card_json TEXT NOT NULL,
+                    provider_used TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_swipe_pool_created ON swipe_pool(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS release_alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    dedup_key TEXT NOT NULL UNIQUE,
+                    alert_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    release_date TEXT NOT NULL DEFAULT '',
+                    published_year INTEGER,
+                    series_name TEXT NOT NULL DEFAULT '',
+                    series_position REAL,
+                    trigger_label TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'new',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_release_alerts_status ON release_alerts(status, created_at DESC);
                 """
             )
             now = _now_iso()
@@ -238,6 +290,40 @@ class Database:
                 conn.execute(
                     "ALTER TABLE books ADD COLUMN original_cover_url TEXT NOT NULL DEFAULT ''"
                 )
+            if "epub_path" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN epub_path TEXT NOT NULL DEFAULT ''"
+                )
+            if "epub_saved_at" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN epub_saved_at TEXT NOT NULL DEFAULT ''"
+                )
+            if "word_stats_json" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN word_stats_json TEXT NOT NULL DEFAULT ''"
+                )
+            if "spice_rating" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN spice_rating INTEGER")
+            if "tears_rating" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN tears_rating INTEGER")
+            if "would_reread" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN would_reread INTEGER NOT NULL DEFAULT 0")
+            if "progress_pct" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN progress_pct INTEGER NOT NULL DEFAULT 0")
+            if "date_started" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN date_started TEXT NOT NULL DEFAULT ''")
+            if "reread_count" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN reread_count INTEGER NOT NULL DEFAULT 0")
+            if "read_dates_json" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN read_dates_json TEXT NOT NULL DEFAULT '[]'")
+            if "dnf_type" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN dnf_type TEXT NOT NULL DEFAULT ''")
+            if "dnf_reason" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN dnf_reason TEXT NOT NULL DEFAULT ''")
+            if "book_format" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN book_format TEXT NOT NULL DEFAULT ''")
+            if "custom_tags_json" not in book_cols:
+                conn.execute("ALTER TABLE books ADD COLUMN custom_tags_json TEXT NOT NULL DEFAULT '[]'")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_books_series_name ON books(series_name)"
             )
@@ -302,6 +388,13 @@ class Database:
     @staticmethod
     def _row_to_book(row: sqlite3.Row) -> dict[str, Any]:
         keys = row.keys()
+        raw_rating = row["rating"]
+        rating_val: float | None = None
+        if raw_rating is not None:
+            try:
+                rating_val = round(float(raw_rating) * 2) / 2
+            except (TypeError, ValueError):
+                rating_val = None
         return {
             "id": row["id"],
             "title": row["title"],
@@ -309,8 +402,19 @@ class Database:
             "isbn": row["isbn"],
             "asin": row["asin"],
             "shelf": row["shelf"],
-            "rating": row["rating"],
+            "rating": rating_val,
+            "spice_rating": row["spice_rating"] if "spice_rating" in keys else None,
+            "tears_rating": row["tears_rating"] if "tears_rating" in keys else None,
+            "would_reread": bool(row["would_reread"]) if "would_reread" in keys else False,
+            "progress_pct": int(row["progress_pct"] or 0) if "progress_pct" in keys else 0,
+            "date_started": row["date_started"] if "date_started" in keys else "",
             "date_read": row["date_read"],
+            "reread_count": int(row["reread_count"] or 0) if "reread_count" in keys else 0,
+            "read_dates": json.loads(row["read_dates_json"] or "[]") if "read_dates_json" in keys else [],
+            "dnf_type": row["dnf_type"] if "dnf_type" in keys else "",
+            "dnf_reason": row["dnf_reason"] if "dnf_reason" in keys else "",
+            "book_format": row["book_format"] if "book_format" in keys else "",
+            "custom_tags": json.loads(row["custom_tags_json"] or "[]") if "custom_tags_json" in keys else [],
             "cover_url": row["cover_url"],
             "original_cover_url": row["original_cover_url"] if "original_cover_url" in keys else "",
             "description": row["description"],
@@ -324,6 +428,17 @@ class Database:
             "series_position": row["series_position"] if "series_position" in keys else None,
             "series_id": row["series_id"] if "series_id" in keys else None,
             "series_total": row["series_total"] if "series_total" in keys else None,
+            "epub_path": row["epub_path"] if "epub_path" in keys else "",
+            "epub_saved_at": row["epub_saved_at"] if "epub_saved_at" in keys else "",
+            "has_epub": bool((row["epub_path"] if "epub_path" in keys else "") or ""),
+            "has_word_stats": bool(
+                (row["word_stats_json"] if "word_stats_json" in keys else "") or ""
+            ),
+            "epub_filename": (
+                Path(row["epub_path"]).name
+                if "epub_path" in keys and row["epub_path"]
+                else ""
+            ),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -426,12 +541,15 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO books (
-                    norm_key, title, author, isbn, asin, shelf, rating, date_read,
+                    norm_key, title, author, isbn, asin, shelf, rating,
+                    spice_rating, tears_rating, would_reread, progress_pct,
+                    date_started, date_read, reread_count, read_dates_json,
+                    dnf_type, dnf_reason, book_format, custom_tags_json,
                     cover_url, description, published_year, page_count,
                     genres_json, tropes_json, notes, source_origin,
                     series_name, series_position, series_id, series_total,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     norm_key,
@@ -441,7 +559,18 @@ class Database:
                     (data.get("asin") or "").strip(),
                     data.get("shelf") or "to-read",
                     data.get("rating"),
+                    data.get("spice_rating"),
+                    data.get("tears_rating"),
+                    1 if data.get("would_reread") else 0,
+                    int(data.get("progress_pct") or 0),
+                    (data.get("date_started") or "").strip(),
                     (data.get("date_read") or "").strip(),
+                    int(data.get("reread_count") or 0),
+                    json.dumps(data.get("read_dates") or []),
+                    (data.get("dnf_type") or "").strip(),
+                    (data.get("dnf_reason") or "").strip(),
+                    (data.get("book_format") or "").strip(),
+                    json.dumps(data.get("custom_tags") or []),
                     (data.get("cover_url") or "").strip(),
                     (data.get("description") or "").strip(),
                     data.get("published_year"),
@@ -467,22 +596,79 @@ class Database:
         self,
         shelf: str | None = None,
         search: str | None = None,
+        sort: str | None = None,
+        tag: str | None = None,
+        book_format: str | None = None,
         limit: int = 500,
     ) -> list[dict[str, Any]]:
         query = "SELECT * FROM books WHERE 1=1"
         params: list[Any] = []
-        if shelf and shelf != "all":
+        if shelf == "downloaded":
+            query += " AND epub_path != ''"
+        elif shelf and shelf != "all":
             query += " AND shelf = ?"
             params.append(shelf)
+        if book_format:
+            query += " AND book_format = ?"
+            params.append(book_format.strip().lower())
+        if tag:
+            tag_like = f'%"{tag.strip()}"%'
+            query += " AND LOWER(custom_tags_json) LIKE LOWER(?)"
+            params.append(tag_like)
         if search:
             like = f"%{search.strip()}%"
-            query += " AND (title LIKE ? OR author LIKE ? OR genres_json LIKE ? OR tropes_json LIKE ? OR series_name LIKE ?)"
-            params.extend([like, like, like, like, like])
-        query += " ORDER BY updated_at DESC, id DESC LIMIT ?"
+            query += (
+                " AND (title LIKE ? OR author LIKE ? OR genres_json LIKE ? "
+                "OR tropes_json LIKE ? OR series_name LIKE ? OR notes LIKE ? "
+                "OR custom_tags_json LIKE ? OR dnf_reason LIKE ?)"
+            )
+            params.extend([like, like, like, like, like, like, like, like])
+
+        sort_clauses = {
+            "recent": "updated_at DESC, id DESC",
+            "rating_desc": "CASE WHEN rating IS NULL THEN 1 ELSE 0 END, rating DESC, updated_at DESC",
+            "spice_desc": "CASE WHEN spice_rating IS NULL THEN 1 ELSE 0 END, spice_rating DESC, rating DESC, updated_at DESC",
+            "date_read_desc": "CASE WHEN date_read = '' THEN 1 ELSE 0 END, date_read DESC, updated_at DESC",
+            "pages_asc": "CASE WHEN page_count IS NULL OR page_count <= 0 THEN 1 ELSE 0 END, page_count ASC, title ASC",
+            "pages_desc": "CASE WHEN page_count IS NULL OR page_count <= 0 THEN 1 ELSE 0 END, page_count DESC, title ASC",
+            "title_asc": "LOWER(title) ASC, id DESC",
+            "unrated": "CASE WHEN rating IS NULL THEN 0 ELSE 1 END, updated_at DESC",
+        }
+        order_by = sort_clauses.get((sort or "recent").strip().lower(), sort_clauses["recent"])
+        query += f" ORDER BY {order_by} LIMIT ?"
         params.append(limit)
         with self.connect() as conn:
             rows = conn.execute(query, params).fetchall()
             return [self._row_to_book(r) for r in rows]
+
+    def list_custom_tags(self) -> list[dict[str, Any]]:
+        """Return all custom tags across the library with book counts."""
+        counts: dict[str, int] = {}
+        display_names: dict[str, str] = {}
+        with self.connect() as conn:
+            rows = conn.execute("SELECT custom_tags_json FROM books WHERE custom_tags_json != '[]'").fetchall()
+        for row in rows:
+            try:
+                tags = json.loads(row["custom_tags_json"] or "[]")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(tags, list):
+                continue
+            seen: set[str] = set()
+            for t in tags:
+                cleaned = str(t or "").strip()
+                if not cleaned:
+                    continue
+                key = cleaned.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                counts[key] = counts.get(key, 0) + 1
+                display_names.setdefault(key, cleaned)
+        return [
+            {"tag": display_names[k], "count": c}
+            for k, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
 
     def trope_counts(self) -> dict[str, Any]:
         """Count library books per trope/genre tag, keyed by lowercased tag.
@@ -544,15 +730,44 @@ class Database:
                     return self._row_to_book(row)
         return None
 
+    def find_book_by_isbn(self, isbn: str) -> dict[str, Any] | None:
+        """Find a book by ISBN, ignoring punctuation/case differences."""
+        normalized = re.sub(r"[^0-9Xx]", "", isbn or "").upper()
+        if not normalized:
+            return None
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM books
+                WHERE REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?
+                LIMIT 1
+                """,
+                (normalized,),
+            ).fetchone()
+            return self._row_to_book(row) if row else None
+
     def update_book(self, book_id: int, patch: dict[str, Any]) -> dict[str, Any] | None:
         existing = self.get_book(book_id)
         if not existing:
             return None
         fields: list[str] = []
         params: list[Any] = []
-        for col in ("title", "author", "shelf", "date_read", "notes", "series_name", "cover_url", "original_cover_url"):
+        for col in (
+            "title",
+            "author",
+            "shelf",
+            "date_started",
+            "date_read",
+            "notes",
+            "series_name",
+            "cover_url",
+            "original_cover_url",
+            "dnf_type",
+            "dnf_reason",
+            "book_format",
+        ):
             if col in patch and patch[col] is not None:
-                val = patch[col].strip() if col == "series_name" and isinstance(patch[col], str) else patch[col]
+                val = patch[col].strip() if col in ("series_name", "dnf_type", "book_format") and isinstance(patch[col], str) else patch[col]
                 fields.append(f"{col} = ?")
                 params.append(val)
         if "series_position" in patch:
@@ -576,8 +791,34 @@ class Database:
             fields.append("series_total = ?")
             params.append(patch["series_total"])
         if "rating" in patch and patch["rating"] is not None:
+            r_val = round(float(patch["rating"]) * 2) / 2
             fields.append("rating = ?")
-            params.append(None if patch["rating"] == 0 else patch["rating"])
+            params.append(None if r_val <= 0 else r_val)
+        if "spice_rating" in patch and patch["spice_rating"] is not None:
+            s_val = int(patch["spice_rating"])
+            fields.append("spice_rating = ?")
+            params.append(None if s_val < 0 else max(0, min(5, s_val)))
+        if "tears_rating" in patch and patch["tears_rating"] is not None:
+            t_val = int(patch["tears_rating"])
+            fields.append("tears_rating = ?")
+            params.append(None if t_val < 0 else max(0, min(5, t_val)))
+        if "would_reread" in patch and patch["would_reread"] is not None:
+            fields.append("would_reread = ?")
+            params.append(1 if patch["would_reread"] else 0)
+        if "progress_pct" in patch and patch["progress_pct"] is not None:
+            fields.append("progress_pct = ?")
+            params.append(max(0, min(100, int(patch["progress_pct"]))))
+        if "reread_count" in patch and patch["reread_count"] is not None:
+            fields.append("reread_count = ?")
+            params.append(max(0, int(patch["reread_count"])))
+        if "read_dates" in patch and patch["read_dates"] is not None:
+            cleaned_dates = [str(d).strip() for d in patch["read_dates"] if str(d).strip()]
+            fields.append("read_dates_json = ?")
+            params.append(json.dumps(cleaned_dates))
+        if "custom_tags" in patch and patch["custom_tags"] is not None:
+            cleaned_tags = list(dict.fromkeys(str(t).strip() for t in patch["custom_tags"] if str(t).strip()))
+            fields.append("custom_tags_json = ?")
+            params.append(json.dumps(cleaned_tags))
         if "genres" in patch and patch["genres"] is not None:
             fields.append("genres_json = ?")
             params.append(json.dumps(patch["genres"]))
@@ -600,6 +841,62 @@ class Database:
         with self.connect() as conn:
             cur = conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
             return cur.rowcount > 0
+
+    def set_book_epub(self, book_id: int, epub_path: str) -> None:
+        """Point a book at its stored EPUB and refresh the save timestamp."""
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET epub_path = ?, epub_saved_at = ?, updated_at = ? WHERE id = ?",
+                (epub_path, now, now, book_id),
+            )
+
+    def clear_book_epub(self, book_id: int) -> None:
+        """Forget a book's stored EPUB without deleting the catalog record."""
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET epub_path = '', epub_saved_at = '', word_stats_json = '', updated_at = ? WHERE id = ?",
+                (now, book_id),
+            )
+
+    def get_book_word_stats(self, book_id: int) -> dict[str, Any] | None:
+        """Return stored EPUB word-frequency analysis for a book, if any."""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT word_stats_json FROM books WHERE id = ?",
+                (book_id,),
+            ).fetchone()
+            if not row:
+                return None
+            raw = (row["word_stats_json"] or "").strip()
+            if not raw:
+                return None
+            try:
+                parsed = json.loads(raw)
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:
+                return None
+
+    def set_book_word_stats(self, book_id: int, stats: dict[str, Any]) -> None:
+        """Persist EPUB word-frequency analysis JSON for a book."""
+        now = _now_iso()
+        payload = json.dumps(stats, ensure_ascii=False)
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET word_stats_json = ?, updated_at = ? WHERE id = ?",
+                (payload, now, book_id),
+            )
+
+    def epub_path_in_use(self, epub_path: str, exclude_book_id: int | None = None) -> bool:
+        """Whether another catalog record already uses this relative EPUB path."""
+        query = "SELECT 1 FROM books WHERE epub_path = ?"
+        params: list[Any] = [epub_path]
+        if exclude_book_id is not None:
+            query += " AND id != ?"
+            params.append(exclude_book_id)
+        with self.connect() as conn:
+            return conn.execute(query, params).fetchone() is not None
 
     def get_profile_prefs(self) -> tuple[dict[str, Any], str]:
         with self.connect() as conn:
@@ -842,6 +1139,7 @@ class Database:
                         "spice_level": payload.get("spice_level") or "any",
                         "length_pref": payload.get("length_pref") or "any",
                         "avoid_warnings": payload.get("avoid_warnings") or [],
+                        "avoid_tropes": payload.get("avoid_tropes") or [],
                         "standalone_only": bool(payload.get("standalone_only", False)),
                         "completed_series_only": bool(payload.get("completed_series_only", False)),
                         "created_at": r["created_at"],
@@ -876,6 +1174,7 @@ class Database:
                 "spice_level": p.get("spice_level") or "any",
                 "length_pref": p.get("length_pref") or "any",
                 "avoid_warnings": p.get("avoid_warnings") or [],
+                "avoid_tropes": p.get("avoid_tropes") or [],
                 "standalone_only": bool(p.get("standalone_only", False)),
                 "completed_series_only": bool(p.get("completed_series_only", False)),
                 "created_at": row["created_at"],
@@ -1477,6 +1776,411 @@ class Database:
                 (request_id,),
             ).fetchone()
             return dict(row) if row else None
+
+    @staticmethod
+    def _row_to_recommendation_job(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "status": row["status"],
+            "stage": row["stage"],
+            "stage_message": row["stage_message"],
+            "request": json.loads(row["request_json"] or "{}"),
+            "provider_used": row["provider_used"],
+            "warning": row["warning"],
+            "recommendations": json.loads(row["recommendations_json"] or "[]"),
+            "enriched_count": int(row["enriched_count"] or 0),
+            "total_count": int(row["total_count"] or 0),
+            "recommendation_id": row["recommendation_id"],
+            "error": row["error"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def create_recommendation_job(
+        self,
+        job_id: str,
+        req: dict[str, Any],
+        *,
+        stage_message: str = "Starting search…",
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO recommendation_jobs (
+                    id, status, stage, stage_message, request_json,
+                    provider_used, warning, recommendations_json,
+                    enriched_count, total_count, recommendation_id, error,
+                    created_at, updated_at
+                ) VALUES (?, 'queued', 'queued', ?, ?, '', '', '[]', 0, 0, NULL, '', ?, ?)
+                """,
+                (job_id, stage_message, json.dumps(req), now, now),
+            )
+            # Keep the jobs table tidy (retain most recent 30 jobs)
+            conn.execute(
+                """
+                DELETE FROM recommendation_jobs
+                WHERE id NOT IN (
+                    SELECT id FROM recommendation_jobs
+                    ORDER BY created_at DESC LIMIT 30
+                )
+                """
+            )
+            row = conn.execute(
+                "SELECT * FROM recommendation_jobs WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+            return self._row_to_recommendation_job(row)
+
+    def get_recommendation_job(self, job_id: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM recommendation_jobs WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+            return self._row_to_recommendation_job(row) if row else None
+
+    def get_latest_active_recommendation_job(self) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM recommendation_jobs
+                WHERE status IN ('queued', 'running', 'enriching')
+                ORDER BY created_at DESC LIMIT 1
+                """
+            ).fetchone()
+            return self._row_to_recommendation_job(row) if row else None
+
+    def list_active_recommendation_jobs(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM recommendation_jobs
+                WHERE status IN ('queued', 'running', 'enriching')
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
+            return [self._row_to_recommendation_job(r) for r in rows]
+
+    def update_recommendation_job(
+        self,
+        job_id: str,
+        *,
+        status: str | None = None,
+        stage: str | None = None,
+        stage_message: str | None = None,
+        provider_used: str | None = None,
+        warning: str | None = None,
+        recommendations: list[dict[str, Any]] | None = None,
+        enriched_count: int | None = None,
+        total_count: int | None = None,
+        recommendation_id: int | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any] | None:
+        fields: dict[str, Any] = {}
+        if status is not None:
+            fields["status"] = status
+        if stage is not None:
+            fields["stage"] = stage
+        if stage_message is not None:
+            fields["stage_message"] = stage_message
+        if provider_used is not None:
+            fields["provider_used"] = provider_used
+        if warning is not None:
+            fields["warning"] = warning
+        if recommendations is not None:
+            fields["recommendations_json"] = json.dumps(recommendations)
+        if enriched_count is not None:
+            fields["enriched_count"] = int(enriched_count)
+        if total_count is not None:
+            fields["total_count"] = int(total_count)
+        if recommendation_id is not None:
+            fields["recommendation_id"] = recommendation_id
+        if error is not None:
+            fields["error"] = error
+        if not fields:
+            return self.get_recommendation_job(job_id)
+        fields["updated_at"] = _now_iso()
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        vals = list(fields.values()) + [job_id]
+        with self.connect() as conn:
+            conn.execute(f"UPDATE recommendation_jobs SET {cols} WHERE id = ?", vals)
+            row = conn.execute(
+                "SELECT * FROM recommendation_jobs WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+            return self._row_to_recommendation_job(row) if row else None
+
+    def add_swipe_pool_cards(
+        self, cards: list[dict[str, Any]], provider_used: str = ""
+    ) -> int:
+        if not cards:
+            return 0
+        now = _now_iso()
+        added = 0
+        with self.connect() as conn:
+            for card in cards:
+                title = str(card.get("title") or "").strip()
+                author = str(card.get("author") or "").strip()
+                if not title:
+                    continue
+                nk = normalize_key(title, author)
+                conn.execute(
+                    """
+                    INSERT INTO swipe_pool (norm_key, card_json, provider_used, created_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(norm_key) DO UPDATE SET
+                        card_json = excluded.card_json,
+                        provider_used = excluded.provider_used,
+                        created_at = excluded.created_at
+                    """,
+                    (nk, json.dumps(card), provider_used, now),
+                )
+                added += 1
+            # Keep pool bounded to the 36 freshest cards
+            conn.execute(
+                """
+                DELETE FROM swipe_pool
+                WHERE id NOT IN (
+                    SELECT id FROM swipe_pool ORDER BY created_at DESC, id DESC LIMIT 36
+                )
+                """
+            )
+        return added
+
+    def list_swipe_pool_cards(self, limit: int = 36) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, norm_key, card_json, provider_used, created_at
+                FROM swipe_pool
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                try:
+                    card = json.loads(r["card_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(card, dict) and card.get("title"):
+                    out.append(
+                        {
+                            "id": r["id"],
+                            "norm_key": r["norm_key"],
+                            "card": card,
+                            "provider_used": r["provider_used"] or "",
+                            "created_at": r["created_at"],
+                        }
+                    )
+            return out
+
+    def prune_swipe_pool(
+        self,
+        *,
+        max_age_hours: float = 48.0,
+        exclude_keys: set[str] | None = None,
+    ) -> int:
+        from datetime import timedelta
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+        removed = 0
+        with self.connect() as conn:
+            cur = conn.execute("DELETE FROM swipe_pool WHERE created_at < ?", (cutoff,))
+            removed += cur.rowcount or 0
+            if exclude_keys:
+                rows = conn.execute("SELECT id, norm_key FROM swipe_pool").fetchall()
+                to_del = [(r["id"],) for r in rows if r["norm_key"] in exclude_keys]
+                if to_del:
+                    conn.executemany("DELETE FROM swipe_pool WHERE id = ?", to_del)
+                    removed += len(to_del)
+        return removed
+
+    # ---------- Clippings for a specific book ----------
+
+    def list_clippings_for_book(self, title: str, author: str = "", limit: int = 20) -> list[dict[str, Any]]:
+        """Return Kindle highlights matching a specific book title."""
+        clean_title = (title or "").strip()
+        if not clean_title:
+            return []
+        like_title = f"%{clean_title}%"
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, book_title, book_author, quote, metadata_line, created_at
+                FROM clippings
+                WHERE LOWER(book_title) LIKE LOWER(?)
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (like_title, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    # ---------- Release Radar Alerts ----------
+
+    @staticmethod
+    def _row_to_release_alert(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "alert_type": row["alert_type"],
+            "title": row["title"],
+            "author": row["author"],
+            "isbn": row["isbn"],
+            "cover_url": row["cover_url"],
+            "release_date": row["release_date"],
+            "published_year": row["published_year"],
+            "series_name": row["series_name"],
+            "series_position": row["series_position"],
+            "trigger_label": row["trigger_label"],
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_release_alert(self, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """Insert a release alert if unseen; update metadata without reviving dismissed/added alerts."""
+        title = (data.get("title") or "").strip()
+        author = (data.get("author") or "").strip()
+        alert_type = data.get("alert_type") or "author_new"
+        dedup_key = f"{alert_type}::{normalize_key(title, author)}"
+        now = _now_iso()
+
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM release_alerts WHERE dedup_key = ?", (dedup_key,)
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE release_alerts SET
+                        isbn = COALESCE(NULLIF(?, ''), isbn),
+                        cover_url = COALESCE(NULLIF(?, ''), cover_url),
+                        release_date = COALESCE(NULLIF(?, ''), release_date),
+                        published_year = COALESCE(?, published_year),
+                        series_name = COALESCE(NULLIF(?, ''), series_name),
+                        series_position = COALESCE(?, series_position),
+                        trigger_label = COALESCE(NULLIF(?, ''), trigger_label),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        (data.get("isbn") or "").strip(),
+                        (data.get("cover_url") or "").strip(),
+                        (data.get("release_date") or "").strip(),
+                        data.get("published_year"),
+                        (data.get("series_name") or "").strip(),
+                        data.get("series_position"),
+                        (data.get("trigger_label") or "").strip(),
+                        now,
+                        existing["id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM release_alerts WHERE id = ?", (existing["id"],)
+                ).fetchone()
+                return self._row_to_release_alert(row), False
+
+            cur = conn.execute(
+                """
+                INSERT INTO release_alerts (
+                    dedup_key, alert_type, title, author, isbn, cover_url,
+                    release_date, published_year, series_name, series_position,
+                    trigger_label, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)
+                """,
+                (
+                    dedup_key,
+                    alert_type,
+                    title,
+                    author,
+                    (data.get("isbn") or "").strip(),
+                    (data.get("cover_url") or "").strip(),
+                    (data.get("release_date") or "").strip(),
+                    data.get("published_year"),
+                    (data.get("series_name") or "").strip(),
+                    data.get("series_position"),
+                    (data.get("trigger_label") or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM release_alerts WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_release_alert(row), True
+
+    def list_release_alerts(self, include_dismissed: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+        query = "SELECT * FROM release_alerts"
+        params: list[Any] = []
+        if not include_dismissed:
+            query += " WHERE status IN ('new', 'seen')"
+        query += (
+            " ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'seen' THEN 1 ELSE 2 END, "
+            "CASE alert_type WHEN 'series_next' THEN 0 ELSE 1 END, "
+            "release_date DESC, created_at DESC LIMIT ?"
+        )
+        params.append(limit)
+        with self.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [self._row_to_release_alert(r) for r in rows]
+
+    def get_release_alert(self, alert_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM release_alerts WHERE id = ?", (alert_id,)).fetchone()
+            return self._row_to_release_alert(row) if row else None
+
+    def count_unread_release_alerts(self) -> int:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM release_alerts WHERE status = 'new'"
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
+
+    def mark_release_alerts_seen(self) -> int:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE release_alerts SET status = 'seen', updated_at = ? WHERE status = 'new'",
+                (now,),
+            )
+            return cur.rowcount or 0
+
+    def update_release_alert_status(self, alert_id: int, status: str) -> dict[str, Any] | None:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE release_alerts SET status = ?, updated_at = ? WHERE id = ?",
+                (status, now, alert_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM release_alerts WHERE id = ?", (alert_id,)).fetchone()
+            return self._row_to_release_alert(row) if row else None
+
+    def reconcile_release_alerts_with_library(self) -> int:
+        """Mark any active release alerts as 'added' if the book is now in the library."""
+        now = _now_iso()
+        with self.connect() as conn:
+            lib_rows = conn.execute("SELECT title, author, norm_key FROM books").fetchall()
+            lib_keys = {r["norm_key"] for r in lib_rows}
+            lib_titles = {re.sub(r"[^a-z0-9]+", " ", (r["title"] or "").lower()).strip() for r in lib_rows if r["title"]}
+            alerts = conn.execute(
+                "SELECT id, title, author FROM release_alerts WHERE status IN ('new', 'seen')"
+            ).fetchall()
+            updated = 0
+            for a in alerts:
+                nk = normalize_key(a["title"], a["author"])
+                nt = re.sub(r"[^a-z0-9]+", " ", (a["title"] or "").lower()).strip()
+                if nk in lib_keys or (nt and nt in lib_titles):
+                    conn.execute(
+                        "UPDATE release_alerts SET status = 'added', updated_at = ? WHERE id = ?",
+                        (now, a["id"]),
+                    )
+                    updated += 1
+            return updated
 
 
 def get_effective_setting(db: Database, key: str) -> Any:

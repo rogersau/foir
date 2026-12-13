@@ -15,8 +15,11 @@
   <link rel="stylesheet" href="/static/styles.css?v=6" />
   <script>
     (function () {
-      var saved = localStorage.getItem("foir-theme");
-      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      var saved = null;
+      try { saved = localStorage.getItem("foir-theme"); } catch (e) {}
+      var theme = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.getElementById("theme-color-meta");
       if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
@@ -144,7 +147,7 @@
             </div>
             <div class="field-group">
               <label class="field-label">Gemini Model</label>
-              <input type="text" id="set-gemini-model" placeholder="gemini-2.0-flash" />
+              <input type="text" id="set-gemini-model" placeholder="gemini-flash-lite-latest" />
             </div>
           </div>
           <div class="two-col">
@@ -341,6 +344,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/admin.js?v=2"></script>
+  <script src="/static/admin.js?v=3"></script>
 </body>
 </html>

@@ -403,3 +403,64 @@ def test_enrich_skips_attempted_and_partial_books(tmp_path: Path, monkeypatch) -
     assert r4["checked"] == 2
     assert r4["remaining"] == 0
     assert seen == ["Book A", "Book B"]
+
+
+def test_catalog_search_annotates_library_status_and_limit(tmp_path: Path, monkeypatch) -> None:
+    test_db = Database(db_path=tmp_path / "catalog_search_test.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    client = TestClient(main_module.app)
+
+    saved_book, _ = test_db.upsert_book(
+        {
+            "title": "Fourth Wing",
+            "author": "Rebecca Yarros",
+            "isbn": "9781649374042",
+            "shelf": "to-read",
+        }
+    )
+
+    seen_limits: list[int] = []
+
+    async def fake_search_catalog(query: str, limit: int = 8):
+        seen_limits.append(limit)
+        return [
+            {
+                "title": "Fourth Wing",
+                "author": "Rebecca Yarros",
+                "isbn": "9781649374042",
+                "published_year": 2023,
+                "page_count": 500,
+                "cover_url": "",
+                "description": "Dragons and war college.",
+                "genres": ["Fantasy"],
+            },
+            {
+                "title": "Iron Flame",
+                "author": "Rebecca Yarros",
+                "isbn": "9781649374172",
+                "published_year": 2023,
+                "page_count": 623,
+                "cover_url": "",
+                "description": "Sequel.",
+                "genres": ["Fantasy"],
+            },
+        ][:limit]
+
+    monkeypatch.setattr(main_module, "search_catalog", fake_search_catalog)
+
+    resp = client.get("/api/catalog/search", params={"q": "Rebecca Yarros", "limit": 10})
+    assert resp.status_code == 200
+    assert seen_limits == [10]
+    hits = resp.json()
+    assert len(hits) == 2
+
+    fw = hits[0]
+    assert fw["title"] == "Fourth Wing"
+    assert fw["library_book_id"] == saved_book["id"]
+    assert fw["library_shelf"] == "to-read"
+    assert fw["has_epub"] is False
+
+    iron = hits[1]
+    assert iron["title"] == "Iron Flame"
+    assert "library_book_id" not in iron
+    assert "library_shelf" not in iron

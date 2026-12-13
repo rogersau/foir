@@ -27,7 +27,7 @@ Query parameters (all optional individually; at least one identifier required):
 | `isbn`   | string | alternative to `code`  | Alias of `code` for ISBNs. Hyphens allowed. |
 | `id`     | string | alternative to `code`  | Alias of `code`. |
 | `source` | string | no                     | Pin to one server source id. Discover ids via `GET /api/sources`; omit to let the server choose. Do not hardcode ids you have not discovered. |
-| `save`   | bool   | no, default `false`    | If `true`, server also stores the file in its library dir. Clients normally leave this `false` and save the response body themselves. |
+| `save`   | bool   | no, default `false`    | If `true`, server stores the file in its library dir and links it to a catalog record (creating a `to-read` record when needed). Responses include `X-FOIR-Saved`, `X-FOIR-Book-Id`, and `X-FOIR-Library-Filename`. Clients normally leave this `false` and save the response body themselves. |
 | `exclude` | string, repeatable | no          | Candidate keys to skip — values of the `X-FOIR-Candidate` response header, percent-decoded. Repeat the param to skip several. Use this to fetch the *next* candidate ("try another") without re-downloading one the user already rejected. Excluded candidates do not count toward the per-source download cap. |
 
 At least one of `title`, `code`, `isbn`, `id` must be non-empty.
@@ -62,6 +62,10 @@ The response body **is the EPUB file itself** (not JSON).
 | `X-FOIR-Epub-Creator` | Percent-encoded author read from inside the EPUB (may be absent) |
 | `X-FOIR-Option-Label` | Percent-encoded source label for this candidate (may be absent) |
 | `X-FOIR-Option-Details` | Percent-encoded source-supplied description (e.g. year/size; may be absent) |
+| `X-FOIR-Saved` | `1` when `save=true` and the file was kept, `0` if saving failed (may be absent) |
+| `X-FOIR-Book-Id` | Catalog record the saved EPUB is linked to (when `X-FOIR-Saved: 1`) |
+| `X-FOIR-Library-Filename` | Percent-encoded filename under the server's books directory |
+| `X-FOIR-Save-Error` | Percent-encoded reason the local copy could not be saved |
 
 Percent-encoded headers: apply `urllib.parse.unquote` (or `decodeURIComponent`) before display—and before sending a candidate key back as `exclude`.
 

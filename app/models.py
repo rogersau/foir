@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 ShelfType = Literal["read", "to-read", "currently-reading", "dnf", "dismissed"]
+DnfType = Literal["", "soft", "hard"]
+BookFormatType = Literal["", "kindle", "physical", "audiobook", "library"]
 
 
 class BookCreate(BaseModel):
@@ -15,8 +17,19 @@ class BookCreate(BaseModel):
     isbn: str = ""
     asin: str = ""
     shelf: ShelfType = "to-read"
-    rating: int | None = Field(default=None, ge=1, le=5)
+    rating: float | None = Field(default=None, ge=0.5, le=5.0)
+    spice_rating: int | None = Field(default=None, ge=0, le=5)
+    tears_rating: int | None = Field(default=None, ge=0, le=5)
+    would_reread: bool = False
+    progress_pct: int = Field(default=0, ge=0, le=100)
+    date_started: str = ""
     date_read: str = ""
+    reread_count: int = Field(default=0, ge=0)
+    read_dates: list[str] = Field(default_factory=list)
+    dnf_type: DnfType = ""
+    dnf_reason: str = ""
+    book_format: BookFormatType = ""
+    custom_tags: list[str] = Field(default_factory=list)
     cover_url: str = ""
     description: str = ""
     published_year: int | None = None
@@ -35,8 +48,19 @@ class BookUpdate(BaseModel):
     title: str | None = None
     author: str | None = None
     shelf: ShelfType | None = None
-    rating: int | None = Field(default=None, ge=0, le=5)
+    rating: float | None = Field(default=None, ge=0.0, le=5.0)
+    spice_rating: int | None = Field(default=None, ge=-1, le=5)
+    tears_rating: int | None = Field(default=None, ge=-1, le=5)
+    would_reread: bool | None = None
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
+    date_started: str | None = None
     date_read: str | None = None
+    reread_count: int | None = Field(default=None, ge=0)
+    read_dates: list[str] | None = None
+    dnf_type: DnfType | None = None
+    dnf_reason: str | None = None
+    book_format: BookFormatType | None = None
+    custom_tags: list[str] | None = None
     notes: str | None = None
     tropes: list[str] | None = None
     genres: list[str] | None = None
@@ -64,8 +88,19 @@ class BookOut(BaseModel):
     isbn: str
     asin: str
     shelf: ShelfType
-    rating: int | None
+    rating: float | None
+    spice_rating: int | None = None
+    tears_rating: int | None = None
+    would_reread: bool = False
+    progress_pct: int = 0
+    date_started: str = ""
     date_read: str
+    reread_count: int = 0
+    read_dates: list[str] = Field(default_factory=list)
+    dnf_type: str = ""
+    dnf_reason: str = ""
+    book_format: str = ""
+    custom_tags: list[str] = Field(default_factory=list)
     cover_url: str
     original_cover_url: str = ""
     description: str
@@ -79,8 +114,34 @@ class BookOut(BaseModel):
     series_position: float | None = None
     series_id: int | None = None
     series_total: int | None = None
+    has_epub: bool = False
+    epub_filename: str = ""
+    epub_saved_at: str = ""
     created_at: str
     updated_at: str
+
+
+class ReleaseAlertOut(BaseModel):
+    id: int
+    alert_type: Literal["series_next", "author_new"]
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    release_date: str = ""
+    published_year: int | None = None
+    series_name: str = ""
+    series_position: float | None = None
+    trigger_label: str = ""
+    status: Literal["new", "seen", "dismissed", "added"] = "new"
+    created_at: str
+    updated_at: str
+
+
+class ReleaseRadarStatusOut(BaseModel):
+    unread_count: int = 0
+    last_checked_at: str = ""
+    alerts: list[ReleaseAlertOut] = Field(default_factory=list)
 
 
 class TasteProfilePreferences(BaseModel):
@@ -114,11 +175,13 @@ class RecommendationRequest(BaseModel):
     spice_level: str = "any"
     length_pref: str = "any"
     avoid_warnings: list[str] = Field(default_factory=list)
+    avoid_tropes: list[str] = Field(default_factory=list)
     standalone_only: bool = False
     completed_series_only: bool = False
     new_releases_only: bool = False
     use_taste_profile: bool = True
     count: int = Field(default=6, ge=1, le=12)
+    exclude_titles: list[str] = Field(default_factory=list)
 
 
 class TbrPickRequest(BaseModel):
@@ -140,6 +203,7 @@ class SavedMoodCreate(BaseModel):
     spice_level: str = "any"
     length_pref: str = "any"
     avoid_warnings: list[str] = Field(default_factory=list)
+    avoid_tropes: list[str] = Field(default_factory=list)
     standalone_only: bool = False
     completed_series_only: bool = False
 
@@ -174,6 +238,7 @@ class BookRecommendation(BaseModel):
     genres: list[str] = Field(default_factory=list)
     verified: bool = False
     sources: list[SourceOption] = Field(default_factory=list)
+    enriching: bool = False
 
 
 class RecommendationResponse(BaseModel):
@@ -181,6 +246,28 @@ class RecommendationResponse(BaseModel):
     recommendations: list[BookRecommendation]
     warning: str = ""
     recommendation_id: int | None = None
+
+
+RecommendationJobStatus = Literal[
+    "queued", "running", "enriching", "completed", "failed", "cancelled"
+]
+
+
+class RecommendationJobOut(BaseModel):
+    id: str
+    status: RecommendationJobStatus
+    stage: str = "queued"
+    stage_message: str = ""
+    request: dict = Field(default_factory=dict)
+    provider_used: str = ""
+    warning: str = ""
+    recommendations: list[BookRecommendation] = Field(default_factory=list)
+    enriched_count: int = 0
+    total_count: int = 0
+    recommendation_id: int | None = None
+    error: str = ""
+    created_at: str
+    updated_at: str
 
 
 class RecommendationFeedbackCreate(BaseModel):
@@ -192,12 +279,73 @@ class RecommendationFeedbackCreate(BaseModel):
     book: dict = Field(default_factory=dict)
 
 
+class SwipeVote(BaseModel):
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    decision: Literal["yes", "no", "super"]
+    tropes: list[str] = Field(default_factory=list)
+    vibe: str = ""
+    spice_level: str = ""
+
+
+class SwipeCard(BaseModel):
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    quote: str = ""
+    blurb: str = ""
+    tropes: list[str] = Field(default_factory=list)
+    vibe: str = ""
+    spice_level: str = "any"
+    published_year: int | None = None
+    page_count: int | None = None
+    verified: bool = False
+
+
+class SwipeDeckRequest(BaseModel):
+    votes: list[SwipeVote] = Field(default_factory=list)
+    pinned_tropes: list[str] = Field(default_factory=list)
+    vetoed_tropes: list[str] = Field(default_factory=list)
+    exclude_titles: list[str] = Field(default_factory=list)
+    count: int = Field(default=6, ge=2, le=10)
+
+
+class SwipeDeckResponse(BaseModel):
+    provider_used: str
+    cards: list[SwipeCard] = Field(default_factory=list)
+    warning: str = ""
+
+
+class SwipeSynthesizeRequest(BaseModel):
+    votes: list[SwipeVote] = Field(..., min_length=1)
+    pinned_tropes: list[str] = Field(default_factory=list)
+    vetoed_tropes: list[str] = Field(default_factory=list)
+
+
+class SwipeMoodProfileOut(BaseModel):
+    provider_used: str
+    suggested_name: str
+    vibe_summary: str
+    tropes: list[str] = Field(default_factory=list)
+    avoid_tropes: list[str] = Field(default_factory=list)
+    avoid_warnings: list[str] = Field(default_factory=list)
+    mood_prompt: str = ""
+    spice_level: str = "any"
+    length_pref: str = "any"
+    similar_books: list[str] = Field(default_factory=list)
+    similar_authors: list[str] = Field(default_factory=list)
+    standalone_only: bool = False
+    completed_series_only: bool = False
+
+
 class ImportResult(BaseModel):
     source: str
     imported: int
     updated: int
     skipped: int
     total_seen: int
+    linked: int = 0
     sample_titles: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 

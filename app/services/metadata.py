@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import html
 import re
 from datetime import datetime
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.services.matching import normalize_text, token_set
 
 USER_AGENT = "FOIR-Book-Finder/1.0 (https://github.com/local/foir)"
 
@@ -26,6 +28,91 @@ def _extract_year(raw: Any) -> int | None:
 
 def _clean_isbn(raw: str) -> str:
     return re.sub(r"[^0-9Xx]", "", raw or "")
+
+
+def _canonical_title(text: str) -> str:
+    """Normalized title with a leading article removed, so 'The Dune' == 'Dune'."""
+    norm = normalize_text(text)
+    for article in ("the ", "a ", "an "):
+        if norm.startswith(article):
+            return norm[len(article) :]
+    return norm
+
+
+def _titles_match(requested: str, found: str) -> bool:
+    """True when a catalog title plausibly is the requested title.
+
+    Tolerates leading articles and subtitle/series suffixes, but not a
+    genuinely different title that merely shares the first word (so a
+    search for "Dune" cannot borrow "Dune Messiah"'s cover).
+    """
+    req_raw = (requested or "").strip().lower()
+    found_raw = (found or "").strip().lower()
+    if not req_raw or not found_raw:
+        return False
+
+    req_norm = _canonical_title(requested)
+    found_norm = _canonical_title(found)
+    if req_norm == found_norm:
+        return True
+
+    # An explicitly separated subtitle/series suffix is the same work.
+    if found_raw.startswith(req_raw):
+        remainder = found_raw[len(req_raw) :].lstrip()
+        if remainder[:1] in ":(-–—" or remainder.startswith("- "):
+            return True
+
+    req_tokens, found_tokens = token_set(requested), token_set(found)
+    if (
+        req_tokens
+        and found_tokens
+        and (req_tokens <= found_tokens or found_tokens <= req_tokens)
+        and min(len(req_tokens), len(found_tokens)) >= 2
+    ):
+        return True
+
+    return difflib.SequenceMatcher(None, req_norm, found_norm).ratio() >= 0.9
+
+
+def _authors_match(requested: str, found: str) -> bool:
+    """Author is a soft signal: catalogs add co-authors or initials.
+
+    Token overlap only — character similarity would confuse relatives who
+    share a surname (Frank Herbert vs Brian Herbert).
+    """
+    if not requested.strip() or not found.strip():
+        return True
+    req_tokens, found_tokens = token_set(requested), token_set(found)
+    if not req_tokens or not found_tokens:
+        return True
+    overlap = len(req_tokens & found_tokens) / min(len(req_tokens), len(found_tokens))
+    if overlap >= 0.8:
+        return True
+    # Spelling/spacing variants of the same name ("Le Guin" vs "LeGuin").
+    return (
+        difflib.SequenceMatcher(
+            None, normalize_text(requested), normalize_text(found)
+        ).ratio()
+        >= 0.9
+    )
+
+
+def _is_same_work(
+    title: str,
+    author: str,
+    found_title: str,
+    found_author: str,
+    *,
+    requested_isbn: str = "",
+    found_isbns: tuple[str, ...] | list[str] = (),
+) -> bool:
+    """Decide whether a catalog hit is the requested book, not just any hit."""
+    cleaned = _clean_isbn(requested_isbn)
+    if cleaned and cleaned in {_clean_isbn(str(i)) for i in found_isbns if i}:
+        return True
+    if not title.strip():
+        return True  # ISBN/code-only lookup: the query itself is the identifier
+    return _titles_match(title, found_title) and _authors_match(author, found_author)
 
 
 def clean_blurb(raw: Any, max_len: int = 900) -> str:
@@ -122,10 +209,33 @@ async def lookup_google_books(
         if not items:
             return None
 
+        def _info(item: dict[str, Any]) -> dict[str, Any]:
+            return item.get("volumeInfo") or {}
+
+        # Only accept a volume that is actually the requested book; a
+        # partial query can return a same-title-by-someone-else hit.
+        matching = [
+            it
+            for it in items
+            if _is_same_work(
+                title,
+                author,
+                _info(it).get("title") or "",
+                ", ".join(_info(it).get("authors") or []),
+                requested_isbn=cleaned_isbn,
+                found_isbns=[
+                    str(i.get("identifier") or "")
+                    for i in _info(it).get("industryIdentifiers") or []
+                ],
+            )
+        ]
+        if not matching:
+            return None
+
         # Prefer an item that actually has a description
         chosen = next(
-            (it for it in items if (it.get("volumeInfo") or {}).get("description")),
-            items[0],
+            (it for it in matching if _info(it).get("description")),
+            matching[0],
         )
         info = chosen.get("volumeInfo") or {}
         found_isbn = ""
@@ -196,7 +306,23 @@ async def lookup_open_library(
         docs = resp.json().get("docs") or []
         if not docs:
             return None
-        doc = docs[0]
+        doc = next(
+            (
+                d
+                for d in docs
+                if _is_same_work(
+                    title,
+                    author,
+                    d.get("title") or "",
+                    ", ".join(d.get("author_name") or []),
+                    requested_isbn=cleaned_isbn,
+                    found_isbns=d.get("isbn") or [],
+                )
+            ),
+            None,
+        )
+        if not doc:
+            return None
         cover_i = doc.get("cover_i")
         cover_url = (
             f"https://covers.openlibrary.org/b/id/{cover_i}-M.jpg"

@@ -17,24 +17,27 @@
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=22" />
   <script>
     (function () {
-      var saved = localStorage.getItem("foir-theme");
-      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      var saved = null;
+      try { saved = localStorage.getItem("foir-theme"); } catch (e) {}
+      var theme = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.getElementById("theme-color-meta");
       if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
 
-      var validTabs = { discover: 1, shelves: 1, profile: 1, settings: 1 };
+      var validTabs = { swipe: 1, discover: 1, shelves: 1, profile: 1, settings: 1 };
       var hashTab = (window.location.hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
       var savedTab = null;
       try { savedTab = localStorage.getItem("foir-active-tab"); } catch (e) {}
       // Import History now lives inside Preferences; keep old links/bookmarks working.
       if (hashTab === "import") hashTab = "settings";
       if (savedTab === "import") savedTab = "settings";
-      var initialTab = validTabs[hashTab] ? hashTab : (validTabs[savedTab] ? savedTab : "discover");
-      if (initialTab !== "discover") {
+      var initialTab = validTabs[hashTab] ? hashTab : (validTabs[savedTab] ? savedTab : "swipe");
+      if (initialTab !== "swipe") {
         document.documentElement.setAttribute("data-initial-tab", initialTab);
       }
     })();
@@ -60,7 +63,11 @@
 
       <div class="header-controls">
         <nav class="nav-tabs" role="tablist">
-          <button class="nav-tab active" data-tab="discover" role="tab">
+          <button class="nav-tab active" data-tab="swipe" role="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4.5" width="12" height="15" rx="2"/><path d="M4 7.5v10a2 2 0 0 0 2 2h9"/><path d="M9.5 11.5h5M9.5 14.5h3.5"/></svg>
+            <span class="tab-long">Mood Swipe</span><span class="tab-short">Swipe</span>
+          </button>
+          <button class="nav-tab" data-tab="discover" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
             <span class="tab-long">Find a Book</span><span class="tab-short">Find</span>
           </button>
@@ -78,6 +85,11 @@
             <span class="tab-long">Preferences</span><span class="tab-short">Prefs</span>
           </button>
         </nav>
+        <button type="button" class="theme-toggle release-radar-trigger" id="open-release-radar-btn" title="New releases from your series &amp; favorite authors" aria-label="Release alerts">
+          <span aria-hidden="true">🔔</span>
+          <span class="release-radar-btn-label">Releases</span>
+          <span class="badge release-radar-badge hidden" id="release-radar-badge">0</span>
+        </button>
         <button type="button" class="theme-toggle change-req-trigger" id="open-change-request-btn" title="Describe a change or new feature for FOIR" aria-label="Request a change">
           <span aria-hidden="true">✎</span>
           <span id="change-request-btn-label">Request</span>
@@ -91,8 +103,8 @@
   </header>
 
   <main class="container">
-    <!-- ==================== DISCOVER TAB ==================== -->
-    <section id="tab-discover" class="tab-panel active">
+    <!-- ==================== MOOD SWIPE TAB (HOME) ==================== -->
+    <section id="tab-swipe" class="tab-panel active">
       <!-- Optional Christmas / Personal Dedication Card -->
       <div id="gift-card" class="gift-card hidden">
         <div class="gift-card-top">
@@ -116,15 +128,266 @@
         <div class="clipping-source" id="clipping-quote-source"></div>
       </div>
 
+      <div class="swipe-shell swipe-dust-jacket">
+        <!-- Bookmark ribbon pinned to the top-right edge -->
+        <button
+          type="button"
+          id="swipe-ribbon-btn"
+          class="swipe-ribbon"
+          title="Swipe at least 3 books, then tap to reveal &amp; save your mood profile"
+          aria-live="polite"
+        >
+          <span class="swipe-ribbon-num" id="swipe-ribbon-count">0</span>
+          <span class="swipe-ribbon-state" id="swipe-ribbon-state">of 3</span>
+          <span class="swipe-ribbon-star" aria-hidden="true">✦</span>
+        </button>
+
+        <div id="swipe-warning" class="banner banner-info hidden"></div>
+
+        <!-- Swipe Stage (Option B: The Dust Jacket) -->
+        <div id="swipe-stage" class="dj-stage-root">
+          <div class="dj-top-bar">
+            <span class="dj-top-left">
+              <span class="swipe-live-dot" aria-hidden="true"></span>
+              <span id="swipe-card-counter">Card 1</span>
+            </span>
+            <span class="dj-top-cue" id="swipe-flip-hint">↻ Tap cover for blurb</span>
+          </div>
+
+          <div id="swipe-loading" class="loading-box swipe-loading">
+            <div class="spinner"></div>
+            <p id="swipe-loading-text">Pulling a stack of books &amp; quotes to read your mood…</p>
+          </div>
+
+          <div id="swipe-deck-area" class="dj-deck-area hidden">
+            <!-- Tilted Dust Jacket stack (active + next-book peek) -->
+            <div id="swipe-deck" class="dj-deck" aria-live="polite"></div>
+
+            <!-- Book title, vibe, metadata, wrapped tropes -->
+            <div id="swipe-meta-below" class="dj-meta-below"></div>
+
+            <!-- Live 1-line mood signal -->
+            <div id="swipe-signal-line" class="dj-signal-line hidden"></div>
+
+            <!-- Ergonomic thumb-zone dock -->
+            <div class="dj-dock">
+              <button type="button" class="dj-big dj-pass-btn" id="swipe-no-btn" title="Not tonight (Left arrow)">
+                <span aria-hidden="true">✕</span>
+                <small>Pass</small>
+              </button>
+
+              <div class="dj-mid">
+                <div class="dj-mid-pair">
+                  <button type="button" class="dj-mini" id="swipe-undo-btn" title="Undo last swipe (Z)" disabled>
+                    <span class="g" aria-hidden="true">↩</span>Undo
+                  </button>
+                  <button type="button" class="dj-mini dj-mini-save" id="swipe-super-btn" title="Love this vibe &amp; save to TBR (Up arrow)">
+                    <span class="g" aria-hidden="true">★</span>Save TBR
+                  </button>
+                </div>
+                <div class="dj-sub-links">
+                  <button type="button" class="link-btn" id="swipe-already-read-btn" title="Add to your Read shelf and skip">Already read</button>
+                  <span class="muted" aria-hidden="true">·</span>
+                  <button type="button" class="link-btn" id="swipe-reset-btn">Start fresh</button>
+                </div>
+              </div>
+
+              <button type="button" class="dj-big dj-yes-btn" id="swipe-yes-btn" title="Yes, into this vibe (Right arrow)">
+                <span aria-hidden="true">♥</span>
+                <small>Yes</small>
+              </button>
+            </div>
+
+            <div id="swipe-reveal-bar" class="dj-reveal-bar hidden">
+              <button type="button" class="btn btn-primary btn-sm" id="swipe-synthesize-btn" disabled>
+                ✦ See My Book Matches
+              </button>
+            </div>
+
+            <div class="swipe-kbd-hint" aria-hidden="true">
+              <span><kbd>←</kbd>Pass</span>
+              <span><kbd>Space</kbd>Flip</span>
+              <span><kbd>Z</kbd>Undo</span>
+              <span><kbd>↑</kbd>Save</span>
+              <span><kbd>→</kbd>Yes</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Match Reveal: Instant Book Recommendations + 1-Tap Save Mood -->
+      <div id="swipe-result" class="swipe-match-view hidden">
+        <div class="card swipe-match-banner">
+          <div class="swipe-result-top">
+            <div class="eyebrow" style="margin-bottom: 0;">Your Match · Tonight's Mood</div>
+            <div class="swipe-match-nav-links">
+              <button type="button" class="link-btn" id="swipe-keep-swiping-btn">← Keep Swiping</button>
+              <span class="muted" aria-hidden="true">·</span>
+              <button type="button" class="link-btn" id="swipe-start-over-btn">Start Over</button>
+            </div>
+          </div>
+
+          <h2 id="swipe-match-name-display" class="swipe-result-title">Your Next Read</h2>
+          <div id="swipe-result-stats" class="swipe-result-stats"></div>
+
+          <blockquote id="swipe-vibe-summary" class="swipe-vibe-summary"></blockquote>
+
+          <div id="swipe-match-summary-pills" class="swipe-match-summary-pills"></div>
+
+          <div class="swipe-match-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="swipe-save-only-btn">
+              + Save Mood for Later
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="swipe-toggle-edit-btn">
+              ✎ Rename / Tweak Mood
+            </button>
+          </div>
+
+          <div id="swipe-edit-mood-panel" class="swipe-edit-panel hidden">
+            <div class="field-group">
+              <label class="field-label" for="swipe-mood-name">Mood profile name</label>
+              <input type="text" id="swipe-mood-name" maxlength="60" placeholder="e.g. Witty Slow-Burn Romantasy" />
+            </div>
+
+            <div class="swipe-result-pills">
+              <div>
+                <div class="field-label">Craving</div>
+                <div id="swipe-result-tropes" class="pill-list"></div>
+              </div>
+              <div>
+                <div class="field-label">Ruling out</div>
+                <div id="swipe-result-avoid" class="pill-list"></div>
+              </div>
+            </div>
+
+            <div class="field-group" style="margin-top: 0.9rem;">
+              <label class="field-label" for="swipe-mood-prompt">Mood recipe</label>
+              <textarea id="swipe-mood-prompt" rows="2"></textarea>
+            </div>
+
+            <div class="refine-grid" style="margin-top: 0.85rem;">
+              <label class="field-group">
+                <span class="field-label">Spice</span>
+                <select id="swipe-mood-spice">
+                  <option value="any">Any</option>
+                  <option value="none / closed door">No spice / Closed door</option>
+                  <option value="mild / fade to black">Mild / Fade to black</option>
+                  <option value="medium / open door">Medium / Open door</option>
+                  <option value="high / spicy">High / Very spicy</option>
+                </select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Length</span>
+                <select id="swipe-mood-length">
+                  <option value="any">Any</option>
+                  <option value="short">Short (&lt; 300p)</option>
+                  <option value="medium">Medium (300–450p)</option>
+                  <option value="long">Chunky (450p+)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="cta-buttons" style="margin-top: 1rem;">
+              <button type="button" class="btn btn-primary btn-sm" id="swipe-save-and-find-btn">
+                ✦ Save &amp; Refresh Matches
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recommended Books Feed -->
+        <div id="swipe-rec-warning" class="banner banner-info hidden"></div>
+        <div id="swipe-rec-loading" class="loading-box hidden">
+          <div class="spinner"></div>
+          <p id="swipe-rec-loading-text">Finding your top book matches for tonight…</p>
+          <span id="swipe-rec-loading-elapsed" class="small muted"></span>
+        </div>
+        <div id="swipe-rec-enrich-status" class="rec-enrich-status hidden" aria-live="polite">
+          <span class="rec-enrich-dot" aria-hidden="true"></span>
+          <span id="swipe-rec-enrich-text">Checking covers &amp; download sources…</span>
+        </div>
+        <div id="swipe-rec-results" class="book-grid"></div>
+
+        <div id="swipe-rec-more-wrap" class="rec-load-more hidden">
+          <div id="swipe-rec-more-sentinel" aria-hidden="true"></div>
+          <div id="swipe-rec-more-idle" class="rec-load-more-row">
+            <span id="swipe-rec-more-hint" class="small muted">Keep scrolling for more matches</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="swipe-rec-more-btn">+ Load 6 More</button>
+          </div>
+          <div id="swipe-rec-more-loading" class="rec-load-more-loading hidden">
+            <div class="spinner spinner-sm"></div>
+            <span id="swipe-rec-more-text">Digging deeper for more matches…</span>
+            <button type="button" class="link-btn" id="swipe-rec-more-stop-btn">Stop</button>
+          </div>
+          <div id="swipe-rec-more-end" class="small muted hidden"></div>
+        </div>
+
+        <!-- Collapsible list of swipe cards she liked -->
+        <details id="swipe-liked-books-wrap" class="history-drawer swipe-liked-drawer hidden">
+          <summary>Books you swiped Yes on (<span id="swipe-liked-count">0</span>)</summary>
+          <div id="swipe-result-liked-books" class="swipe-liked-list" style="margin-top: 0.6rem;"></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ==================== DISCOVER TAB ==================== -->
+    <section id="tab-discover" class="tab-panel">
       <div class="hero-card">
         <div class="hero-head">
-          <div class="eyebrow">Chapter I · Discovery</div>
+          <div class="row-between" style="flex-wrap: wrap; gap: 0.5rem;">
+            <div class="eyebrow" style="margin-bottom: 0;">Chapter II · Discovery</div>
+            <button type="button" class="link-btn" id="goto-swipe-btn">Not sure what you want? Try Mood Swipe →</button>
+          </div>
           <h2>What are you in the mood to <em>disappear into?</em></h2>
           <p class="muted">
-            Select your tropes, load a saved mood, or let FOIR pick something already waiting on your To Be Read shelf.
+            Select your tropes, load a saved mood, or search directly for a specific book by title or author.
           </p>
         </div>
 
+        <div class="discover-mode-switch" role="tablist" aria-label="Find a book mode">
+          <button
+            type="button"
+            class="discover-mode-btn active"
+            id="discover-mode-mood-btn"
+            data-discover-mode="mood"
+            role="tab"
+            aria-selected="true"
+          >
+            ✦ By Mood &amp; Tropes
+          </button>
+          <button
+            type="button"
+            class="discover-mode-btn"
+            id="discover-mode-search-btn"
+            data-discover-mode="search"
+            role="tab"
+            aria-selected="false"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            Search a Book
+          </button>
+        </div>
+
+        <div id="discover-book-search-panel" class="discover-book-search hidden">
+          <form id="direct-book-search-form" class="direct-book-search-form">
+            <input
+              type="search"
+              id="direct-book-search-input"
+              class="direct-book-search-input"
+              placeholder="Search by title, author, or ISBN (e.g. Fourth Wing, Emily Henry)…"
+              autocomplete="off"
+              enterkeyhint="search"
+            />
+            <button type="submit" class="btn btn-primary btn-lg" id="direct-book-search-btn">
+              Search
+            </button>
+          </form>
+          <p class="small muted direct-book-search-hint">
+            Look up any book directly to read its blurb, grab an EPUB, send to Kindle, or save to your shelves.
+          </p>
+        </div>
+
+        <div id="discover-mood-panel">
         <!-- Saved Mood Presets -->
         <div class="moods-bar">
           <div class="section-label-row">
@@ -153,6 +416,7 @@
             <button type="button" class="link-btn" id="add-trope-btn">Add</button>
           </div>
           <div id="selected-tropes-bar" class="selected-bar hidden"></div>
+          <div id="selected-avoid-tropes-bar" class="selected-bar selected-avoid-bar hidden"></div>
         </div>
 
         <div class="field-group vibe-field">
@@ -258,8 +522,22 @@
           </div>
           <span class="provider-pill" id="provider-indicator">Engine: checking...</span>
         </div>
+        </div>
       </div>
 
+      <div id="discover-search-results-wrap" class="hidden">
+        <div id="book-search-loading" class="loading-box hidden">
+          <div class="spinner"></div>
+          <p>Searching published catalogs…</p>
+        </div>
+        <div id="book-search-status" class="rec-enrich-status hidden" aria-live="polite">
+          <span class="rec-enrich-dot" aria-hidden="true"></span>
+          <span id="book-search-status-text">Checking download sources…</span>
+        </div>
+        <div id="book-search-results" class="book-grid"></div>
+      </div>
+
+      <div id="discover-mood-results-wrap">
       <!-- Recent Recommendation History -->
       <details id="history-drawer" class="history-drawer hidden">
         <summary>Recent Recommendation Searches (<span id="history-count">0</span>)</summary>
@@ -270,8 +548,31 @@
       <div id="rec-loading" class="loading-box hidden">
         <div class="spinner"></div>
         <p id="rec-loading-text">Searching published catalogs, verifying editions, and checking sources...</p>
+        <div class="rec-loading-meta">
+          <span id="rec-loading-elapsed" class="small muted"></span>
+          <button type="button" class="link-btn hidden" id="rec-cancel-btn">Cancel</button>
+        </div>
+      </div>
+      <div id="rec-enrich-status" class="rec-enrich-status hidden" aria-live="polite">
+        <span class="rec-enrich-dot" aria-hidden="true"></span>
+        <span id="rec-enrich-text">Checking covers &amp; download sources…</span>
       </div>
       <div id="rec-results" class="book-grid"></div>
+      <div id="rec-load-more-wrap" class="rec-load-more hidden">
+        <div id="rec-load-more-sentinel" aria-hidden="true"></div>
+        <div id="rec-load-more-idle" class="rec-load-more-row">
+          <span id="rec-load-more-hint" class="small muted">Keep scrolling for more picks</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="rec-load-more-btn">+ Load More</button>
+        </div>
+        <div id="rec-load-more-loading" class="rec-load-more-loading hidden">
+          <div class="spinner spinner-sm"></div>
+          <span id="rec-load-more-text">Digging deeper for more picks…</span>
+          <span id="rec-load-more-elapsed" class="small muted"></span>
+          <button type="button" class="link-btn" id="rec-load-more-stop-btn">Stop</button>
+        </div>
+        <div id="rec-load-more-end" class="small muted hidden"></div>
+      </div>
+      </div>
     </section>
 
     <!-- ==================== SHELVES TAB ==================== -->
@@ -293,6 +594,9 @@
 
       <div id="enrich-banner" class="banner banner-info hidden"></div>
 
+      <!-- Pinned Currently Reading Strip -->
+      <div id="currently-reading-strip" class="cr-strip hidden"></div>
+
       <div class="toolbar">
         <div class="shelf-filters" id="shelf-filters">
           <button class="filter-pill active" data-shelf="all">All</button>
@@ -300,10 +604,32 @@
           <button class="filter-pill" data-shelf="read">Read</button>
           <button class="filter-pill" data-shelf="currently-reading">Reading</button>
           <button class="filter-pill" data-shelf="dnf">DNF / Skip</button>
+          <button class="filter-pill" data-shelf="downloaded">↓ Downloaded</button>
           <button type="button" class="filter-pill series-toggle-pill active" id="group-series-toggle" aria-pressed="true" title="Group books by series in reading order">◫ Group Series</button>
         </div>
-        <input type="search" id="shelf-search" class="search-input" placeholder="Search title, author, series, genre..." />
+        <div class="shelf-toolbar-controls">
+          <select id="shelf-sort" class="shelf-control-select" aria-label="Sort books">
+            <option value="recent">Sort: Recently Updated</option>
+            <option value="rating_desc">Sort: Highest Rated ★</option>
+            <option value="spice_desc">Sort: Spiciest 🌶️</option>
+            <option value="date_read_desc">Sort: Recently Read</option>
+            <option value="pages_asc">Sort: Shortest First</option>
+            <option value="pages_desc">Sort: Longest First</option>
+            <option value="title_asc">Sort: Title A–Z</option>
+            <option value="unrated">Sort: Unrated First</option>
+          </select>
+          <select id="shelf-format-filter" class="shelf-control-select" aria-label="Filter by format">
+            <option value="">Format: All</option>
+            <option value="kindle">Kindle</option>
+            <option value="physical">Physical</option>
+            <option value="audiobook">Audiobook</option>
+            <option value="library">Library</option>
+          </select>
+          <input type="search" id="shelf-search" class="search-input" placeholder="Search title, author, series, notes, tags..." />
+        </div>
       </div>
+
+      <div id="shelf-tag-filters" class="shelf-tag-filters hidden"></div>
 
       <div id="shelves-list" class="shelf-grid"></div>
     </section>
@@ -442,10 +768,11 @@
       <form id="settings-form" class="settings-grid">
         <div class="card stack full-span">
           <h3>Reading Appearance</h3>
-          <p class="muted small">Choose between warm Paper mode for daytime and soft Night mode for late-night reading.</p>
-          <div class="cta-buttons" style="justify-content: flex-start;">
+          <p class="muted small">Choose warm Paper mode for daytime, soft Night mode for late-night reading, or Device to match your system setting automatically.</p>
+          <div class="theme-pref-group">
             <button type="button" class="btn btn-secondary" id="pref-theme-light">☀ Paper (Light)</button>
             <button type="button" class="btn btn-secondary" id="pref-theme-dark">☾ Night (Dark)</button>
+            <button type="button" class="btn btn-secondary" id="pref-theme-device">◐ Device</button>
           </div>
         </div>
 
@@ -509,7 +836,7 @@
       <details class="card refine settings-import" id="settings-import">
         <summary>
           <span class="refine-title">Import Reading History</span>
-          <span class="refine-summary">Goodreads, Kindle, Hardcover, Z-Library &amp; more</span>
+          <span class="refine-summary">Goodreads, Kindle, Hardcover, Z-Library, EPUBs &amp; more</span>
         </summary>
         <div class="refine-body">
           <p class="muted small">Bring in your Goodreads, Amazon Kindle, and Z-Library history to build your taste profile and prevent repeat suggestions.</p>
@@ -615,6 +942,23 @@
                 </select>
                 <button type="submit" class="btn btn-secondary">Import List</button>
               </form>
+            </div>
+
+            <div class="card import-card featured-import">
+              <div class="card-badge">EPUB Library · Files Kept</div>
+              <h3>Import Your EPUBs</h3>
+              <p class="muted">Select all your DRM-free EPUBs at once. FOIR reads each book's title, author, and ISBN: known books are linked to their existing shelf entry, new books are added automatically, and every valid file is kept in <code>./books</code>.</p>
+              <form id="epub-library-import-form" class="upload-form">
+                <input type="file" name="files" accept=".epub,application/epub+zip" multiple required />
+                <select id="epub-import-shelf" aria-label="Shelf for new imported EPUBs">
+                  <option value="to-read">New books → To Be Read</option>
+                  <option value="read">New books → Read</option>
+                  <option value="currently-reading">New books → Currently Reading</option>
+                  <option value="dnf">New books → DNF</option>
+                </select>
+                <button type="submit" class="btn btn-primary">Import EPUBs</button>
+              </form>
+              <p class="small muted">Already copied them into the <code>./books</code> folder? <button type="button" id="scan-epubs-btn" class="link-btn">Scan that folder instead</button> (files stay where they are).</p>
             </div>
 
             <div class="card import-card">
@@ -731,8 +1075,208 @@
     </div>
   </div>
 
+  <!-- ==================== BOOK DETAIL & BESPOKE RATING MODAL (OPTION C: READING DESK) ==================== -->
+  <div id="book-detail-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bd-title">
+    <div class="modal-backdrop" id="close-book-detail-backdrop"></div>
+    <div class="modal-card book-detail-card oc-modal">
+      <button type="button" class="icon-btn oc-close-btn" id="close-book-detail-btn" aria-label="Close">×</button>
+
+      <!-- Centered Atmospheric Cover Hero -->
+      <div class="oc-hero">
+        <div class="oc-eyebrow" id="bd-eyebrow">Reading Desk</div>
+        <div class="oc-cover-wrap" id="bd-cover-wrap"></div>
+        <h3 id="bd-title" class="oc-title">Book Title</h3>
+        <div id="bd-author" class="oc-author"></div>
+        <div id="bd-submeta" class="oc-submeta"></div>
+
+        <!-- Inline Interactive Pills -->
+        <div class="oc-inline-pills">
+          <select id="bd-shelf" class="oc-pill-select" aria-label="Shelf">
+            <option value="to-read">To Be Read</option>
+            <option value="currently-reading">Reading</option>
+            <option value="read">Read</option>
+            <option value="dnf">DNF</option>
+            <option value="dismissed">Dismissed</option>
+          </select>
+          <select id="bd-format" class="oc-pill-select" aria-label="Format">
+            <option value="">Format</option>
+            <option value="kindle">Kindle</option>
+            <option value="physical">Physical</option>
+            <option value="audiobook">Audiobook</option>
+            <option value="library">Library</option>
+          </select>
+          <button type="button" class="oc-pill-btn" id="bd-would-reread-btn" aria-pressed="false">♥ Re-read</button>
+          <button type="button" class="oc-pill-btn" id="bd-toggle-log-btn" aria-expanded="false">Dates &amp; Log ▾</button>
+        </div>
+      </div>
+
+      <div class="oc-body">
+        <!-- Contextual Progress Strip (Currently Reading) -->
+        <div id="bd-progress-row" class="oc-context-strip hidden">
+          <div class="row-between">
+            <span class="oc-scale-name">Reading Progress</span>
+            <span class="small mono" id="bd-progress-val">0%</span>
+          </div>
+          <div class="oc-progress-line">
+            <input type="range" id="bd-progress" min="0" max="100" step="5" value="0" />
+            <button type="button" class="btn btn-primary btn-sm" id="bd-mark-finished-btn">✓ Finished!</button>
+          </div>
+        </div>
+
+        <!-- Contextual DNF Strip -->
+        <div id="bd-dnf-row" class="oc-context-strip hidden">
+          <div class="oc-scale-name" style="margin-bottom: 0.4rem;">DNF Details</div>
+          <div class="bd-pill-group" id="bd-dnf-type-group">
+            <button type="button" class="chip" data-dnf-type="soft">Soft DNF · Wrong Mood</button>
+            <button type="button" class="chip" data-dnf-type="hard">Hard DNF · Never Again</button>
+          </div>
+          <input type="text" id="bd-dnf-reason" style="margin-top: 0.55rem;" placeholder="Why did you drop it? (optional)" />
+          <div class="bd-quick-chips" id="bd-dnf-quick-reasons">
+            <button type="button" class="mini-pill bd-dnf-chip" data-reason="Slow start">Slow start</button>
+            <button type="button" class="mini-pill bd-dnf-chip" data-reason="Wrong mood right now">Wrong mood</button>
+            <button type="button" class="mini-pill bd-dnf-chip" data-reason="Annoying characters">Annoying characters</button>
+            <button type="button" class="mini-pill bd-dnf-chip" data-reason="Too repetitive">Too repetitive</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Dates & Re-read Log Drawer -->
+        <div id="bd-log-drawer" class="oc-log-drawer hidden">
+          <div class="two-col">
+            <label class="field-group">
+              <span class="oc-scale-name">Date Started</span>
+              <input type="date" id="bd-date-started" />
+            </label>
+            <label class="field-group">
+              <span class="oc-scale-name">Date Finished</span>
+              <input type="date" id="bd-date-read" />
+            </label>
+          </div>
+          <div class="row-between" style="margin-top: 0.65rem;">
+            <span class="small muted" id="bd-reread-label">First read</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="bd-log-reread-btn">+ Log Re-read</button>
+          </div>
+        </div>
+
+        <!-- 3 Minimalist Segmented Scales -->
+        <div class="oc-scales">
+          <div class="oc-scale-block">
+            <div class="oc-scale-head">
+              <span class="oc-scale-name">Overall Rating</span>
+              <div class="oc-scale-right">
+                <span class="oc-scale-val oc-val-gold" id="bd-star-readout">Unrated</span>
+                <button type="button" class="oc-clear-link hidden" id="bd-star-clear">Clear</button>
+              </div>
+            </div>
+            <div class="oc-track oc-track-10" id="bd-star-track" role="group" aria-label="Star rating"></div>
+            <div class="oc-ticks"><span>0.5</span><span>2.5</span><span>5.0 ★</span></div>
+          </div>
+
+          <div class="oc-scale-block">
+            <div class="oc-scale-head">
+              <span class="oc-scale-name">Spice Level</span>
+              <div class="oc-scale-right">
+                <span class="oc-scale-val oc-val-spice" id="bd-spice-readout">Unrated</span>
+                <button type="button" class="oc-clear-link hidden" id="bd-spice-clear">Clear</button>
+              </div>
+            </div>
+            <div class="oc-track oc-track-6" id="bd-spice-track" role="group" aria-label="Spice rating"></div>
+            <div class="oc-ticks"><span>Closed door</span><span>Steamy</span><span>Scorching 🌶️</span></div>
+          </div>
+
+          <div class="oc-scale-block">
+            <div class="oc-scale-head">
+              <span class="oc-scale-name">Emotional Damage</span>
+              <div class="oc-scale-right">
+                <span class="oc-scale-val oc-val-tears" id="bd-tears-readout">Unrated</span>
+                <button type="button" class="oc-clear-link hidden" id="bd-tears-clear">Clear</button>
+              </div>
+            </div>
+            <div class="oc-track oc-track-6" id="bd-tears-track" role="group" aria-label="Emotional damage rating"></div>
+            <div class="oc-ticks"><span>Dry eyes</span><span>Cried</span><span>Destroyed 💧</span></div>
+          </div>
+        </div>
+
+        <!-- Distraction-Free Personal Notes Journal -->
+        <div class="oc-journal">
+          <label class="oc-scale-name" for="bd-notes">Notes &amp; Favorite Lines</label>
+          <textarea id="bd-notes" rows="4" placeholder="Jot down your thoughts, favorite quotes, who recommended it, or what gave you a book hangover..."></textarea>
+        </div>
+
+        <!-- Inline Custom Tags -->
+        <div class="oc-tags-section">
+          <div id="bd-tags-list" class="pill-list"></div>
+          <div class="oc-tag-add-row">
+            <input type="text" id="bd-tag-input" class="oc-tag-input" placeholder="+ Add tag (Comfort Re-read, Book Hangover…)" enterkeyhint="done" />
+            <button type="button" class="link-btn" id="bd-add-tag-btn">Add</button>
+          </div>
+          <div class="bd-quick-chips" id="bd-tag-suggestions">
+            <button type="button" class="mini-pill bd-tag-suggest" data-tag="Comfort Re-read">+ Comfort Re-read</button>
+            <button type="button" class="mini-pill bd-tag-suggest" data-tag="Book Hangover">+ Book Hangover</button>
+            <button type="button" class="mini-pill bd-tag-suggest" data-tag="Beach Read">+ Beach Read</button>
+            <button type="button" class="mini-pill bd-tag-suggest" data-tag="Book Club">+ Book Club</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Blurb & Kindle Highlights -->
+        <details id="bd-blurb-wrap" class="shelf-blurb hidden" style="margin-top: 0.75rem;">
+          <summary>Book Blurb</summary>
+          <p id="bd-blurb-text"></p>
+        </details>
+
+        <div id="bd-words-wrap" class="bd-words-wrap hidden">
+          <div class="row-between" style="margin-bottom: 0.35rem;">
+            <span class="oc-scale-name">Most Mentioned Words</span>
+            <button type="button" class="link-btn small" id="bd-words-refresh-btn">↻ Refresh</button>
+          </div>
+          <div id="bd-words-meta" class="small muted"></div>
+          <p id="bd-words-summary" class="bd-words-summary hidden"></p>
+          <div id="bd-words-filters" class="bd-words-filters hidden" role="tablist" aria-label="Word filter">
+            <button type="button" class="mini-pill active" data-word-filter="all">All</button>
+            <button type="button" class="mini-pill" data-word-filter="words">Words &amp; Motifs</button>
+            <button type="button" class="mini-pill" data-word-filter="names">Characters &amp; Places</button>
+          </div>
+          <div id="bd-words-list" class="bd-words-list"></div>
+        </div>
+
+        <div id="bd-clippings-wrap" class="bd-clippings-wrap hidden">
+          <div class="oc-scale-name" style="margin-bottom: 0.45rem;">Your Kindle Highlights</div>
+          <div id="bd-clippings-list" class="bd-clippings-list"></div>
+        </div>
+
+        <div class="oc-footer">
+          <button type="button" class="link-btn" id="bd-cancel-btn">Cancel</button>
+          <button type="button" class="btn btn-primary" id="bd-save-btn">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== RELEASE RADAR MODAL ==================== -->
+  <div id="release-radar-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="release-radar-title">
+    <div class="modal-backdrop" id="close-release-radar-backdrop"></div>
+    <div class="modal-card release-radar-modal-card">
+      <div class="row-between nowrap">
+        <div>
+          <div class="eyebrow" style="margin-bottom: 0.2rem;">Release Radar · New &amp; Upcoming</div>
+          <h3 id="release-radar-title">New Releases For You</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-release-radar-btn" aria-label="Close">×</button>
+      </div>
+      <p class="muted small" style="margin-top: 0.35rem;">
+        Watches series you're reading for the next book and authors you've read a lot of for brand-new releases.
+      </p>
+      <div class="row-between" style="margin-top: 0.75rem; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+        <span class="small muted" id="release-radar-last-checked">Not checked yet</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="release-radar-check-btn">↻ Check Now</button>
+      </div>
+      <div id="release-radar-list" class="release-radar-list">
+        <p class="small muted">Checking for new releases…</p>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=22"></script>
 </body>
 </html>

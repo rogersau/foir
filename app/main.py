@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -30,13 +33,20 @@ from app.models import (
     PairCodeCreateRequest,
     PairRedeemRequest,
     RecommendationFeedbackCreate,
+    RecommendationJobOut,
     RecommendationRequest,
     RecommendationResponse,
+    ReleaseAlertOut,
+    ReleaseRadarStatusOut,
     SavedMoodCreate,
     SavedMoodOut,
     SendToKindleRequest,
     SeriesArtGenerateRequest,
     ShelfType,
+    SwipeDeckRequest,
+    SwipeDeckResponse,
+    SwipeMoodProfileOut,
+    SwipeSynthesizeRequest,
     TasteProfileOut,
     TasteProfilePreferences,
     TbrPickRequest,
@@ -79,7 +89,23 @@ from app.services.artwork import (
     revert_book_cover,
 )
 from app.services.book_code import code_matches_identifiers, detect_book_code
+from app.services.release_radar import check_release_radar, release_radar_scheduler_loop
+from app.services.ebook_library import (
+    delete_library_file_for_book,
+    delete_saved_epub,
+    resolve_book_for_library,
+    save_epub_to_library,
+    saved_epub_path,
+)
+from app.services.epub_import import import_epub_payloads, scan_epub_folder
 from app.services.epub_validation import validate_epub
+from app.services.epub_words import (
+    analyze_and_save_book_words,
+    generate_initial_word_stats_sync,
+    is_word_analysis_pending,
+    schedule_book_word_analysis,
+    schedule_unrefined_epub_word_analyses,
+)
 from app.services.hardcover import (
     is_hardcover_configured,
     sync_hardcover_library,
@@ -95,6 +121,17 @@ from app.services.recommender import (
     get_recommendations,
     pick_from_tbr,
     resolve_llm_provider,
+)
+from app.services.recommendation_jobs import (
+    cancel_recommendation_job,
+    mark_interrupted_recommendation_jobs,
+    start_recommendation_job,
+    wait_for_recommendation_jobs,
+)
+from app.services.taste_swiper import (
+    generate_swipe_deck,
+    swipe_pool_scheduler_loop,
+    synthesize_swipe_mood,
 )
 from app.services.series import (
     build_series_overview,
@@ -198,7 +235,28 @@ ALL_SETTING_KEYS = [
     "t3_model",
 ]
 
-app = FastAPI(title="FOIR — Fuck Off I'm Reading", version="1.0.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    mark_interrupted_recommendation_jobs(db)
+    pool_task: asyncio.Task[Any] | None = None
+    radar_task: asyncio.Task[Any] | None = None
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        pool_task = asyncio.create_task(swipe_pool_scheduler_loop(db))
+        radar_task = asyncio.create_task(release_radar_scheduler_loop(db))
+    try:
+        yield
+    finally:
+        for task in (pool_task, radar_task):
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        await wait_for_recommendation_jobs(timeout=50.0)
+
+
+app = FastAPI(title="FOIR — Fuck Off I'm Reading", version="1.0.0", lifespan=_lifespan)
 db = Database()
 
 _PUBLIC_AUTH_PATHS = frozenset(
@@ -384,8 +442,32 @@ async def delete_paired_device(device_id: int, request: Request) -> dict[str, bo
 async def list_books(
     shelf: str = Query(default="all"),
     search: str = Query(default=""),
+    sort: str = Query(default="recent"),
+    tag: str = Query(default=""),
+    book_format: str = Query(default=""),
 ) -> list[dict[str, Any]]:
-    return db.list_books(shelf=shelf, search=search)
+    return db.list_books(
+        shelf=shelf,
+        search=search,
+        sort=sort,
+        tag=tag or None,
+        book_format=book_format or None,
+    )
+
+
+@app.get("/api/books/tags")
+async def list_book_tags() -> list[dict[str, Any]]:
+    """Return all custom shelf tags with book counts."""
+    return db.list_custom_tags()
+
+
+@app.get("/api/books/{book_id}/clippings")
+async def get_book_clippings(book_id: int) -> list[dict[str, Any]]:
+    """Return Kindle highlights imported for this specific book."""
+    book = db.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return db.list_clippings_for_book(book["title"], book.get("author") or "")
 
 
 @app.get("/api/tropes/counts")
@@ -406,7 +488,66 @@ async def add_book(payload: BookCreate) -> dict[str, Any]:
             if data.get("series_position") is None:
                 data["series_position"] = parsed_pos
     book, _ = db.upsert_book(data)
+    db.reconcile_release_alerts_with_library()
     return book
+
+
+# ---------- Release Radar Notifications ----------
+
+@app.get("/api/releases", response_model=ReleaseRadarStatusOut)
+async def list_release_alerts(
+    include_dismissed: bool = Query(default=False),
+) -> dict[str, Any]:
+    db.reconcile_release_alerts_with_library()
+    overrides = db.get_settings_overrides()
+    return {
+        "unread_count": db.count_unread_release_alerts(),
+        "last_checked_at": overrides.get("release_radar_last_checked_at") or "",
+        "alerts": db.list_release_alerts(include_dismissed=include_dismissed),
+    }
+
+
+@app.post("/api/releases/check")
+async def trigger_release_radar_check() -> dict[str, Any]:
+    summary = await check_release_radar(db)
+    summary["alerts"] = db.list_release_alerts(include_dismissed=False)
+    return summary
+
+
+@app.post("/api/releases/mark-seen")
+async def mark_release_alerts_seen() -> dict[str, Any]:
+    marked = db.mark_release_alerts_seen()
+    return {"marked": marked, "unread_count": db.count_unread_release_alerts()}
+
+
+@app.post("/api/releases/{alert_id}/dismiss", response_model=ReleaseAlertOut)
+async def dismiss_release_alert(alert_id: int) -> dict[str, Any]:
+    updated = db.update_release_alert_status(alert_id, "dismissed")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Release alert not found")
+    return updated
+
+
+@app.post("/api/releases/{alert_id}/add-tbr")
+async def add_release_alert_to_tbr(alert_id: int) -> dict[str, Any]:
+    alert = db.get_release_alert(alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Release alert not found")
+    book, _ = db.upsert_book(
+        {
+            "title": alert["title"],
+            "author": normalize_author(alert["author"]) if alert.get("author") else "",
+            "isbn": alert.get("isbn") or "",
+            "cover_url": alert.get("cover_url") or "",
+            "published_year": alert.get("published_year"),
+            "series_name": alert.get("series_name") or "",
+            "series_position": alert.get("series_position"),
+            "shelf": "to-read",
+            "source_origin": "release_radar",
+        }
+    )
+    updated = db.update_release_alert_status(alert_id, "added")
+    return {"book": book, "alert": updated}
 
 
 @app.patch("/api/books/{book_id}", response_model=BookOut)
@@ -419,14 +560,114 @@ async def update_book(book_id: int, payload: BookUpdate) -> dict[str, Any]:
 
 @app.delete("/api/books/{book_id}")
 async def delete_book(book_id: int) -> dict[str, bool]:
-    if not db.delete_book(book_id):
+    book = db.get_book(book_id)
+    if not book:
         raise HTTPException(status_code=404, detail="Book not found")
+    delete_library_file_for_book(book)
+    db.delete_book(book_id)
     return {"deleted": True}
 
 
+@app.get("/api/books/{book_id}/epub")
+async def download_book_epub(book_id: int) -> FileResponse:
+    """Download a book's stored EPUB from the local library."""
+    book = db.get_book(book_id)
+    if not book or not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+    path = saved_epub_path(book.get("epub_path") or "")
+    if not path or not path.is_file():
+        db.clear_book_epub(book_id)
+        raise HTTPException(
+            status_code=404,
+            detail="The saved EPUB file is missing from the books directory.",
+        )
+    return FileResponse(
+        path,
+        media_type="application/epub+zip",
+        filename=book.get("epub_filename") or path.name,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.delete("/api/books/{book_id}/epub")
+async def delete_book_epub(book_id: int) -> dict[str, bool]:
+    """Remove the stored EPUB file but keep the book on its shelf."""
+    book = db.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+    delete_saved_epub(db, book)
+    return {"deleted": True}
+
+
+@app.get("/api/books/{book_id}/word-stats")
+async def get_book_word_stats(book_id: int) -> dict[str, Any]:
+    """Return most-mentioned words for a book's saved EPUB, generating on demand if missing."""
+    book = db.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        return {"has_epub": False, "status": "no_epub", "stats": None}
+
+    stats = db.get_book_word_stats(book_id)
+    if stats:
+        status = "refining" if is_word_analysis_pending(book_id) else "ready"
+        return {"has_epub": True, "status": status, "stats": stats}
+
+    path = saved_epub_path(book.get("epub_path") or "")
+    if not path or not path.is_file():
+        db.clear_book_epub(book_id)
+        return {"has_epub": False, "status": "no_epub", "stats": None}
+
+    epub_bytes = await asyncio.to_thread(path.read_bytes)
+    stats = await asyncio.to_thread(generate_initial_word_stats_sync, db, book_id, epub_bytes)
+    scheduled = schedule_book_word_analysis(db, book_id)
+    return {
+        "has_epub": True,
+        "status": "refining" if scheduled else "ready",
+        "stats": stats,
+    }
+
+
+@app.post("/api/books/{book_id}/word-stats/refresh")
+async def refresh_book_word_stats(book_id: int) -> dict[str, Any]:
+    """Re-extract and LLM-group most-mentioned words for a book's saved EPUB."""
+    book = db.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+    try:
+        stats = await analyze_and_save_book_words(db, book_id, use_llm=True)
+    except FileNotFoundError:
+        db.clear_book_epub(book_id)
+        raise HTTPException(
+            status_code=404,
+            detail="The saved EPUB file is missing from the books directory.",
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422, detail=f"Could not analyze EPUB words: {exc}"
+        ) from exc
+    return {"has_epub": True, "status": "ready", "stats": stats}
+
+
 @app.get("/api/catalog/search")
-async def catalog_search(q: str = Query(..., min_length=1)) -> list[dict[str, Any]]:
-    return await search_catalog(q)
+async def catalog_search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=8, ge=1, le=20),
+) -> list[dict[str, Any]]:
+    hits = await search_catalog(q, limit=limit)
+    for hit in hits:
+        existing = db.find_book_by_title_author(hit.get("title", ""), hit.get("author", ""))
+        if not existing and hit.get("isbn"):
+            existing = db.find_book_by_isbn(hit["isbn"])
+        if existing:
+            hit["library_book_id"] = existing["id"]
+            hit["library_shelf"] = existing["shelf"]
+            hit["has_epub"] = bool(existing.get("has_epub"))
+    return hits
 
 
 @app.post("/api/books/enrich")
@@ -636,6 +877,38 @@ async def import_zlib_history(
         ) from exc
 
 
+@app.post("/api/import/epubs", response_model=ImportResult)
+async def import_uploaded_epubs(
+    files: list[UploadFile] = File(...),
+    shelf: str = Form(default="to-read"),
+) -> ImportResult:
+    """Upload DRM-free EPUBs, keep them, and link or add each to the library."""
+    payloads: list[tuple[str, bytes]] = []
+    for uploaded in files:
+        content = await uploaded.read()
+        if content:
+            payloads.append((uploaded.filename or "book.epub", content))
+    if not payloads:
+        raise HTTPException(status_code=400, detail="No EPUB files were uploaded.")
+    result = await asyncio.to_thread(
+        import_epub_payloads, db, payloads, shelf=shelf, source="epub-upload"
+    )
+    if result.imported or result.linked:
+        schedule_unrefined_epub_word_analyses(db)
+    return result
+
+
+@app.post("/api/import/epubs/scan", response_model=ImportResult)
+async def import_epubs_from_folder(
+    shelf: str = Query(default="to-read"),
+) -> ImportResult:
+    """Scan the mounted books folder and link/new-add every EPUB already there."""
+    result = await asyncio.to_thread(scan_epub_folder, db, shelf=shelf)
+    if result.imported or result.linked:
+        schedule_unrefined_epub_word_analyses(db)
+    return result
+
+
 # ---------- Taste Profile ----------
 
 @app.get("/api/profile", response_model=TasteProfileOut)
@@ -663,6 +936,40 @@ async def refresh_profile_summary() -> dict[str, str]:
 @app.post("/api/recommendations", response_model=RecommendationResponse)
 async def recommend_books(req: RecommendationRequest) -> RecommendationResponse:
     return await get_recommendations(db, req)
+
+
+@app.post(
+    "/api/recommendations/jobs",
+    response_model=RecommendationJobOut,
+    status_code=202,
+)
+async def create_recommendation_job(req: RecommendationRequest) -> dict[str, Any]:
+    return start_recommendation_job(db, req)
+
+
+@app.get("/api/recommendations/jobs/latest")
+async def latest_recommendation_job() -> dict[str, Any]:
+    job = db.get_latest_active_recommendation_job()
+    return {"job": RecommendationJobOut.model_validate(job).model_dump() if job else None}
+
+
+@app.get("/api/recommendations/jobs/{job_id}", response_model=RecommendationJobOut)
+async def get_recommendation_job(job_id: str) -> dict[str, Any]:
+    job = db.get_recommendation_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Recommendation job not found.")
+    return job
+
+
+@app.post(
+    "/api/recommendations/jobs/{job_id}/cancel",
+    response_model=RecommendationJobOut,
+)
+async def cancel_recommendation_job_endpoint(job_id: str) -> dict[str, Any]:
+    job = cancel_recommendation_job(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Recommendation job not found.")
+    return job
 
 
 @app.post("/api/recommendations/feedback")
@@ -699,6 +1006,16 @@ async def recommendation_history() -> list[dict[str, Any]]:
 @app.post("/api/tbr/pick", response_model=RecommendationResponse)
 async def tbr_pick(req: TbrPickRequest) -> RecommendationResponse:
     return await pick_from_tbr(db, req)
+
+
+@app.post("/api/swipe/deck", response_model=SwipeDeckResponse)
+async def swipe_deck(req: SwipeDeckRequest) -> SwipeDeckResponse:
+    return await generate_swipe_deck(db, req)
+
+
+@app.post("/api/swipe/synthesize", response_model=SwipeMoodProfileOut)
+async def swipe_synthesize(req: SwipeSynthesizeRequest) -> SwipeMoodProfileOut:
+    return await synthesize_swipe_mood(db, req)
 
 
 @app.get("/api/moods", response_model=list[SavedMoodOut])
@@ -770,6 +1087,13 @@ async def fetch_epub(
     book_code_id: str = Query(default="", alias="id"),
     source: str = Query(default="", description="Limit to one source_id, e.g. mirror"),
     save: bool = Query(default=False, description="Also save the validated EPUB into the books directory"),
+    book_id: int | None = Query(default=None, description="Catalog book to attach a saved EPUB to"),
+    series_name: str = Query(default="", description="Series name to use if a new catalog record is created"),
+    series_position: float | None = Query(default=None),
+    series_id: int | None = Query(default=None),
+    cover_url: str = Query(default="", description="Cover to use if a new catalog record is created"),
+    published_year: int | None = Query(default=None),
+    page_count: int | None = Query(default=None),
     exclude: list[str] = Query(
         default=[],
         description="Candidate keys to skip (values of X-FOIR-Candidate); repeat to skip several. Used to fetch the next candidate on 'try another'.",
@@ -919,12 +1243,37 @@ async def fetch_epub(
                     validation.creator or author,
                     fallback=filename or "book.epub",
                 )
+                saved_info: dict[str, Any] | None = None
+                save_error = ""
                 if save:
                     try:
-                        settings.books_dir.mkdir(parents=True, exist_ok=True)
-                        (settings.books_dir / safe_name).write_bytes(epub_bytes)
+                        library_book = resolve_book_for_library(
+                            db,
+                            book_id=book_id,
+                            title=title,
+                            author=author,
+                            epub_title=validation.title or "",
+                            epub_creator=validation.creator or "",
+                            series_name=series_name,
+                            series_position=series_position,
+                            series_id=series_id,
+                            cover_url=cover_url,
+                            published_year=published_year,
+                            page_count=page_count,
+                        )
+                        saved_info = save_epub_to_library(
+                            db,
+                            library_book,
+                            epub_bytes,
+                            title=validation.title or title or library_book["title"],
+                            author=validation.creator or author or library_book["author"],
+                            fallback_filename=filename or safe_name,
+                        )
                     except Exception as exc:
-                        tried.append({"source": src.source_id, "status": "save_failed", "detail": str(exc)})
+                        save_error = str(exc)
+                        tried.append(
+                            {"source": src.source_id, "status": "save_failed", "detail": save_error}
+                        )
 
                 headers = {
                     "Content-Disposition": f'attachment; filename="{safe_name}"',
@@ -936,6 +1285,15 @@ async def fetch_epub(
                     "X-FOIR-Candidate": quote(candidate, safe=""),
                     "X-FOIR-Source-Name": quote(src.display_name or src.source_id, safe=""),
                 }
+                if save:
+                    headers["X-FOIR-Saved"] = "1" if saved_info else "0"
+                    if saved_info:
+                        headers["X-FOIR-Book-Id"] = str(saved_info["book_id"])
+                        headers["X-FOIR-Library-Filename"] = quote(
+                            saved_info["filename"], safe=""
+                        )
+                    elif save_error:
+                        headers["X-FOIR-Save-Error"] = quote(save_error[:300], safe="")
                 if cover_patched:
                     headers["X-FOIR-Custom-Cover"] = "applied"
                 if validation.title:
@@ -974,6 +1332,43 @@ async def fetch_epub(
     )
 
 
+def _persist_epub_for_kindle(
+    *,
+    title: str,
+    author: str,
+    filename: str,
+    epub_bytes: bytes,
+    series_name: str = "",
+    series_position: float | None = None,
+    series_id: int | None = None,
+) -> dict[str, Any] | None:
+    """Best-effort local-library copy for EPUBs sent to Kindle."""
+    validation = validate_epub(epub_bytes)
+    if not validation.valid:
+        return None
+    try:
+        book = resolve_book_for_library(
+            db,
+            title=title,
+            author=author,
+            epub_title=validation.title or "",
+            epub_creator=validation.creator or "",
+            series_name=series_name,
+            series_position=series_position,
+            series_id=series_id,
+        )
+        return save_epub_to_library(
+            db,
+            book,
+            epub_bytes,
+            title=validation.title or title or book["title"],
+            author=validation.creator or author or book["author"],
+            fallback_filename=filename,
+        )
+    except Exception:
+        return None
+
+
 @app.post("/api/kindle/send")
 async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]:
     source = get_source(req.source_id)
@@ -993,7 +1388,13 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
             title=req.title,
             author=req.author,
         )
-        return await send_epub_to_kindle(
+        saved = _persist_epub_for_kindle(
+            title=req.title,
+            author=req.author,
+            filename=filename,
+            epub_bytes=epub_bytes,
+        )
+        result = await send_epub_to_kindle(
             db,
             epub_bytes=epub_bytes,
             title=req.title,
@@ -1001,6 +1402,10 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
             filename=filename,
             kindle_email_override=req.kindle_email,
         )
+        if saved:
+            result["saved"] = "1"
+            result["library_filename"] = saved["filename"]
+        return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1015,19 +1420,30 @@ async def send_uploaded_epub_to_kindle(
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded EPUB is empty.")
     try:
+        fallback_title = title.strip() or Path(file.filename or "").stem
         content, _ = maybe_patch_epub_for_book(
             db,
             content,
-            title=title or (file.filename or ""),
+            title=fallback_title or (file.filename or ""),
             author=author,
         )
-        return await send_epub_to_kindle(
+        saved = _persist_epub_for_kindle(
+            title=fallback_title or (file.filename or "book"),
+            author=author,
+            filename=file.filename or "book.epub",
+            epub_bytes=content,
+        )
+        result = await send_epub_to_kindle(
             db,
             epub_bytes=content,
-            title=title or (file.filename or "book"),
+            title=fallback_title or (file.filename or "book"),
             author=author,
             filename=file.filename or "book.epub",
         )
+        if saved:
+            result["saved"] = "1"
+            result["library_filename"] = saved["filename"]
+        return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

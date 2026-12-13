@@ -776,11 +776,12 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
         missing, next_book = compute_missing_and_next(books, catalog_books)
 
         # If filtering by a specific shelf, only include series that have at least one book on that shelf
-        visible_books = (
-            [b for b in books if b["shelf"] == shelf]
-            if shelf and shelf != "all"
-            else books
-        )
+        if shelf == "downloaded":
+            visible_books = [b for b in books if b.get("epub_path")]
+        elif shelf and shelf != "all":
+            visible_books = [b for b in books if b["shelf"] == shelf]
+        else:
+            visible_books = books
         if not visible_books:
             continue
 

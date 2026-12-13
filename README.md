@@ -16,6 +16,7 @@
 - **Trope & Mood Discovery** — Pick from curated trope chips (Romance, Fantasy, Thriller, Vibe), save custom mood presets, reference favorite books/authors, set spice/length/series constraints, and get personalized pitches.
 - **Real Book Verification** — Cross-checks every recommendation against **Hardcover**, **Open Library**, and **Google Books** for real covers, page counts, series info, publication years, and descriptions.
 - **Series Tracker** — Automatically detects series across your library, tracks progress, and surfaces the next unread book in every series you're reading.
+- **Kept EPUB Library & Bulk Import** — Grab books or upload a whole folder of DRM-free EPUBs (or scan `./books`): existing books are matched by ISBN/title/author, new ones join your shelves, and every valid file stays in the local library.
 - **Reading DNA & History Imports** — Learns favorite authors, loved books, genres, and hard no's while excluding already-read and DNF titles. Import from:
   - **Hardcover** (API sync)
   - **Goodreads** CSV (`goodreads_library_export.csv`)
@@ -114,6 +115,19 @@ docker compose exec foir zlib login --domain https://z-lib.gd
 
 You can also import your Z-Library download history without re-downloading files from **Import → Z-Library Download History** (or `POST /api/import/zlib-history?shelf=to-read`).
 
+### Bulk EPUB Import
+
+Drop DRM-free EPUBs into `./books` and click **Scan that folder instead**, or upload them in **Preferences → Import Reading History → Import Your EPUBs**. FOIR reads each EPUB's title, author, and ISBN, links it to an existing shelf entry when it matches, and otherwise creates a new book on the shelf you choose.
+
+```bash
+# Scan the mounted /books folder
+curl -X POST "http://localhost:8000/api/import/epubs/scan?shelf=to-read"
+
+# Upload one or more EPUBs
+curl -X POST "http://localhost:8000/api/import/epubs" \
+  -F "files=@book.epub" -F "shelf=to-read"
+```
+
 To build the image without the bundled CLI:
 
 ```bash
@@ -157,6 +171,29 @@ Access FOIR from your phone anywhere without port forwarding, VPNs, or repeated 
    docker compose exec foir python -m app.pair --label "Phone"
    ```
 5. **Install as a Home Screen app:** Open `https://books.yourdomain.com` on your phone, tap **Add to Home Screen**, open the app, and enter the 8-character pairing code once (or tap the pairing link). The device stays paired for a year and auto-renews on use.
+
+---
+
+## Optional: Google Drive Backups (`rclone`)
+
+Back up FOIR's SQLite database (via a safe WAL-mode online snapshot with `PRAGMA integrity_check`), downloaded EPUBs (`books/`), and artwork (`data/covers/`, `data/series-art/`) to Google Drive without uploading `.env` or `data/zlib/`:
+
+```bash
+# 1. Configure a Google Drive remote once (if you haven't already)
+rclone config
+
+# 2. Test with a dry run
+python3 scripts/backup_gdrive.py --remote gdrive:FOIR-Backups --dry-run
+
+# 3. Run a backup (keeps 30 days of dated DB snapshots + foir-latest.db)
+python3 scripts/backup_gdrive.py --remote gdrive:FOIR-Backups
+```
+
+Pass `--no-media` to back up only `foir.db` and `books/`, or `--retention-days 60` to adjust snapshot retention. To run daily at 03:30 via `cron`:
+
+```cron
+30 3 * * * /usr/bin/python3 /path/to/foir/scripts/backup_gdrive.py --remote gdrive:FOIR-Backups --quiet
+```
 
 ---
 

@@ -1,8 +1,8 @@
 /* Minimal FOIR service worker enabling Home Screen PWA install while keeping API & auth live. */
-const CACHE = "foir-shell-v13";
+const CACHE = "foir-shell-v28";
 const SHELL = [
-  "/static/styles.css?v=6",
-  "/static/app.js?v=6",
+  "/static/styles.css?v=22",
+  "/static/app.js?v=22",
   "/static/favicon.png?v=2",
   "/static/logo-mark.png?v=2",
   "/static/manifest.json",

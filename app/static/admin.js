@@ -30,26 +30,58 @@ async function api(url, opts = {}) {
   return data;
 }
 
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("foir-theme", theme);
+function getSystemTheme() {
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+function getThemePreference() {
+  try {
+    const saved = localStorage.getItem("foir-theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {}
+  return "device";
+}
+
+function applyTheme(pref, { persist = true } = {}) {
+  const normalized = pref === "light" || pref === "dark" ? pref : "device";
+  if (persist) {
+    try {
+      localStorage.setItem("foir-theme", normalized);
+    } catch {}
+  }
+  const effective = normalized === "device" ? getSystemTheme() : normalized;
+  document.documentElement.setAttribute("data-theme", effective);
   const meta = document.getElementById("theme-color-meta");
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#151514" : "#f3f0e8");
+  if (meta) meta.setAttribute("content", effective === "dark" ? "#151514" : "#f3f0e8");
   const icon = document.getElementById("theme-toggle-icon");
   const label = document.getElementById("theme-toggle-label");
-  if (icon) icon.textContent = theme === "dark" ? "☀" : "☾";
-  if (label) label.textContent = theme === "dark" ? "Paper" : "Night";
+  if (icon) icon.textContent = effective === "dark" ? "☀" : "☾";
+  if (label) label.textContent = effective === "dark" ? "Paper" : "Night";
 }
 
 function initThemeToggle() {
-  const cur = document.documentElement.getAttribute("data-theme") || "light";
-  applyTheme(cur);
+  applyTheme(getThemePreference(), { persist: false });
   const btn = document.getElementById("theme-toggle-btn");
   if (btn) {
     btn.addEventListener("click", () => {
       const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
       applyTheme(next);
     });
+  }
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemChange = () => {
+      if (getThemePreference() === "device") {
+        applyTheme("device", { persist: false });
+      }
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onSystemChange);
+    } else if (typeof mq.addListener === "function") {
+      mq.addListener(onSystemChange);
+    }
   }
 }
 
