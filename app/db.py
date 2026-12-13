@@ -25,6 +25,28 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Canonical trope (lowercased, as shown in the picker) -> raw tags, also
+# lowercased, that mean the same thing in this library. Imports split one
+# concept across fields and names (e.g. a "Fantasy Romance" genre beside a
+# "Romantasy" mood), so trope counts merge these and count each book once.
+# Deliberately NOT merged: "Western Romance" into "Cowboy / Ranch Romance" —
+# in this library the Western genre tag also lands on Chicago hockey books,
+# so it is not a clean synonym and merging it would inflate the cowboy count.
+TROPE_COUNT_ALIASES: dict[str, tuple[str, ...]] = {
+    "enemies to lovers": ("enemies to lovers", "rivals to lovers"),
+    "friends to lovers": ("friends to lovers", "friends to lover"),
+    "mm romance": ("mm romance", "m m romance"),
+    "romantasy": ("romantasy", "romantsy", "fantasy romance"),
+    "funny / rom-com": ("funny / rom-com", "romantic comedy", "funny"),
+    "why choose / reverse harem": ("why choose / reverse harem", "why choose"),
+    "sports romance": ("sports romance", "sports"),
+    "hockey romance": ("hockey romance", "hockey"),
+    "college / new adult": ("college / new adult", "new adult"),
+    "young adult": ("young adult", "ya"),
+    "lgbtq+ romance": ("lgbtq+ romance", "lgbtq", "lgtbi"),
+}
+
+
 class Database:
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or settings.db_path
@@ -57,6 +79,7 @@ class Database:
                     rating INTEGER,
                     date_read TEXT NOT NULL DEFAULT '',
                     cover_url TEXT NOT NULL DEFAULT '',
+                    original_cover_url TEXT NOT NULL DEFAULT '',
                     description TEXT NOT NULL DEFAULT '',
                     published_year INTEGER,
                     page_count INTEGER,
@@ -211,6 +234,10 @@ class Database:
                 conn.execute(
                     "ALTER TABLE books ADD COLUMN series_checked_at TEXT NOT NULL DEFAULT ''"
                 )
+            if "original_cover_url" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN original_cover_url TEXT NOT NULL DEFAULT ''"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_books_series_name ON books(series_name)"
             )
@@ -285,6 +312,7 @@ class Database:
             "rating": row["rating"],
             "date_read": row["date_read"],
             "cover_url": row["cover_url"],
+            "original_cover_url": row["original_cover_url"] if "original_cover_url" in keys else "",
             "description": row["description"],
             "published_year": row["published_year"],
             "page_count": row["page_count"],
@@ -456,10 +484,65 @@ class Database:
             rows = conn.execute(query, params).fetchall()
             return [self._row_to_book(r) for r in rows]
 
+    def trope_counts(self) -> dict[str, Any]:
+        """Count library books per trope/genre tag, keyed by lowercased tag.
+
+        A book counts once per tag even if it appears in both genres and
+        tropes or in different cases. Alias groups in TROPE_COUNT_ALIASES
+        are additionally merged under their canonical name as a per-book
+        union, so a book tagged only with the genre "Fantasy Romance"
+        still counts toward "romantasy".
+        """
+        counts: dict[str, int] = {}
+        alias_counts: dict[str, int] = {name: 0 for name in TROPE_COUNT_ALIASES}
+        total = 0
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT genres_json, tropes_json FROM books"
+            ).fetchall()
+        for row in rows:
+            tags: set[str] = set()
+            for raw in (row["genres_json"], row["tropes_json"]):
+                try:
+                    parsed = json.loads(raw or "[]")
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(parsed, list):
+                    continue
+                for tag in parsed:
+                    if isinstance(tag, str) and tag.strip():
+                        tags.add(tag.strip().lower())
+            total += 1
+            for tag in tags:
+                counts[tag] = counts.get(tag, 0) + 1
+            for canonical, aliases in TROPE_COUNT_ALIASES.items():
+                if tags.intersection(aliases):
+                    alias_counts[canonical] += 1
+        for canonical, count in alias_counts.items():
+            if count:
+                counts[canonical] = count
+        counts = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+        return {"total_books": total, "counts": counts}
+
     def get_book(self, book_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
             return self._row_to_book(row) if row else None
+
+    def find_book_by_title_author(self, title: str, author: str = "") -> dict[str, Any] | None:
+        norm = normalize_key(title, author)
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM books WHERE norm_key = ?", (norm,)).fetchone()
+            if row:
+                return self._row_to_book(row)
+            if title.strip():
+                row = conn.execute(
+                    "SELECT * FROM books WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1",
+                    (title,),
+                ).fetchone()
+                if row:
+                    return self._row_to_book(row)
+        return None
 
     def update_book(self, book_id: int, patch: dict[str, Any]) -> dict[str, Any] | None:
         existing = self.get_book(book_id)
@@ -467,7 +550,7 @@ class Database:
             return None
         fields: list[str] = []
         params: list[Any] = []
-        for col in ("title", "author", "shelf", "date_read", "notes", "series_name"):
+        for col in ("title", "author", "shelf", "date_read", "notes", "series_name", "cover_url", "original_cover_url"):
             if col in patch and patch[col] is not None:
                 val = patch[col].strip() if col == "series_name" and isinstance(patch[col], str) else patch[col]
                 fields.append(f"{col} = ?")

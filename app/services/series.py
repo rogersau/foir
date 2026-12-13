@@ -788,9 +788,13 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
         tbr_count = sum(1 for b in books if b["shelf"] == "to-read")
         reading_count = sum(1 for b in books if b["shelf"] == "currently-reading")
 
+        from app.services.artwork import get_series_banner_url, series_slug
+
         groups.append(
             {
                 "series_name": display_name,
+                "series_slug": series_slug(display_name),
+                "banner_url": get_series_banner_url(display_name),
                 "series_id": series_id,
                 "series_total": series_total or (len(catalog_books) if catalog_books else None),
                 "author": author,

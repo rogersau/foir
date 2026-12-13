@@ -19,6 +19,7 @@ from app.models import (
     AdminPasswordRequest,
     AdminSetupRequest,
     AppSettingsUpdate,
+    BookCoverGenerateRequest,
     BookCreate,
     BookOut,
     BookUpdate,
@@ -34,6 +35,7 @@ from app.models import (
     SavedMoodCreate,
     SavedMoodOut,
     SendToKindleRequest,
+    SeriesArtGenerateRequest,
     ShelfType,
     TasteProfileOut,
     TasteProfilePreferences,
@@ -65,6 +67,16 @@ from app.services.importers import (
     import_kindle_clippings,
     import_quick_list,
     import_storygraph_csv,
+)
+from app.services.artwork import (
+    ArtworkError,
+    generate_book_cover,
+    generate_series_banner,
+    generate_series_banners_batch,
+    get_book_custom_cover_path,
+    get_series_banner_file_by_slug,
+    maybe_patch_epub_for_book,
+    revert_book_cover,
 )
 from app.services.book_code import code_matches_identifiers, detect_book_code
 from app.services.epub_validation import validate_epub
@@ -376,6 +388,12 @@ async def list_books(
     return db.list_books(shelf=shelf, search=search)
 
 
+@app.get("/api/tropes/counts")
+async def get_trope_counts() -> dict[str, Any]:
+    """Per-tag counts of library books, for the "(n)" on each trope chip."""
+    return db.trope_counts()
+
+
 @app.post("/api/books", response_model=BookOut)
 async def add_book(payload: BookCreate) -> dict[str, Any]:
     data = payload.model_dump()
@@ -432,6 +450,70 @@ async def list_series(
     shelf: str = Query(default="all"),
 ) -> list[dict[str, Any]]:
     return build_series_overview(db, shelf=shelf)
+
+
+@app.get("/api/series-art/{slug}")
+async def get_series_art(slug: str) -> FileResponse:
+    path = get_series_banner_file_by_slug(slug)
+    if not path:
+        raise HTTPException(status_code=404, detail="Series artwork not found.")
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/series/generate-art")
+async def create_series_art(req: SeriesArtGenerateRequest) -> dict[str, Any]:
+    try:
+        return await generate_series_banner(
+            db,
+            req.series_name,
+            custom_hint=req.prompt_hint,
+        )
+    except ArtworkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/series/generate-art/batch")
+async def create_series_art_batch(
+    limit: int = Query(default=8, ge=1, le=25),
+) -> dict[str, Any]:
+    try:
+        return await generate_series_banners_batch(db, limit=limit)
+    except ArtworkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/book-covers/{book_id}")
+async def get_book_cover_image(book_id: int) -> FileResponse:
+    path = get_book_custom_cover_path(book_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="Custom book cover not found.")
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/books/{book_id}/generate-cover")
+async def create_book_cover(
+    book_id: int,
+    req: BookCoverGenerateRequest,
+) -> dict[str, Any]:
+    try:
+        return await generate_book_cover(
+            db,
+            book_id,
+            custom_hint=req.prompt_hint,
+            style_preset=req.style_preset,
+            style_from_book_id=req.style_from_book_id,
+        )
+    except ArtworkError as exc:
+        status_code = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/books/{book_id}/revert-cover")
+async def restore_book_cover(book_id: int) -> dict[str, Any]:
+    try:
+        return revert_book_cover(db, book_id)
+    except ArtworkError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.get("/api/series/catalog")
@@ -824,6 +906,14 @@ async def fetch_epub(
                     )
                     continue
 
+                # Embed custom book cover if the reader generated one in FOIR
+                epub_bytes, cover_patched = maybe_patch_epub_for_book(
+                    db,
+                    epub_bytes,
+                    title=validation.title or title,
+                    author=validation.creator or author,
+                )
+
                 safe_name = _sanitize_filename(
                     validation.title or title or opt.details or "book",
                     validation.creator or author,
@@ -846,6 +936,8 @@ async def fetch_epub(
                     "X-FOIR-Candidate": quote(candidate, safe=""),
                     "X-FOIR-Source-Name": quote(src.display_name or src.source_id, safe=""),
                 }
+                if cover_patched:
+                    headers["X-FOIR-Custom-Cover"] = "applied"
                 if validation.title:
                     headers["X-FOIR-Epub-Title"] = validation.title[:200]
                 if validation.creator:
@@ -895,6 +987,12 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
             epub_bytes, filename = await source.fetch_epub(
                 req.file_id, req.url, client, db
             )
+        epub_bytes, _ = maybe_patch_epub_for_book(
+            db,
+            epub_bytes,
+            title=req.title,
+            author=req.author,
+        )
         return await send_epub_to_kindle(
             db,
             epub_bytes=epub_bytes,
@@ -917,6 +1015,12 @@ async def send_uploaded_epub_to_kindle(
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded EPUB is empty.")
     try:
+        content, _ = maybe_patch_epub_for_book(
+            db,
+            content,
+            title=title or (file.filename or ""),
+            author=author,
+        )
         return await send_epub_to_kindle(
             db,
             epub_bytes=content,
@@ -1148,18 +1252,29 @@ async def update_admin_settings(
 
 # ---------- Frontend ----------
 
+
+class RevalidatingStaticFiles(StaticFiles):
+    """Serve static assets with ETag revalidation so CSS/JS updates never go stale."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatingStaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/admin")
 async def admin_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "admin.html")
+    return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/pair")
@@ -1169,14 +1284,22 @@ async def pair_page(request: Request) -> Response:
         and not request.query_params.get("code")
     ):
         return RedirectResponse(url="/", status_code=302)
-    return FileResponse(STATIC_DIR / "pair.html")
+    return FileResponse(STATIC_DIR / "pair.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/manifest.json")
 async def pwa_manifest() -> FileResponse:
-    return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
+    return FileResponse(
+        STATIC_DIR / "manifest.json",
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/sw.js")
 async def service_worker() -> FileResponse:
-    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )

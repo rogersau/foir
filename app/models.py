@@ -46,6 +46,17 @@ class BookUpdate(BaseModel):
     series_total: int | None = None
 
 
+class SeriesArtGenerateRequest(BaseModel):
+    series_name: str = Field(..., min_length=1)
+    prompt_hint: str = ""
+
+
+class BookCoverGenerateRequest(BaseModel):
+    prompt_hint: str = ""
+    style_preset: str = ""
+    style_from_book_id: int | None = None
+
+
 class BookOut(BaseModel):
     id: int
     title: str
@@ -56,6 +67,7 @@ class BookOut(BaseModel):
     rating: int | None
     date_read: str
     cover_url: str
+    original_cover_url: str = ""
     description: str
     published_year: int | None
     page_count: int | None

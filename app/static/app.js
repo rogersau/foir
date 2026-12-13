@@ -18,6 +18,8 @@ const TROPE_GROUPS = [
       "Single Dad",
       "Workplace Romance",
       "College / New Adult",
+      "Young Adult",
+      "LGBTQ+ Romance",
     ],
   },
   {
@@ -44,6 +46,7 @@ const TROPE_GROUPS = [
     items: [
       "Romantasy",
       "Dark Romantasy",
+      "Paranormal Romance",
       "Fae / Court Intrigue",
       "Fated Mates",
       "Magic Academy",
@@ -56,6 +59,7 @@ const TROPE_GROUPS = [
       "Cozy Fantasy",
       "Political Intrigue",
       "Heist",
+      "Dystopian",
     ],
   },
   {
@@ -94,7 +98,7 @@ const CONTENT_WARNINGS = [
   "Non-Con / Dub-Con",
 ];
 
-const VALID_TABS = new Set(["discover", "shelves", "import", "profile", "settings"]);
+const VALID_TABS = new Set(["discover", "shelves", "profile", "settings"]);
 const VALID_SHELVES = new Set(["all", "to-read", "read", "currently-reading", "dnf"]);
 
 const state = {
@@ -109,6 +113,7 @@ const state = {
   seriesOverview: [],
   seriesCatalogCache: {},
   books: [],
+  tropeCounts: null,
   profile: null,
   settings: null,
   savedMoods: [],
@@ -157,9 +162,11 @@ function parseRouteFromHash(hash = window.location.hash) {
   const cleaned = String(hash || "").replace(/^#\/?/, "").split("?")[0];
   if (!cleaned) return null;
   const [rawTab, rawShelf] = cleaned.split("/");
-  if (!VALID_TABS.has(rawTab)) return null;
-  const shelf = rawTab === "shelves" && VALID_SHELVES.has(rawShelf) ? rawShelf : null;
-  return { tab: rawTab, shelf };
+  // Import History now lives inside Preferences; keep old links working.
+  const tab = rawTab === "import" ? "settings" : rawTab;
+  if (!VALID_TABS.has(tab)) return null;
+  const shelf = tab === "shelves" && VALID_SHELVES.has(rawShelf) ? rawShelf : null;
+  return { tab, shelf };
 }
 
 function getInitialRoute() {
@@ -178,7 +185,7 @@ function getInitialRoute() {
   } catch {
     // ignore storage errors
   }
-  const tab = VALID_TABS.has(savedTab) ? savedTab : "discover";
+  const tab = savedTab === "import" ? "settings" : (VALID_TABS.has(savedTab) ? savedTab : "discover");
   const shelf = tab === "shelves" && VALID_SHELVES.has(savedShelf) ? savedShelf : "all";
   return { tab, shelf };
 }
@@ -535,6 +542,16 @@ function initSaveMoodModal() {
 
 // ---------- Tropes, Warnings & Discover ----------
 
+async function loadTropeCounts() {
+  try {
+    const data = await api("/api/tropes/counts");
+    state.tropeCounts = data.counts || {};
+    renderTropeGroups();
+  } catch {
+    // Counts are a nicety on the chips; leave them off if unavailable.
+  }
+}
+
 function renderTropeGroups() {
   const tabsEl = document.getElementById("trope-tabs");
   const container = document.getElementById("trope-groups");
@@ -554,12 +571,22 @@ function renderTropeGroups() {
   container.innerHTML = `
     <div class="trope-group-row" role="tabpanel">
       ${group.items
-        .map(
-          (t) =>
-            `<button type="button" class="chip ${
-              state.selectedTropes.has(t) ? "selected" : ""
-            }" aria-pressed="${state.selectedTropes.has(t)}" data-trope="${escapeHtml(t)}">${escapeHtml(t)}</button>`
-        )
+        .map((t) => {
+          const count = state.tropeCounts
+            ? state.tropeCounts[t.toLowerCase()] ?? 0
+            : null;
+          const countHtml =
+            count === null
+              ? ""
+              : `<span class="chip-count${count ? "" : " is-zero"}">(${count})</span>`;
+          const countTitle =
+            count === null
+              ? ""
+              : ` title="${count} book${count === 1 ? "" : "s"} in your library tagged with this trope"`;
+          return `<button type="button" class="chip ${
+            state.selectedTropes.has(t) ? "selected" : ""
+          }" aria-pressed="${state.selectedTropes.has(t)}" data-trope="${escapeHtml(t)}"${countTitle}>${escapeHtml(t)}${countHtml}</button>`;
+        })
         .join("")}
     </div>
   `;
@@ -1288,6 +1315,13 @@ function renderShelfBookCard(b) {
       )}${posText ? ` · ${escapeHtml(posText)}` : ""}</button>`
     : `<button type="button" class="series-badge series-badge-empty edit-series-trigger" data-id="${b.id}" title="Assign to a series">+ Series</button>`;
 
+  const hasCustomCover = Boolean(b.cover_url && b.cover_url.startsWith("/api/book-covers/"));
+  const coverBadge = `<button type="button" class="series-badge ${
+    hasCustomCover ? "" : "series-badge-empty"
+  } custom-cover-trigger" data-id="${b.id}" title="Generate custom book cover (updates EPUB too)">${
+    hasCustomCover ? "✦ Custom Cover" : "↻ Cover"
+  }</button>`;
+
   return `
     <div class="shelf-card" data-book-id="${b.id}">
       <div class="shelf-card-main">
@@ -1297,7 +1331,7 @@ function renderShelfBookCard(b) {
             <div>
               <h3 style="font-size: 1.12rem; line-height: 1.25;">${escapeHtml(b.title)}</h3>
               <div class="rec-author">${escapeHtml(b.author || "Unknown author")}</div>
-              ${seriesBadge}
+              <div class="shelf-card-badges">${seriesBadge}${coverBadge}</div>
             </div>
             <button type="button" class="icon-btn delete-book-btn" data-id="${b.id}" title="Remove">×</button>
           </div>
@@ -1308,6 +1342,34 @@ function renderShelfBookCard(b) {
             }" placeholder="#" />
             <button type="button" class="btn btn-primary btn-sm series-edit-save" data-id="${b.id}">Save</button>
             <button type="button" class="btn btn-ghost btn-sm series-edit-cancel" data-id="${b.id}">Cancel</button>
+          </div>
+          <div class="cover-edit-row hidden" data-cover-edit-for="${b.id}">
+            <div class="cover-edit-controls">
+              <select class="cover-edit-style" aria-label="Cover style preset">
+                <option value="">Style: Auto (Story-Matched)</option>
+                <option value="collectors">Collector's Hardback</option>
+                <option value="discreet">Discreet &amp; Minimalist</option>
+                <option value="romcom">Illustrated Rom-Com</option>
+                <option value="dark_fantasy">Dark Fantasy &amp; Foil</option>
+                <option value="bookplate">Vintage Bookplate</option>
+              </select>
+              <div class="cover-ref-wrap">
+                <select class="cover-edit-ref" aria-label="Copy style from another book">
+                  <option value="">Copy style from a book…</option>
+                </select>
+                <img class="cover-ref-thumb hidden" alt="" />
+              </div>
+              <input type="text" class="cover-edit-hint" placeholder="Optional details (e.g. snowy forest, silver crown)" />
+            </div>
+            <div class="cover-edit-actions">
+              <button type="button" class="btn btn-primary btn-sm cover-edit-generate" data-id="${b.id}">✦ Generate Cover</button>
+              ${
+                hasCustomCover
+                  ? `<button type="button" class="btn btn-secondary btn-sm cover-edit-revert" data-id="${b.id}">Revert</button>`
+                  : ""
+              }
+              <button type="button" class="btn btn-ghost btn-sm cover-edit-cancel" data-id="${b.id}">Cancel</button>
+            </div>
           </div>
           <div class="row-between" style="margin-top: 0.5rem;">
             <div class="stars">${stars}</div>
@@ -1395,6 +1457,130 @@ function wireShelfBookCards(container, booksById) {
     btn.addEventListener("click", () => {
       const row = container.querySelector(`.series-edit-row[data-edit-for="${btn.dataset.id}"]`);
       if (row) row.classList.add("hidden");
+    });
+  });
+
+  const populateCoverRefSelect = (row, currentBookId) => {
+    const sel = row.querySelector(".cover-edit-ref");
+    if (!sel || sel.dataset.populated === "1") return;
+    sel.dataset.populated = "1";
+    const currentBook = booksById.get(Number(currentBookId));
+    const currentSeries = ((currentBook && currentBook.series_name) || "").trim().toLowerCase();
+
+    const candidates = (state.books || []).filter(
+      (x) => Number(x.id) !== Number(currentBookId) && x.cover_url
+    );
+    const sameSeries = [];
+    const others = [];
+    for (const c of candidates) {
+      if (currentSeries && (c.series_name || "").trim().toLowerCase() === currentSeries) {
+        sameSeries.push(c);
+      } else {
+        others.push(c);
+      }
+    }
+    sameSeries.sort((a, b) => (a.series_position ?? 999) - (b.series_position ?? 999) || (a.title || "").localeCompare(b.title || ""));
+    others.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+
+    const makeOpts = (list) =>
+      list
+        .map((c) => {
+          const label = c.author ? `${c.title} — ${c.author}` : c.title;
+          return `<option value="${c.id}" data-cover="${escapeHtml(c.cover_url)}">${escapeHtml(label)}</option>`;
+        })
+        .join("");
+
+    let html = `<option value="">Copy style from a book…</option>`;
+    if (sameSeries.length) {
+      html += `<optgroup label="Same Series">${makeOpts(sameSeries)}</optgroup>`;
+    }
+    if (others.length) {
+      html += `<optgroup label="Your Library">${makeOpts(others)}</optgroup>`;
+    }
+    sel.innerHTML = html;
+
+    const thumb = row.querySelector(".cover-ref-thumb");
+    sel.addEventListener("change", () => {
+      const opt = sel.selectedOptions && sel.selectedOptions[0];
+      const url = opt ? opt.dataset.cover || "" : "";
+      if (thumb) {
+        if (url) {
+          thumb.src = url;
+          thumb.classList.remove("hidden");
+        } else {
+          thumb.removeAttribute("src");
+          thumb.classList.add("hidden");
+        }
+      }
+    });
+  };
+
+  container.querySelectorAll(".custom-cover-trigger").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const row = container.querySelector(`.cover-edit-row[data-cover-edit-for="${btn.dataset.id}"]`);
+      if (!row) return;
+      row.classList.toggle("hidden");
+      if (!row.classList.contains("hidden")) {
+        populateCoverRefSelect(row, btn.dataset.id);
+        row.querySelector(".cover-edit-style")?.focus();
+      }
+    });
+  });
+
+  container.querySelectorAll(".cover-edit-cancel").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const row = container.querySelector(`.cover-edit-row[data-cover-edit-for="${btn.dataset.id}"]`);
+      if (row) row.classList.add("hidden");
+    });
+  });
+
+  container.querySelectorAll(".cover-edit-generate").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const row = container.querySelector(`.cover-edit-row[data-cover-edit-for="${id}"]`);
+      const hint = row ? (row.querySelector(".cover-edit-hint")?.value || "").trim() : "";
+      const stylePreset = row ? (row.querySelector(".cover-edit-style")?.value || "").trim() : "";
+      const refRaw = row ? (row.querySelector(".cover-edit-ref")?.value || "").trim() : "";
+      const payload = {
+        prompt_hint: hint,
+        style_preset: stylePreset,
+      };
+      if (refRaw) payload.style_from_book_id = Number(refRaw);
+
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Generating…";
+      try {
+        const res = await api(`/api/books/${id}/generate-cover`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const epubMsg = res.patched_epubs
+          ? ` Updated ${res.patched_epubs} saved EPUB${res.patched_epubs === 1 ? "" : "s"} too.`
+          : " Future EPUB grabs & Kindle sends will use it.";
+        showToast(`New cover created!${epubMsg}`);
+        await loadShelves();
+      } catch (err) {
+        showToast(err.message || "Could not generate cover.", true);
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  });
+
+  container.querySelectorAll(".cover-edit-revert").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      btn.disabled = true;
+      try {
+        await api(`/api/books/${id}/revert-cover`, { method: "POST" });
+        showToast("Original cover restored.");
+        await loadShelves();
+      } catch (err) {
+        showToast(err.message || "Could not revert cover.", true);
+        btn.disabled = false;
+      }
     });
   });
 
@@ -1517,6 +1703,7 @@ async function loadShelves() {
     state.books = books;
     state.seriesOverview = Array.isArray(seriesOverview) ? seriesOverview : [];
     renderShelves();
+    loadTropeCounts();
   } catch (err) {
     showToast(err.message, true);
   }
@@ -1659,8 +1846,26 @@ function renderShelves() {
         `;
       }
 
-      return `
-        <div class="series-group ${expanded ? "expanded" : ""}" data-series-key="${escapeHtml(g.key)}" data-series-name="${escapeHtml(g.series_name)}" data-series-id="${seriesId || ""}">
+      const bannerUrl = ov && ov.banner_url ? ov.banner_url : "";
+      const headerHtml = bannerUrl
+        ? `
+          <div class="series-header series-banner" role="button" tabindex="0" aria-expanded="${expanded ? "true" : "false"}">
+            <img class="series-banner-img" src="${escapeHtml(bannerUrl)}" alt="" loading="lazy" />
+            <div class="series-banner-scrim"></div>
+            <button type="button" class="series-art-btn" data-series-name="${escapeHtml(g.series_name)}" title="Regenerate series banner artwork">↻ Art</button>
+            <div class="series-banner-content">
+              <div class="series-header-info">
+                <div class="series-title-row">
+                  <h3>${escapeHtml(g.series_name)}</h3>
+                  ${author ? `<span class="rec-author">${escapeHtml(author)}</span>` : ""}
+                </div>
+                <div class="series-meta-row">${pills.join("")}</div>
+              </div>
+              <span class="series-chevron">▸</span>
+            </div>
+          </div>
+        `
+        : `
           <div class="series-header" role="button" tabindex="0" aria-expanded="${expanded ? "true" : "false"}">
             <div class="series-covers-fan">${fanCovers}</div>
             <div class="series-header-info">
@@ -1670,8 +1875,14 @@ function renderShelves() {
               </div>
               <div class="series-meta-row">${pills.join("")}</div>
             </div>
+            <button type="button" class="series-art-btn series-art-btn-light" data-series-name="${escapeHtml(g.series_name)}" title="Generate full-bleed series banner artwork">✦ Art</button>
             <span class="series-chevron">▸</span>
           </div>
+        `;
+
+      return `
+        <div class="series-group ${expanded ? "expanded" : ""} ${bannerUrl ? "has-banner" : ""}" data-series-key="${escapeHtml(g.key)}" data-series-name="${escapeHtml(g.series_name)}" data-series-id="${seriesId || ""}">
+          ${headerHtml}
           ${nextStripHtml}
           <div class="series-body ${expanded ? "" : "hidden"}">
             <div class="series-books-grid">
@@ -1751,6 +1962,29 @@ function renderShelves() {
         toggle();
       }
     });
+
+    const artBtn = groupEl.querySelector(".series-art-btn");
+    if (artBtn) {
+      artBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const orig = artBtn.textContent;
+        artBtn.disabled = true;
+        artBtn.textContent = "Drawing…";
+        try {
+          await api("/api/series/generate-art", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ series_name: seriesName }),
+          });
+          showToast(`Banner updated for ${seriesName}.`);
+          await loadShelves();
+        } catch (err) {
+          showToast(err.message || "Could not generate series artwork.", true);
+          artBtn.disabled = false;
+          artBtn.textContent = orig;
+        }
+      });
+    }
 
     // Wire "Next in Series" strip buttons
     const nextStrip = groupEl.querySelector(".series-next-strip");
@@ -1842,6 +2076,40 @@ function initGroupSeriesToggle() {
     } catch (_) {}
     syncUi();
     renderShelves();
+  });
+}
+
+function initIllustrateSeriesButton() {
+  const btn = document.getElementById("illustrate-series-btn");
+  const banner = document.getElementById("enrich-banner");
+  if (!btn) return;
+  const origLabel = btn.textContent;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "Illustrating…";
+    if (banner) {
+      banner.classList.remove("hidden");
+      banner.textContent = "Generating full-bleed series banners with Nano Banana…";
+    }
+    try {
+      const res = await api("/api/series/generate-art/batch?limit=6", { method: "POST" });
+      if (banner) {
+        if (res.generated > 0) {
+          banner.textContent = `Illustrated ${res.generated} series${res.remaining ? ` (${res.remaining} remaining — click again for more)` : ""}.`;
+        } else if (res.remaining === 0) {
+          banner.textContent = "Every series on your shelf already has banner artwork!";
+        } else {
+          banner.textContent = (res.failed && res.failed[0] && res.failed[0].error) || "Could not generate banners.";
+        }
+      }
+      await loadShelves();
+    } catch (err) {
+      showToast(err.message || "Could not illustrate series.", true);
+      if (banner) banner.classList.add("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+    }
   });
 }
 
@@ -2440,7 +2708,7 @@ async function loadSettings() {
       const n = Number(s.clippings_count || 0);
       clipHint.textContent = n > 0
         ? `You have ${n} Kindle highlight${n === 1 ? "" : "s"} saved. A random one will greet you each time you open FOIR.`
-        : "Import your Kindle My Clippings.txt in Import History to see a random highlight each time you open FOIR.";
+        : "Import your Kindle My Clippings.txt under Import Reading History in Preferences to see a random highlight each time you open FOIR.";
     }
     loadRandomClipping();
     const kindleEl = document.getElementById("set-kindle-email");
@@ -2550,6 +2818,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initChangeRequestModal();
   initEnrichButton();
   initDetectSeriesButton();
+  initIllustrateSeriesButton();
   initGroupSeriesToggle();
   initImports();
   initProfileForm();
@@ -2603,6 +2872,7 @@ document.addEventListener("DOMContentLoaded", () => {
     loadShelves();
   }
 
+  loadTropeCounts();
   loadSavedMoods();
   loadRecommendationHistory();
   loadProfile();
@@ -2730,9 +3000,8 @@ function _tabFriendlyName(tab) {
   const names = {
     discover: "Find a Book",
     shelves: "My Shelves",
-    import: "Import History",
     profile: "Taste Profile",
-    settings: "Settings",
+    settings: "Preferences",
   };
   return names[tab] || tab || "FOIR";
 }
