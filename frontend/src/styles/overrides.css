@@ -474,3 +474,38 @@
     flex-direction: column;
   }
 }
+
+/* ---------- Taste Profile mobile bookplate polish ---------- */
+
+@media (max-width: 720px) {
+  #tab-profile .panel-header {
+    margin-bottom: 1.15rem;
+    padding-bottom: 0.95rem;
+  }
+
+  .dna-card {
+    padding: 1.75rem 1.35rem 1.35rem;
+  }
+
+  .dna-card::before {
+    inset: 8px;
+  }
+
+  .dna-label {
+    font-size: 0.62rem;
+    letter-spacing: 0.11em;
+  }
+
+  .dna-label::after {
+    margin-top: 0.45rem;
+  }
+
+  .dna-text {
+    margin-top: 0.6rem;
+  }
+
+  .dna-actions {
+    margin-top: 0.95rem;
+    padding-top: 0.7rem;
+  }
+}

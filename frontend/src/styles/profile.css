@@ -2,7 +2,7 @@
 
 .dna-card {
   position: relative;
-  padding: 2.6rem 2.8rem;
+  padding: 2.35rem 2.6rem 1.85rem;
   margin-bottom: 1.6rem;
   text-align: center;
   background: linear-gradient(180deg, var(--page) 0%, color-mix(in srgb, var(--euc-tint) 42%, var(--page)) 100%);
@@ -20,9 +20,15 @@
 }
 
 .dna-label {
-  font-size: 0.72rem;
-  letter-spacing: 0.24em;
+  font-size: clamp(0.62rem, 2.4vw, 0.72rem);
+  letter-spacing: clamp(0.1em, 0.4vw, 0.22em);
+  line-height: 1.45;
   color: var(--euc-soft);
+  text-wrap: balance;
+}
+
+.dna-label-nowrap {
+  white-space: nowrap;
 }
 
 .dna-label::after {
@@ -45,6 +51,29 @@
   text-wrap: balance;
 }
 
+.dna-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 0.65rem;
+  margin-top: 1.15rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid color-mix(in srgb, var(--euc-rule) 65%, transparent);
+}
+
+.dna-action-btn {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+  padding: 0.28rem 0.75rem;
+}
+
+.dna-action-btn:hover:not(:disabled) {
+  color: var(--euc-deep);
+  border-color: var(--euc-rule);
+  background: color-mix(in srgb, var(--euc-tint) 75%, var(--page));
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -59,16 +88,209 @@
 
 .stat-value {
   font-family: var(--font-serif);
-  font-size: 2.4rem;
+  font-size: clamp(1.9rem, 4.2vw, 2.4rem);
   font-weight: 400;
   line-height: 1;
   color: var(--euc-deep);
   font-variant-numeric: oldstyle-nums;
 }
 
+.stat-value-compact {
+  font-size: clamp(1.55rem, 3.6vw, 2.05rem);
+}
+
 .stat-label {
   margin-top: 0.5rem;
   font-size: 0.66rem;
+}
+
+/* ---------- Empty annual reading ledger & clickable Hall of Fame ---------- */
+
+.yir-empty-body {
+  margin-top: 0.85rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule-soft);
+  background: linear-gradient(
+    180deg,
+    var(--paper) 0%,
+    color-mix(in srgb, var(--euc-tint) 36%, var(--paper)) 100%
+  );
+}
+
+.yir-empty-library {
+  margin: 0 0 0.35rem;
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.yir-empty-ornament {
+  color: var(--euc-soft);
+  margin-right: 0.15rem;
+}
+
+.yir-empty-note {
+  margin: 0;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.hof-item-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-serif);
+  cursor: pointer;
+  padding: 0.45rem 0.5rem;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.hof-item-btn:hover {
+  background: var(--paper);
+  border-color: var(--rule-soft);
+}
+
+/* ---------- Interactive tag pill inputs (Reader Preferences) ---------- */
+
+.tag-pill-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+  min-height: 2.7rem;
+  padding: 0.38rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: text;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tag-pill-input:hover {
+  border-color: var(--ink-faint);
+}
+
+.tag-pill-input:focus-within {
+  border-color: var(--euc);
+  background: var(--page);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--euc) 14%, transparent);
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.16rem 0.3rem 0.16rem 0.62rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--euc-rule);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+  line-height: 1.3;
+}
+
+.tag-pill-avoid {
+  border-color: var(--rule);
+  border-style: dashed;
+  background: var(--page-tint);
+  color: var(--ink-soft);
+}
+
+.tag-pill-text {
+  overflow-wrap: anywhere;
+}
+
+.tag-pill-remove {
+  border: 0;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.65;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border-radius: 50%;
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.tag-pill-remove:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.tag-pill-input input.tag-pill-field {
+  flex: 1 1 130px;
+  min-width: 110px;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.2rem 0.25rem;
+  font-size: 0.96rem;
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.tag-pill-input input.tag-pill-field:hover,
+.tag-pill-input input.tag-pill-field:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+/* ---------- Ruled notebook textarea (aligned 5-row height) ---------- */
+
+textarea.profile-notes-textarea {
+  --note-line: 1.75rem;
+  --note-bg: var(--paper);
+  line-height: var(--note-line);
+  padding: 0.5rem 0.85rem;
+  min-height: calc(var(--note-line) * 5 + 1rem + 2px);
+  background-color: var(--note-bg);
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--note-line) - 1px),
+      var(--rule-soft) calc(var(--note-line) - 1px),
+      var(--rule-soft) var(--note-line)
+    ),
+    linear-gradient(var(--note-bg), var(--note-bg));
+  background-origin: content-box, padding-box;
+  background-clip: content-box, padding-box;
+  background-position: 0 0, 0 0;
+  background-attachment: local, scroll;
+}
+
+textarea.profile-notes-textarea:focus {
+  --note-bg: var(--page);
+  background-color: var(--note-bg);
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--note-line) - 1px),
+      var(--rule-soft) calc(var(--note-line) - 1px),
+      var(--rule-soft) var(--note-line)
+    ),
+    linear-gradient(var(--note-bg), var(--note-bg));
+  background-origin: content-box, padding-box;
+  background-clip: content-box, padding-box;
+  background-position: 0 0, 0 0;
+  background-attachment: local, scroll;
 }
 
 .profile-layout,
@@ -81,6 +303,11 @@
 
 .full-span {
   grid-column: 1 / -1;
+}
+
+.loved-books-subtitle {
+  margin: 0.3rem 0 0;
+  font-style: italic;
 }
 
 .compact-list {
@@ -101,6 +328,11 @@
   border-bottom: 1px solid var(--rule-soft);
 }
 
+.compact-list li.compact-list-row {
+  display: block;
+  padding: 0;
+}
+
 .compact-list li:last-child {
   border-bottom: 0;
 }
@@ -113,6 +345,137 @@
   letter-spacing: 0.05em;
   font-size: 0.85rem;
   white-space: nowrap;
+}
+
+.compact-list-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  width: calc(100% + 1rem);
+  margin: 0 -0.5rem;
+  padding: 0.52rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 0.96rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.compact-list-btn:hover:not(:disabled) {
+  background: var(--paper);
+}
+
+.compact-list-btn:hover:not(:disabled) strong {
+  color: var(--euc-deep);
+}
+
+.compact-list-btn.is-loading {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.compact-list-main {
+  min-width: 0;
+}
+
+.compact-list-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.compact-list-stars {
+  letter-spacing: 0.05em;
+  font-size: 0.85rem;
+  color: var(--euc-deep);
+}
+
+.compact-list-chevron {
+  color: var(--ink-faint);
+  font-size: 1rem;
+  line-height: 1;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+
+.compact-list-btn:hover:not(:disabled) .compact-list-chevron {
+  color: var(--euc);
+  transform: translateX(2px);
+}
+
+/* ---------- Preferences keepsake dedication editor & subtle admin link ---------- */
+
+.dedication-editor {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 0.65rem;
+  margin-top: 0.15rem;
+}
+
+.dedication-editor > summary {
+  cursor: pointer;
+  font-style: italic;
+  font-size: 0.92rem;
+  color: var(--ink-muted);
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.14s ease;
+}
+
+.dedication-editor > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dedication-editor > summary::before {
+  content: "›";
+  display: inline-block;
+  font-style: normal;
+  color: var(--euc-soft);
+  transition: transform 0.16s ease;
+}
+
+.dedication-editor[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.dedication-editor > summary:hover {
+  color: var(--euc-deep);
+}
+
+.dedication-editor-body {
+  margin-top: 0.9rem;
+  padding-top: 0.2rem;
+}
+
+.settings-footnote {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.5rem;
+  padding: 0 0.25rem;
+}
+
+.settings-admin-link {
+  font-family: var(--font-serif);
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--ink-faint);
+  text-decoration: none;
+  transition: color 0.14s ease;
+}
+
+.settings-admin-link:hover {
+  color: var(--ink-muted);
+  text-decoration: underline;
 }
 
 /* ---------- Sources / settings ---------- */

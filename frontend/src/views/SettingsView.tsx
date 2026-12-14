@@ -10,8 +10,6 @@
  *   local EPUB upload + `./books` folder scan, and Send-to-Kindle.
  * - `loadZlibCliStatus` / `loadSettings` / `initSettingsForm` (4055–4179):
  *   reader personalization, bookplate, Kindle email, random clipping, theme.
- * - `loadPairedDevices` / `initPairedDevicesUI` (4307–4412), surfaced here as
- *   a compact device manager with a link to the full Admin Console.
  *
  * Every import uses the typed API client, shows a shared result banner, and
  * refreshes the header count, shelves, and Discover quick picks when done.
@@ -23,7 +21,6 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import apiClient, { ApiError, isGatewayBlip } from "../api/client";
 import type {
   ImportResult,
-  PairCodeResponse,
   ReaderSettings,
   SettingsUpdate,
   ZlibCliStatus,
@@ -32,15 +29,10 @@ import {
   activeTab,
   applyTheme,
   clippingDismissed,
-  loadPairedDevices,
   loadRandomClipping,
   loadSettings as loadReaderSettings,
-  pairedDevices,
-  pairedDevicesError,
-  pairedDevicesInfo,
   readerSettings,
   refreshHeaderStats,
-  revokePairedDevice,
   showToast,
   themePreference,
   type ThemePreference,
@@ -116,39 +108,21 @@ function errorMessage(err: unknown, fallback = "Something went wrong."): string 
   return fallback;
 }
 
-/** Pairing is admin-only when device auth is enabled; keep the 401 friendly. */
-function authErrorMessage(err: unknown): string {
-  if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-    return "Sign in at the Admin Console to manage paired devices.";
-  }
-  return errorMessage(err);
-}
-
-function isAdminOnlyError(message: string): boolean {
-  return /401|403|unauthor|forbidden|authenticat|admin/i.test(message);
-}
-
-/** Legacy `loadZlibCliStatus()` copy. */
+/** Reader-friendly Z-Library connection status (no CLI jargon). */
 function formatZlibStatus(status: ZlibCliStatus | null, error: string): string {
-  if (error) return `Could not check the zlib CLI: ${error}`;
-  if (!status) return "Checking the zlib CLI…";
-  if (!status.binary) return status.detail || "zlib was not found.";
-
-  const parts = [status.version || "zlib"];
-  if (!status.enabled) {
-    parts.push("disabled in Settings");
-  } else if (!status.logged_in) {
-    parts.push(status.detail || "not logged in");
-  } else if (status.quota_known) {
-    parts.push(
-      `logged in · ${status.daily_remaining ?? 0} of ${
-        status.daily_allowed ?? 0
-      } downloads left today`,
-    );
-  } else {
-    parts.push("logged in");
+  if (error) return "Could not check Z-Library status right now.";
+  if (!status) return "Checking Z-Library connection…";
+  if (!status.binary || !status.enabled) {
+    return "Z-Library isn't set up yet — ask your bookshop admin if you'd like it connected.";
   }
-  return parts.join(" · ");
+  if (!status.logged_in) {
+    return "Not connected yet — ask your bookshop admin to connect Z-Library if needed.";
+  }
+  if (status.quota_known) {
+    const remaining = status.daily_remaining ?? 0;
+    return `Connected · ${remaining} download${remaining === 1 ? "" : "s"} left today`;
+  }
+  return "Connected";
 }
 
 /* ------------------------------------------------------------------ */
@@ -296,10 +270,6 @@ export function SettingsView() {
   const [kindleBusy, setKindleBusy] = useState(false);
   const kindleFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [pairLabel, setPairLabel] = useState("");
-  const [pairBusy, setPairBusy] = useState(false);
-  const [generatedPair, setGeneratedPair] = useState<PairCodeResponse | null>(null);
-
   const zlibText = formatZlibStatus(zlibStatus, zlibError);
   const epubPercent = epubProgress
     ? epubProgress.totalBytes > 0
@@ -313,9 +283,6 @@ export function SettingsView() {
         )
       : Math.round((epubProgress.completed / Math.max(1, epubProgress.total)) * 100)
     : 0;
-  const deviceInfo = pairedDevicesInfo.value;
-  const deviceError = pairedDevicesError.value;
-  const devices = pairedDevices.value;
 
   /* -------------------------------------------------------------- */
   /* Loading                                                         */
@@ -345,7 +312,7 @@ export function SettingsView() {
       } else if (status.configured) {
         setHardcoverNote(status.error || "Hardcover is not reachable right now.");
       } else {
-        setHardcoverNote("No Hardcover token yet — add one in the Admin Console.");
+        setHardcoverNote("Ask your bookshop admin to connect Hardcover if needed.");
       }
     } catch {
       setHardcoverNote("");
@@ -370,7 +337,6 @@ export function SettingsView() {
 
     void loadZlibStatus();
     void loadHardcoverStatus();
-    void loadPairedDevices();
 
     return () => {
       cancelled = true;
@@ -720,7 +686,7 @@ export function SettingsView() {
   }
 
   /* -------------------------------------------------------------- */
-  /* Preferences & devices                                            */
+  /* Preferences                                                      */
   /* -------------------------------------------------------------- */
 
   async function handleSaveSettings(event: Event): Promise<void> {
@@ -753,35 +719,6 @@ export function SettingsView() {
     }
   }
 
-  async function handleGeneratePairCode(): Promise<void> {
-    if (pairBusy) return;
-    setPairBusy(true);
-    try {
-      const created = await apiClient.auth.createPairCode({ label: pairLabel.trim() });
-      setGeneratedPair(created);
-      setPairLabel("");
-      showToast("Pairing code generated!");
-    } catch (err) {
-      showToast(authErrorMessage(err), true);
-    } finally {
-      setPairBusy(false);
-    }
-  }
-
-  async function handleCopyPairLink(): Promise<void> {
-    if (!generatedPair?.pair_url) return;
-    try {
-      await navigator.clipboard.writeText(generatedPair.pair_url);
-      showToast("Pairing link copied!");
-    } catch {
-      showToast("Could not copy automatically — select the link below.", true);
-    }
-  }
-
-  async function handleRevokeDevice(deviceId: number): Promise<void> {
-    await revokePairedDevice(deviceId);
-  }
-
   /* -------------------------------------------------------------- */
   /* Render                                                          */
   /* -------------------------------------------------------------- */
@@ -799,27 +736,13 @@ export function SettingsView() {
       ? `You have ${clippingsCount} Kindle highlight${
           clippingsCount === 1 ? "" : "s"
         } saved. A random one will greet you each time you open FOIR.`
-      : "Import your Kindle My Clippings.txt under Import Reading History in Preferences to see a random highlight each time you open FOIR.";
+      : "Import your Kindle My Clippings.txt under Import Reading History below to see a random highlight each time you open FOIR.";
 
-  const devicePillClass = deviceInfo
-    ? deviceInfo.auth_enabled
-      ? "source-status on"
-      : "source-status off"
-    : "source-status";
-  const devicePillText = deviceInfo
-    ? deviceInfo.auth_enabled
-      ? "Protected"
-      : "Open (Local)"
-    : "Checking…";
-  const deviceStatusText = deviceError
-    ? isAdminOnlyError(deviceError)
-      ? "Device management is available from the Admin Console. Open /admin to sign in."
-      : `Could not load paired devices: ${deviceError}`
-    : deviceInfo
-      ? deviceInfo.auth_enabled
-        ? `Device pairing is ON. Paired devices stay signed in for ${deviceInfo.session_days} days (auto-renews on use).`
-        : "Device pairing is currently OFF (set DEVICE_AUTH_ENABLED=true in .env when exposing via Cloudflare Tunnel). You can still generate pairing codes below."
-      : "Checking device pairing status…";
+  const effectiveHardcoverNote =
+    hardcoverNote ||
+    (settingsInfo && !settingsInfo.hardcover_configured
+      ? "Ask your bookshop admin to connect Hardcover if needed."
+      : "");
 
   const themeButtonClass = (pref: ThemePreference): string =>
     theme === pref ? "btn btn-primary" : "btn btn-secondary";
@@ -894,39 +817,24 @@ export function SettingsView() {
           <h3>Personalization &amp; Bookplate</h3>
           <p class="muted small">
             Personalizes your <em>Ex Libris</em> bookplate, colophon, and welcome
-            note on the home page.
+            note on the home screen.
           </p>
-          <div class="two-col">
-            <div class="field-group">
-              <label class="field-label">Your Name (Ex Libris)</label>
-              <input
-                type="text"
-                id="set-reader-name"
-                placeholder="e.g. Alex"
-                value={form.readerName}
-                onInput={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    readerName: event.currentTarget.value,
-                  }))
-                }
-              />
-            </div>
-            <div class="field-group">
-              <label class="field-label">Dedication Signed From</label>
-              <input
-                type="text"
-                id="set-gift-from"
-                placeholder="e.g. Love, Sam."
-                value={form.giftNoteFrom}
-                onInput={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    giftNoteFrom: event.currentTarget.value,
-                  }))
-                }
-              />
-            </div>
+          <div class="field-group">
+            <label class="field-label" for="set-reader-name">
+              Your Name (Ex Libris)
+            </label>
+            <input
+              type="text"
+              id="set-reader-name"
+              placeholder="e.g. Alex"
+              value={form.readerName}
+              onInput={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  readerName: event.currentTarget.value,
+                }))
+              }
+            />
           </div>
           <label class="checkbox-pill">
             <input
@@ -940,23 +848,47 @@ export function SettingsView() {
                 }))
               }
             />
-            <span>Show Christmas greeting on Find a Book</span>
+            <span>Show Christmas dedication note on home screen</span>
           </label>
-          <div class="field-group">
-            <label class="field-label">Christmas / Welcome Note</label>
-            <textarea
-              id="set-gift-note"
-              rows={2}
-              placeholder="A little note shown at the top of Find a Book..."
-              value={form.giftNote}
-              onInput={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  giftNote: event.currentTarget.value,
-                }))
-              }
-            />
-          </div>
+          <details class="dedication-editor">
+            <summary>Edit dedication inscription</summary>
+            <div class="dedication-editor-body stack">
+              <div class="field-group">
+                <label class="field-label" for="set-gift-from">
+                  Dedication Signed From
+                </label>
+                <input
+                  type="text"
+                  id="set-gift-from"
+                  placeholder="e.g. Love, Sam."
+                  value={form.giftNoteFrom}
+                  onInput={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      giftNoteFrom: event.currentTarget.value,
+                    }))
+                  }
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="set-gift-note">
+                  Christmas / Welcome Note
+                </label>
+                <textarea
+                  id="set-gift-note"
+                  rows={3}
+                  placeholder="A little note shown on your home screen..."
+                  value={form.giftNote}
+                  onInput={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      giftNote: event.currentTarget.value,
+                    }))
+                  }
+                />
+              </div>
+            </div>
+          </details>
         </div>
 
         <div class="card stack full-span">
@@ -1080,12 +1012,11 @@ export function SettingsView() {
 
           <div class="import-grid">
             <div class="card import-card featured-import">
-              <div class="card-badge">Live API Sync · New Releases &amp; Shelves</div>
+              <div class="card-badge">Live Sync · New Releases &amp; Shelves</div>
               <h3>Hardcover.app Library Sync</h3>
               <p class="muted">
                 Pulls your Read, Want to Read, Currently Reading, and DNF shelves
-                plus ratings directly from your Hardcover account (add your API
-                token in <strong>Preferences</strong> first).
+                plus ratings directly from your Hardcover account.
               </p>
               <div class="import-actions">
                 <button
@@ -1098,33 +1029,19 @@ export function SettingsView() {
                   {hardcoverBusy ? "Syncing from Hardcover..." : "↻ Sync Hardcover Library"}
                 </button>
               </div>
-              {hardcoverNote ? <p class="small muted">{hardcoverNote}</p> : null}
+              {effectiveHardcoverNote ? (
+                <p class="small muted">{effectiveHardcoverNote}</p>
+              ) : null}
             </div>
 
             <div class="card import-card featured-import">
-              <div class="card-badge">Download History · zlib CLI</div>
+              <div class="card-badge">Download History · Z-Library</div>
               <h3>Z-Library Download History</h3>
               <p class="muted">
-                Adds every book in your Z-Library download history to your library.
-                Nothing is downloaded again, and FOIR never sees your password —
-                the <code>zlib</code> CLI answers from the session saved by{" "}
-                <code>zlib login</code>.
+                Adds every book from your Z-Library download history to your
+                library. Nothing is downloaded again, and FOIR never asks for or
+                stores your password.
               </p>
-              <details class="how-to">
-                <summary>How to connect Z-Library</summary>
-                <ol>
-                  <li>
-                    Find a reachable domain:{" "}
-                    <code>docker compose exec foir zlib doctor</code>
-                  </li>
-                  <li>
-                    Log in once:{" "}
-                    <code>docker compose exec foir zlib login --domain https://…</code>{" "}
-                    (or <code>zlib login</code> on the host).
-                  </li>
-                  <li>Come back here and import.</li>
-                </ol>
-              </details>
               <p class="small muted">
                 Downloading a book isn't reading it, so imports land on To Be Read
                 by default; books already marked Read stay Read.
@@ -1312,7 +1229,7 @@ export function SettingsView() {
                 time so you can watch progress and stop partway. FOIR reads each
                 book's title, author, and ISBN: known books are linked to their
                 existing shelf entry, new books are added automatically, and every
-                valid file is kept in <code>./books</code>.
+                valid file is saved in your library.
               </p>
               <form
                 id="epub-library-import-form"
@@ -1393,7 +1310,7 @@ export function SettingsView() {
                 </div>
               ) : null}
               <p class="small muted">
-                Already copied them into the <code>./books</code> folder?{" "}
+                Already added files to your books folder?{" "}
                 <button
                   type="button"
                   id="scan-epubs-btn"
@@ -1450,136 +1367,10 @@ export function SettingsView() {
         </div>
       </details>
 
-      <div
-        class="card stack"
-        id="paired-devices-card"
-        style="margin-top: 1.5rem;"
-      >
-        <div class="row-between">
-          <div>
-            <h3>Remote Access &amp; Paired Devices</h3>
-            <p class="muted small" id="device-auth-status-text">
-              {deviceStatusText}
-            </p>
-          </div>
-          <span class={devicePillClass} id="device-auth-pill">
-            {devicePillText}
-          </span>
-        </div>
-
-        <div class="search-row" style="margin-top: 0.25rem;">
-          <input
-            type="text"
-            id="new-pair-label"
-            placeholder="Optional label (e.g. Wife's iPhone)"
-            maxlength={80}
-            value={pairLabel}
-            onInput={(event) => setPairLabel(event.currentTarget.value)}
-          />
-          <button
-            type="button"
-            class="btn btn-primary"
-            id="generate-pair-code-btn"
-            disabled={pairBusy}
-            onClick={() => void handleGeneratePairCode()}
-          >
-            Generate Pairing Code
-          </button>
-        </div>
-
-        <div
-          id="generated-pair-box"
-          class={
-            generatedPair ? "banner banner-success" : "banner banner-success hidden"
-          }
-        >
-          <div class="stack" style="gap: 0.45rem;">
-            <div class="row-between">
-              <span>
-                One-time pairing code (valid{" "}
-                <strong id="generated-pair-ttl">
-                  {String(generatedPair?.ttl_minutes || 15)}
-                </strong>{" "}
-                min):
-              </span>
-              <button
-                type="button"
-                class="btn btn-sm"
-                id="copy-pair-link-btn"
-                onClick={() => void handleCopyPairLink()}
-              >
-                Copy One-Tap Link
-              </button>
-            </div>
-            <div
-              id="generated-pair-code"
-              style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; letter-spacing: 0.14em;"
-            >
-              {generatedPair?.code ?? ""}
-            </div>
-            <div
-              class="small muted"
-              id="generated-pair-url"
-              style="word-break: break-all;"
-            >
-              {generatedPair?.pair_url ?? ""}
-            </div>
-          </div>
-        </div>
-
-        <div id="paired-devices-list" class="stack" style="gap: 0.5rem;">
-          {devices.length > 0 ? (
-            devices.map((device) => {
-              const isCurrent = deviceInfo?.current_device_id === device.id;
-              const lastSeen = device.last_seen_at
-                ? new Date(device.last_seen_at).toLocaleDateString()
-                : "";
-              return (
-                <div class="source-tile row-between" key={device.id}>
-                  <div>
-                    <strong>{device.name}</strong>
-                    {isCurrent ? (
-                      <span class="mini-pill" style="margin-left: 0.4rem;">
-                        This device
-                      </span>
-                    ) : null}
-                    <p class="small muted" style="margin-top: 0.2rem;">
-                      Last active: {lastSeen || "just now"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn btn-sm revoke-device-btn"
-                    data-device-id={device.id}
-                    onClick={() => void handleRevokeDevice(device.id)}
-                  >
-                    Revoke
-                  </button>
-                </div>
-              );
-            })
-          ) : deviceInfo ? (
-            <p class="small muted">
-              No paired devices yet. Generate a pairing code to link a phone or
-              tablet.
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      <div class="card stack" id="admin-console-card" style="margin-top: 1.4rem;">
-        <div class="row-between">
-          <div>
-            <h3>Admin Console</h3>
-            <p class="muted small">
-              API keys, SMTP, OPDS, the T3 Code bridge, backups, and paired-device
-              controls live in the technical settings.
-            </p>
-          </div>
-          <a class="btn btn-secondary" href="/admin">
-            Open /admin →
-          </a>
-        </div>
+      <div class="settings-footnote">
+        <a class="settings-admin-link" href="/admin">
+          Admin
+        </a>
       </div>
     </section>
   );
