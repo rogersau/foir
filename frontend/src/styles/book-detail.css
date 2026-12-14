@@ -127,15 +127,50 @@
 .shelf-toolbar-controls {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
+  width: 100%;
 }
 
 .shelf-control-select {
   width: auto;
   min-width: 140px;
-  font-size: 0.84rem;
-  padding: 0.42rem 0.65rem;
+  flex-shrink: 0;
+  font-size: 0.86rem;
+  line-height: 1.3;
+  padding: 0.48rem 2.3rem 0.48rem 0.8rem;
+  background-position: right 0.72rem center;
+  background-size: 11px 7px;
+  background-repeat: no-repeat;
+}
+
+[data-theme="dark"] .shelf-control-select,
+[data-theme="dark"] .shelf-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%23c9c4b8' stroke-width='1.6'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+}
+
+@media (max-width: 768px) {
+  #tab-shelves .shelf-toolbar-controls {
+    gap: 0.45rem;
+  }
+  #tab-shelves .shelf-toolbar-controls .search-input {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+    order: -1;
+  }
+  #tab-shelves .shelf-control-select {
+    flex: 1 1 124px;
+    min-width: 116px;
+    font-size: 0.84rem;
+    padding: 0.44rem 2.1rem 0.44rem 0.7rem;
+    background-position: right 0.65rem center;
+  }
+  #tab-shelves .series-view-toggle {
+    flex: 0 0 auto;
+    padding: 0.44rem 0.75rem;
+    font-size: 0.84rem;
+  }
 }
 
 .shelf-tag-filters {
@@ -472,6 +507,12 @@
   margin-top: 0.9rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--rule-soft);
+  scroll-margin-top: 1rem;
+}
+
+.bd-words-toggle-btn {
+  margin-top: 0.55rem;
+  display: inline-block;
 }
 
 .bd-words-summary {
@@ -672,6 +713,149 @@
   gap: 0.45rem;
   margin-top: 0.55rem;
   flex-wrap: wrap;
+}
+
+/* Reading Desk (Option C) polish — higher specificity than overrides.css */
+.book-detail-card.oc-modal .oc-hero-backdrop {
+  position: absolute;
+  inset: -24%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(28px) saturate(1.02);
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-hero-backdrop {
+  opacity: 0.24;
+}
+
+.book-detail-card.oc-modal .oc-hero-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--page) 34%, transparent) 0%,
+    color-mix(in srgb, var(--page) 62%, transparent) 58%,
+    color-mix(in srgb, var(--page) 84%, transparent) 100%
+  );
+}
+
+.book-detail-card.oc-modal .oc-hero-content {
+  position: relative;
+  z-index: 1;
+}
+
+.book-detail-card.oc-modal .oc-cover-wrap:has(img) {
+  padding: 0;
+}
+
+.book-detail-card.oc-modal .oc-title {
+  color: var(--ink);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--page) 78%, transparent);
+}
+
+.book-detail-card.oc-modal .oc-author {
+  color: var(--ink-soft);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--page) 78%, transparent);
+}
+
+.book-detail-card.oc-modal .oc-submeta {
+  display: inline-block;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  margin-top: 0.35rem;
+  padding: 0.14rem 0.62rem;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--page) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
+}
+
+.book-detail-card.oc-modal .oc-pill-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0.32rem 1.62rem 0.32rem 0.72rem;
+  background-color: var(--oc-pill-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M0.8 1.2L4 4.8L7.2 1.2Z' fill='%233b3935'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 8px 6px;
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-pill-select {
+  background-color: var(--oc-pill-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M0.8 1.2L4 4.8L7.2 1.2Z' fill='%23c9c4b8'/%3E%3C/svg%3E");
+}
+
+.book-detail-card.oc-modal .oc-seg:not(.on-gold):not(.on-spice):not(.on-tears) {
+  background: color-mix(in srgb, var(--rule) 42%, var(--well));
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-seg:not(.on-gold):not(.on-spice):not(.on-tears) {
+  background: #2b2a27;
+  border: 1px solid #44413b;
+}
+
+.book-detail-card.oc-modal .oc-seg.on-gold,
+.book-detail-card.oc-modal .oc-seg.on-spice,
+.book-detail-card.oc-modal .oc-seg.on-tears {
+  border: 1px solid transparent;
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-ticks {
+  color: var(--ink-muted);
+}
+
+.book-detail-card.oc-modal .oc-utility-row {
+  margin-top: 0.2rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rule-soft);
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.book-detail-card.oc-modal .oc-utility-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.book-detail-card.oc-modal .oc-delete-link {
+  color: #a9442c;
+  text-decoration-color: rgba(169, 68, 44, 0.35);
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-delete-link {
+  color: #dc836d;
+  text-decoration-color: rgba(220, 131, 109, 0.4);
+}
+
+.book-detail-card.oc-modal .oc-footer.oc-footer-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.45rem;
+  background: var(--page);
+  border-top: 1px solid var(--rule);
+  box-shadow: 0 -8px 20px -14px rgba(24, 21, 18, 0.22);
+}
+
+[data-theme="dark"] .book-detail-card.oc-modal .oc-footer.oc-footer-sticky {
+  box-shadow: 0 -10px 24px -12px rgba(0, 0, 0, 0.65);
+}
+
+@media (max-width: 720px) {
+  .book-detail-card.oc-modal .oc-footer.oc-footer-sticky {
+    padding: 0.8rem 1.15rem calc(0.85rem + env(safe-area-inset-bottom));
+  }
 }
 
 @media (max-width: 600px) {

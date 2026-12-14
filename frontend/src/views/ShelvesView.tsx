@@ -37,7 +37,7 @@ import type {
   Shelf,
   ValidShelf,
 } from "../api/types";
-import BookCover from "../components/BookCover";
+import BookCover, { cachedCoverUrl, cleanAuthorDisplay } from "../components/BookCover";
 import EpubGrabPanel from "../components/EpubGrabPanel";
 import { FORMAT_LABELS } from "../lib/constants";
 import { formatSeriesPos, formatSpiceBadge, formatTearsBadge } from "../lib/format";
@@ -59,6 +59,7 @@ import {
   currentShelf,
   currentSort,
   currentTag,
+  effectiveShelfCounts,
   expandedSeries,
   groupBySeries,
   loadShelves,
@@ -156,6 +157,28 @@ function clampPct(value: number | null | undefined): number {
 
 function formatLabel(format: string): string {
   return (FORMAT_LABELS as Record<string, string>)[format] || "";
+}
+
+function formatReadableDate(raw: string | null | undefined): string {
+  const value = (raw || "").trim();
+  if (!value) return "";
+  const match = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const date = new Date(year, month - 1, day);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+      }
+    }
+  }
+  return value;
 }
 
 interface SeriesGroupData {
@@ -305,9 +328,19 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
       (book.custom_tags && book.custom_tags.length),
   );
 
-  const metaBits = [book.source_origin, book.page_count ? `${book.page_count}p` : "", book.date_read || ""]
+  const formatText = formatLabel(book.book_format);
+  const displayAuthor = cleanAuthorDisplay(book.author);
+
+  const metaBits = [
+    book.page_count ? `${book.page_count.toLocaleString()} pp` : "",
+    formatText,
+    formatReadableDate(book.date_read),
+  ]
     .filter(Boolean)
     .join(" · ");
+
+  const isFinishedShelf =
+    book.shelf === "read" || book.shelf === "dnf" || book.shelf === "dismissed";
 
   const posText = formatSeriesPos(book.series_position);
 
@@ -355,6 +388,10 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
 
   const handleDelete = async (): Promise<void> => {
     if (deleting) return;
+    const confirmed =
+      typeof window === "undefined" ||
+      window.confirm(`Remove "${book.title}" from your shelves? This can't be undone.`);
+    if (!confirmed) return;
     setDeleting(true);
     try {
       await apiClient.books.remove(book.id);
@@ -376,6 +413,7 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
     setRemovingEpub(true);
     try {
       await apiClient.books.removeEpub(book.id);
+      updateBookInState({ ...book, has_epub: false, epub_filename: "" });
       showToast("Saved EPUB removed.");
       await loadShelves();
     } catch (err) {
@@ -534,14 +572,6 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
       </span>,
     );
   }
-  const formatText = formatLabel(book.book_format);
-  if (formatText) {
-    bespokeBits.push(
-      <span key="format" class="bespoke-pill">
-        {formatText}
-      </span>,
-    );
-  }
   if (book.shelf === "dnf" && book.dnf_type) {
     bespokeBits.push(
       <span key="dnf" class="bespoke-pill bespoke-pill-dnf">
@@ -634,7 +664,7 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
               >
                 {book.title}
               </h3>
-              <div class="rec-author">{book.author || "Unknown author"}</div>
+              <div class="rec-author">{displayAuthor || "Unknown author"}</div>
             </div>
 
             <div class="shelf-menu-wrap" ref={menuWrapRef}>
@@ -849,7 +879,7 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
               </select>
               <img
                 class={coverRefUrl ? "cover-ref-thumb" : "cover-ref-thumb hidden"}
-                src={coverRefUrl || undefined}
+                src={coverRefUrl ? cachedCoverUrl(coverRefUrl) : undefined}
                 alt=""
               />
             </div>
@@ -972,7 +1002,11 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
             <div class="shelf-footer-actions">
               <button
                 type="button"
-                class="btn btn-accent btn-sm shelf-footer-primary"
+                class={
+                  isFinishedShelf
+                    ? "btn btn-secondary btn-sm shelf-footer-primary epub-grab-outline"
+                    : "btn btn-accent btn-sm shelf-footer-primary"
+                }
                 disabled={sendingKindle}
                 onClick={() => void handleSendKindle()}
               >
@@ -1007,6 +1041,7 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
         ) : (
           <EpubGrabPanel
             compact
+            buttonVariant={isFinishedShelf ? "outline" : "accent"}
             buttonLabel="↓ Grab Book"
             book={epubGrabBook}
             context={epubGrabContext}
@@ -1046,7 +1081,7 @@ function MissingSeriesBookRow({
   const novella = isSeriesNovella(book);
   const meta = [
     book.published_year || "",
-    book.page_count ? `${book.page_count}p` : "",
+    book.page_count ? `${book.page_count.toLocaleString()} pp` : "",
     book.upcoming ? "Upcoming" : "",
   ]
     .filter(Boolean)
@@ -1163,10 +1198,11 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const overview = group.overview;
   const expanded = expandedSeries.value.has(group.key) || searchActive;
 
-  const author =
+  const author = cleanAuthorDisplay(
     (overview && overview.author) ||
-    group.books.find((book) => book.author)?.author ||
-    "";
+      group.books.find((book) => book.author)?.author ||
+      "",
+  );
   const seriesId = seriesIdFor(group);
   const totalBooks =
     (overview && overview.series_total) ||
@@ -1251,7 +1287,7 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const fanCovers = group.books.slice(0, 4).map((book, index) =>
     book.cover_url ? (
       <div key={`${book.id}-${index}`} class="series-fan-item">
-        <img src={book.cover_url} alt={book.title} loading="lazy" />
+        <img src={cachedCoverUrl(book.cover_url)} alt={book.title} loading="lazy" />
       </div>
     ) : (
       <div key={`${book.id}-${index}`} class="series-fan-item">
@@ -1333,7 +1369,7 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
           <div class="series-banner-scrim" />
           <button
             type="button"
-            class="series-art-btn"
+            class={artBusy ? "series-art-btn is-busy" : "series-art-btn"}
             data-series-name={group.series_name}
             title="Regenerate series banner artwork"
             disabled={artBusy}
@@ -1346,7 +1382,14 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
           </button>
           <div class="series-banner-content">
             <div class="series-header-info">{seriesHeaderInfo}</div>
-            <span class="series-chevron">▸</span>
+            <span class="series-expand-cue" aria-hidden="true">
+              <span class="series-expand-label">
+                {expanded
+                  ? "Hide"
+                  : `${group.books.length} ${group.books.length === 1 ? "book" : "books"}`}
+              </span>
+              <span class="series-chevron">{expanded ? "▾" : "▸"}</span>
+            </span>
           </div>
         </div>
       ) : (
@@ -1367,7 +1410,11 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
           <div class="series-header-info">{seriesHeaderInfo}</div>
           <button
             type="button"
-            class="series-art-btn series-art-btn-light"
+            class={
+              artBusy
+                ? "series-art-btn series-art-btn-light is-busy"
+                : "series-art-btn series-art-btn-light"
+            }
             data-series-name={group.series_name}
             title="Generate full-bleed series banner artwork"
             disabled={artBusy}
@@ -1378,7 +1425,14 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
           >
             {artBusy ? "Drawing…" : "✦ Art"}
           </button>
-          <span class="series-chevron">▸</span>
+          <span class="series-expand-cue series-expand-cue-light" aria-hidden="true">
+            <span class="series-expand-label">
+              {expanded
+                ? "Hide"
+                : `${group.books.length} ${group.books.length === 1 ? "book" : "books"}`}
+            </span>
+            <span class="series-chevron">{expanded ? "▾" : "▸"}</span>
+          </span>
         </div>
       )}
 
@@ -1501,10 +1555,18 @@ function CurrentlyReadingCard({ book }: { book: Book }) {
   const [pct, setPct] = useState<number>(() => clampPct(book.progress_pct));
   const [saving, setSaving] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
+
+  const coverSrc = cachedCoverUrl(book.cover_url);
+  const displayAuthor = cleanAuthorDisplay(book.author);
 
   useEffect(() => {
     setPct(clampPct(book.progress_pct));
   }, [book.id, book.progress_pct]);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [book.id, book.cover_url]);
 
   const saveProgress = async (value: number): Promise<void> => {
     if (saving) return;
@@ -1552,9 +1614,13 @@ function CurrentlyReadingCard({ book }: { book: Book }) {
 
   return (
     <div class="cr-card" data-cr-id={book.id}>
-      {book.cover_url ? (
+      {coverSrc && !coverFailed ? (
         <div class="cr-thumb" onClick={() => openBookDetail(book)}>
-          <img src={book.cover_url} alt={book.title} />
+          <img
+            src={coverSrc}
+            alt={book.title}
+            onError={() => setCoverFailed(true)}
+          />
         </div>
       ) : (
         <div class="cr-thumb" onClick={() => openBookDetail(book)}>
@@ -1565,7 +1631,7 @@ function CurrentlyReadingCard({ book }: { book: Book }) {
         <div class="cr-title" onClick={() => openBookDetail(book)}>
           {book.title}
         </div>
-        <div class="small muted">{book.author || "Unknown author"}</div>
+        <div class="small muted">{displayAuthor || "Unknown author"}</div>
         <div class="cr-progress-row">
           <input
             type="range"
@@ -1655,17 +1721,28 @@ export function ShelvesView() {
   const allBooks = books.value;
   const loading = booksLoading.value;
   const isActive = activeTab.value === "shelves";
+  const counts = effectiveShelfCounts.value;
+  const countsKey = SHELF_FILTERS.map((f) => counts[f.shelf] ?? "").join(",");
+  const tbrCount = counts["to-read"];
+  const showSpinTbr = tbrCount === null || tbrCount > 0;
 
   const [searchDraft, setSearchDraft] = useState(search);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
+  const organizeWrapRef = useRef<HTMLDivElement>(null);
+
+  const [organizeOpen, setOrganizeOpen] = useState(false);
+  const [fadeLeft, setFadeLeft] = useState(false);
+  const [fadeRight, setFadeRight] = useState(false);
 
   const [bannerText, setBannerText] = useState("");
   const [detectBusy, setDetectBusy] = useState(false);
+  const [detectRunning, setDetectRunning] = useState(false);
   const [detectLabel, setDetectLabel] = useState("✦ Pair Series");
   const [illustrateBusy, setIllustrateBusy] = useState(false);
   const [illustrateLabel, setIllustrateLabel] = useState("✦ Illustrate Series");
   const [enrichBusy, setEnrichBusy] = useState(false);
+  const [enrichRunning, setEnrichRunning] = useState(false);
   const [enrichLabel, setEnrichLabel] = useState("✦ Enrich Covers & Genres");
 
   const detectRunningRef = useRef(false);
@@ -1673,10 +1750,47 @@ export function ShelvesView() {
   const enrichRunningRef = useRef(false);
   const enrichStopRef = useRef(false);
 
+  const organizeRunning = detectRunning || illustrateBusy || enrichRunning;
+
   const { groups, standalone } = buildSeriesGroups(allBooks, seriesOverview.value);
   const showGrouped = grouped && allBooks.length > 0 && groups.length > 0;
 
-  /* Keep the shelf filter sliding pill aligned (resize + bookmark font load). */
+  const syncFilterFades = (): void => {
+    const el = filtersRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) {
+      setFadeLeft(false);
+      setFadeRight(false);
+      return;
+    }
+    setFadeLeft(el.scrollLeft > 4);
+    setFadeRight(el.scrollLeft < maxScroll - 4);
+  };
+
+  /* Close the Organize popover on outside click or Escape. */
+  useEffect(() => {
+    if (!organizeOpen) return;
+    const handlePointerDown = (event: MouseEvent): void => {
+      if (
+        organizeWrapRef.current &&
+        !organizeWrapRef.current.contains(event.target as Node)
+      ) {
+        setOrganizeOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setOrganizeOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [organizeOpen]);
+
+  /* Keep the shelf filter sliding pill & mobile scroll fades aligned. */
   useEffect(() => {
     if (!isActive) return;
     const container = filtersRef.current;
@@ -1688,6 +1802,7 @@ export function ShelvesView() {
         mode: "pill",
         instant,
       });
+      syncFilterFades();
     };
 
     const raf = requestAnimationFrame(() => sync(false));
@@ -1709,7 +1824,7 @@ export function ShelvesView() {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
     };
-  }, [isActive, shelf, grouped, tags.length]);
+  }, [isActive, shelf, tags.length, countsKey]);
 
   useEffect(() => {
     return () => {
@@ -1738,6 +1853,7 @@ export function ShelvesView() {
 
     detectRunningRef.current = true;
     detectStopRef.current = false;
+    setDetectRunning(true);
     setDetectBusy(false);
     setDetectLabel("■ Stop Pairing");
     setBannerText(
@@ -1791,6 +1907,7 @@ export function ShelvesView() {
     } finally {
       detectRunningRef.current = false;
       detectStopRef.current = false;
+      setDetectRunning(false);
       setDetectBusy(false);
       setDetectLabel("✦ Pair Series");
     }
@@ -1808,6 +1925,7 @@ export function ShelvesView() {
 
     enrichRunningRef.current = true;
     enrichStopRef.current = false;
+    setEnrichRunning(true);
     setEnrichBusy(false);
     setEnrichLabel("■ Stop Enriching");
     setBannerText("Fetching covers, page counts, and genres...");
@@ -1859,6 +1977,7 @@ export function ShelvesView() {
     } finally {
       enrichRunningRef.current = false;
       enrichStopRef.current = false;
+      setEnrichRunning(false);
       setEnrichBusy(false);
       setEnrichLabel("✦ Enrich Covers & Genres");
     }
@@ -1870,7 +1989,7 @@ export function ShelvesView() {
     if (illustrateBusy) return;
     setIllustrateBusy(true);
     setIllustrateLabel("Illustrating…");
-    setBannerText("Generating full-bleed series banners with Nano Banana…");
+    setBannerText("Illustrating full-bleed series banners…");
 
     try {
       const res = await apiClient.series.generateArtBatch(6);
@@ -1954,56 +2073,26 @@ export function ShelvesView() {
     );
   }
 
+  const filterWrapClass = [
+    "shelf-filters-wrap",
+    fadeLeft ? "has-fade-left" : "",
+    fadeRight ? "has-fade-right" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <section id="tab-shelves" class={isActive ? "tab-panel active" : "tab-panel"}>
-      <div class="panel-header">
+      <div class="panel-header shelves-panel-header">
         <div>
-          <div class="eyebrow">Chapter II · Personal Library</div>
+          <div class="eyebrow">Chapter III · Personal Library</div>
           <h2>My Shelves</h2>
           <p class="muted">
             Books marked Read, DNF, or Currently Reading are automatically
             excluded from future recommendations.
           </p>
         </div>
-        <div class="header-actions">
-          <button
-            type="button"
-            class="btn btn-secondary"
-            id="detect-series-btn"
-            title="Automatically pair books into series using Hardcover, fuzzy matching, and AI"
-            disabled={detectBusy}
-            onClick={() => void handleDetectSeries()}
-          >
-            {detectLabel}
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            id="illustrate-series-btn"
-            title="Generate full-bleed banner artwork for series without art"
-            disabled={illustrateBusy}
-            onClick={() => void handleIllustrateSeries()}
-          >
-            {illustrateLabel}
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            id="enrich-library-btn"
-            title="Fetch missing covers, page counts, and genres from Open Library & Google Books"
-            disabled={enrichBusy}
-            onClick={() => void handleEnrich()}
-          >
-            {enrichLabel}
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            id="shelves-tbr-spin-btn"
-            onClick={() => void runTbrPick("random")}
-          >
-            ↻ Spin TBR
-          </button>
+        <div class="header-actions shelves-header-actions">
           <button
             type="button"
             class="btn btn-primary"
@@ -2012,50 +2101,169 @@ export function ShelvesView() {
           >
             + Add a Book
           </button>
+          {showSpinTbr ? (
+            <button
+              type="button"
+              class="btn btn-secondary shelves-spin-btn"
+              id="shelves-tbr-spin-btn"
+              title="Pick a random book from your To Be Read shelf"
+              onClick={() => void runTbrPick("random")}
+            >
+              ↻ Spin TBR
+            </button>
+          ) : null}
+          <div class="organize-menu-wrap" ref={organizeWrapRef}>
+            <button
+              type="button"
+              class={
+                organizeRunning
+                  ? "btn btn-secondary organize-trigger is-running"
+                  : "btn btn-secondary organize-trigger"
+              }
+              id="shelves-organize-btn"
+              aria-haspopup="menu"
+              aria-expanded={organizeOpen ? "true" : "false"}
+              title="Organize library: pair series, illustrate banners, enrich metadata"
+              onClick={() => setOrganizeOpen((open) => !open)}
+            >
+              {organizeRunning ? (
+                <>
+                  <span class="organize-running-dot" aria-hidden="true" />
+                  <span>Organizing…</span>
+                </>
+              ) : (
+                <span>⋯ Organize</span>
+              )}
+            </button>
+            {organizeOpen ? (
+              <div class="organize-menu" role="menu" aria-label="Organize library">
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="organize-menu-item"
+                  id="detect-series-btn"
+                  title="Automatically pair books into series using Hardcover, fuzzy matching, and AI"
+                  disabled={detectBusy}
+                  onClick={() => {
+                    setOrganizeOpen(false);
+                    void handleDetectSeries();
+                  }}
+                >
+                  <span class="organize-menu-title">{detectLabel}</span>
+                  <span class="organize-menu-desc">
+                    Group books into series in reading order
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="organize-menu-item"
+                  id="illustrate-series-btn"
+                  title="Generate full-bleed banner artwork for series without art"
+                  disabled={illustrateBusy}
+                  onClick={() => {
+                    setOrganizeOpen(false);
+                    void handleIllustrateSeries();
+                  }}
+                >
+                  <span class="organize-menu-title">{illustrateLabel}</span>
+                  <span class="organize-menu-desc">
+                    Paint atmospheric banners for your series
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="organize-menu-item"
+                  id="enrich-library-btn"
+                  title="Fetch missing covers, page counts, and genres"
+                  disabled={enrichBusy}
+                  onClick={() => {
+                    setOrganizeOpen(false);
+                    void handleEnrich();
+                  }}
+                >
+                  <span class="organize-menu-title">{enrichLabel}</span>
+                  <span class="organize-menu-desc">
+                    Fill in missing covers, pages, and genres
+                  </span>
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
       <div
         id="enrich-banner"
-        class={bannerText ? "banner banner-info" : "banner banner-info hidden"}
+        class={
+          bannerText
+            ? "banner banner-info shelves-status-banner"
+            : "banner banner-info shelves-status-banner hidden"
+        }
       >
-        {bannerText}
+        <span>{bannerText}</span>
+        {detectRunning ? (
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            disabled={detectBusy}
+            onClick={() => void handleDetectSeries()}
+          >
+            {detectBusy ? "Stopping…" : "■ Stop"}
+          </button>
+        ) : null}
+        {enrichRunning ? (
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            disabled={enrichBusy}
+            onClick={() => void handleEnrich()}
+          >
+            {enrichBusy ? "Stopping…" : "■ Stop"}
+          </button>
+        ) : null}
       </div>
 
       <CurrentlyReadingStrip />
 
-      <div class="toolbar">
-        <div class="shelf-filters" id="shelf-filters" ref={filtersRef}>
-          <span class="sliding-indicator" aria-hidden="true" />
-          {SHELF_FILTERS.map((filter) => (
-            <button
-              key={filter.shelf}
-              type="button"
-              class={filter.shelf === shelf ? "filter-pill active" : "filter-pill"}
-              data-shelf={filter.shelf}
-              onClick={() =>
-                setActiveShelf(filter.shelf, { updateUrl: true, reload: true })
-              }
-            >
-              {filter.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            class={
-              grouped
-                ? "filter-pill series-toggle-pill active"
-                : "filter-pill series-toggle-pill"
-            }
-            id="group-series-toggle"
-            aria-pressed={grouped ? "true" : "false"}
-            title="Group books by series in reading order"
-            onClick={() => {
-              toggleGroupBySeries();
-            }}
+      <div class="toolbar shelves-toolbar">
+        <div class={filterWrapClass}>
+          <div
+            class="shelf-filters"
+            id="shelf-filters"
+            ref={filtersRef}
+            onScroll={syncFilterFades}
           >
-            ◫ Group Series
-          </button>
+            <span class="sliding-indicator" aria-hidden="true" />
+            {SHELF_FILTERS.map((filter) => {
+              const count = counts[filter.shelf];
+              return (
+                <button
+                  key={filter.shelf}
+                  type="button"
+                  class={filter.shelf === shelf ? "filter-pill active" : "filter-pill"}
+                  data-shelf={filter.shelf}
+                  onClick={() =>
+                    setActiveShelf(filter.shelf, { updateUrl: true, reload: true })
+                  }
+                >
+                  <span class="filter-pill-label">{filter.label}</span>
+                  {count !== null ? (
+                    <span
+                      class={
+                        count === 0
+                          ? "filter-pill-count is-zero"
+                          : "filter-pill-count"
+                      }
+                    >
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div class="shelf-toolbar-controls">
@@ -2085,6 +2293,21 @@ export function ShelvesView() {
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            class={grouped ? "series-view-toggle is-active" : "series-view-toggle"}
+            id="group-series-toggle"
+            aria-pressed={grouped ? "true" : "false"}
+            title="Group books by series in reading order"
+            onClick={() => {
+              toggleGroupBySeries();
+            }}
+          >
+            <span class="series-view-toggle-icon" aria-hidden="true">
+              ◫
+            </span>
+            <span>Group Series</span>
+          </button>
           <input
             type="search"
             id="shelf-search"

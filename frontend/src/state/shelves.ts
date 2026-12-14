@@ -7,7 +7,7 @@
  * the signals in sync; components render from the signals.
  */
 
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 
 import apiClient from "../api/client";
 import type {
@@ -28,6 +28,7 @@ import {
 import { formatRouteHash, getInitialRoute } from "../lib/format";
 import {
   activeTab,
+  latestProfile,
   refreshHeaderStats,
   showToast,
   syncLastAppliedHash,
@@ -99,6 +100,79 @@ export const expandedSeries = signal<Set<string>>(new Set());
 export const seriesOverview = signal<SeriesOverviewItem[]>([]);
 export const seriesCatalogCache = signal<Record<string, SeriesCatalogResponse>>({});
 export const seriesCatalogLoading = signal<Record<string, boolean>>({});
+
+export type ShelfCounts = Record<ValidShelf, number | null>;
+
+/** Exact counts collected from unfiltered shelf fetches and local mutations. */
+export const shelfCounts = signal<Partial<Record<ValidShelf, number>>>({});
+
+/**
+ * Live shelf counts for the filter pill bar, falling back to the shared taste
+ * profile stats before an unfiltered full-library fetch has completed.
+ */
+export const effectiveShelfCounts = computed<ShelfCounts>(() => {
+  const local = shelfCounts.value;
+  const stats = latestProfile.value?.stats;
+  return {
+    all: local.all ?? (stats ? Number(stats.total_books) : null),
+    "to-read": local["to-read"] ?? (stats ? Number(stats.to_read) : null),
+    read: local.read ?? (stats ? Number(stats.read) : null),
+    "currently-reading":
+      local["currently-reading"] ?? (stats ? Number(stats.currently_reading) : null),
+    dnf: local.dnf ?? (stats ? Number(stats.dnf_or_dismissed) : null),
+    downloaded: local.downloaded ?? null,
+  };
+});
+
+function countBooksByShelf(allBooks: readonly Book[]): Record<ValidShelf, number> {
+  const counts: Record<ValidShelf, number> = {
+    all: allBooks.length,
+    "to-read": 0,
+    read: 0,
+    "currently-reading": 0,
+    dnf: 0,
+    downloaded: 0,
+  };
+  for (const book of allBooks) {
+    if (book.shelf === "to-read") counts["to-read"] += 1;
+    else if (book.shelf === "read") counts.read += 1;
+    else if (book.shelf === "currently-reading") counts["currently-reading"] += 1;
+    else if (book.shelf === "dnf") counts.dnf += 1;
+    if (book.has_epub) counts.downloaded += 1;
+  }
+  return counts;
+}
+
+function isTrackedShelfBucket(
+  shelf: string | null | undefined,
+): shelf is "to-read" | "read" | "currently-reading" | "dnf" {
+  return (
+    shelf === "to-read" ||
+    shelf === "read" ||
+    shelf === "currently-reading" ||
+    shelf === "dnf"
+  );
+}
+
+let shelfCountsSyncInFlight: Promise<void> | null = null;
+
+function syncAllShelfCounts(): Promise<void> {
+  if (shelfCountsSyncInFlight) return shelfCountsSyncInFlight;
+  shelfCountsSyncInFlight = apiClient.books
+    .list({ shelf: "all", sort: "recent" })
+    .then((allBooks) => {
+      if (Array.isArray(allBooks)) {
+        shelfCounts.value = countBooksByShelf(allBooks);
+      }
+    })
+    .catch(() => {
+      // Keep fallback profile counts if the background sync fails.
+    })
+    .finally(() => {
+      shelfCountsSyncInFlight = null;
+    });
+  return shelfCountsSyncInFlight;
+}
 
 /* ------------------------------------------------------------------ */
 /* Shelf navigation & filters                                           */
@@ -213,6 +287,23 @@ export async function loadShelves(): Promise<Book[]> {
     tagCounts.value = Array.isArray(tags) ? tags : [];
     customTags.value = tagCounts.value.map((tag) => tag.tag);
 
+    const unfiltered = !search && !currentFormat.value && !currentTag.value;
+    if (unfiltered && currentShelf.value === "all") {
+      shelfCounts.value = countBooksByShelf(books.value);
+    } else {
+      const nextCounts: Partial<Record<ValidShelf, number>> = {
+        ...shelfCounts.value,
+        "currently-reading": currentlyReadingBooks.value.length,
+      };
+      if (unfiltered) {
+        nextCounts[currentShelf.value] = books.value.length;
+      }
+      shelfCounts.value = nextCounts;
+      if (nextCounts.downloaded === undefined) {
+        void syncAllShelfCounts();
+      }
+    }
+
     void loadTropeCounts();
     return books.value;
   } catch (err) {
@@ -323,11 +414,39 @@ function upsertCurrentlyReading(book: Book): void {
   }
 }
 
+function findExistingBook(bookId: number): Book | undefined {
+  const fromList = books.value.find((book) => book.id === bookId);
+  if (fromList) return fromList;
+  const fromReading = currentlyReadingBooks.value.find((book) => book.id === bookId);
+  if (fromReading) return fromReading;
+  for (const group of seriesOverview.value) {
+    const match = group.books.find((book) => book.id === bookId);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+function adjustCount(
+  target: Partial<Record<ValidShelf, number>>,
+  key: ValidShelf,
+  delta: number,
+): void {
+  const current = target[key];
+  if (typeof current === "number") {
+    target[key] = Math.max(0, current + delta);
+  }
+}
+
 /** Replace a book everywhere it is rendered from local state. */
 export function updateBookInState(updated: Book): void {
+  const existing = findExistingBook(updated.id);
+
   books.value = books.value.map((book) => (book.id === updated.id ? updated : book));
 
-  if (currentlyReadingBooks.value.some((book) => book.id === updated.id)) {
+  if (
+    updated.shelf === "currently-reading" ||
+    currentlyReadingBooks.value.some((book) => book.id === updated.id)
+  ) {
     upsertCurrentlyReading(updated);
   }
 
@@ -338,10 +457,28 @@ export function updateBookInState(updated: Book): void {
       books: group.books.map((book) => (book.id === updated.id ? updated : book)),
     };
   });
+
+  if (existing) {
+    const shelfChanged = existing.shelf !== updated.shelf;
+    const epubChanged = Boolean(existing.has_epub) !== Boolean(updated.has_epub);
+    if (shelfChanged || epubChanged) {
+      const next = { ...shelfCounts.value };
+      if (shelfChanged) {
+        if (isTrackedShelfBucket(existing.shelf)) adjustCount(next, existing.shelf, -1);
+        if (isTrackedShelfBucket(updated.shelf)) adjustCount(next, updated.shelf, 1);
+      }
+      if (epubChanged) {
+        adjustCount(next, "downloaded", updated.has_epub ? 1 : -1);
+      }
+      shelfCounts.value = next;
+    }
+  }
 }
 
 /** Remove a book from the shelf grid, reading strip, and series overview. */
 export function removeBookFromState(bookId: number): void {
+  const existing = findExistingBook(bookId);
+
   books.value = books.value.filter((book) => book.id !== bookId);
   currentlyReadingBooks.value = currentlyReadingBooks.value.filter(
     (book) => book.id !== bookId,
@@ -351,6 +488,14 @@ export function removeBookFromState(bookId: number): void {
     books: group.books.filter((book) => book.id !== bookId),
     all_owned_ids: group.all_owned_ids.filter((id) => id !== bookId),
   }));
+
+  if (existing) {
+    const next = { ...shelfCounts.value };
+    adjustCount(next, "all", -1);
+    if (isTrackedShelfBucket(existing.shelf)) adjustCount(next, existing.shelf, -1);
+    if (existing.has_epub) adjustCount(next, "downloaded", -1);
+    shelfCounts.value = next;
+  }
 }
 
 /** Add a freshly created book (newest first, matching the server's default). */
@@ -362,6 +507,14 @@ export function addBookToState(book: Book): void {
 
   if (book.shelf === "currently-reading") {
     upsertCurrentlyReading(book);
+  }
+
+  if (!exists) {
+    const next = { ...shelfCounts.value };
+    adjustCount(next, "all", 1);
+    if (isTrackedShelfBucket(book.shelf)) adjustCount(next, book.shelf, 1);
+    if (book.has_epub) adjustCount(next, "downloaded", 1);
+    shelfCounts.value = next;
   }
 }
 

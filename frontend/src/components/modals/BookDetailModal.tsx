@@ -33,6 +33,7 @@ import type {
 } from "../../api/types";
 import { SPICE_SHORT_LABELS, TEARS_SHORT_LABELS } from "../../lib/constants";
 import { clothThemeFor } from "../../lib/format";
+import { cachedCoverUrl, cleanAuthorDisplay } from "../BookCover";
 import {
   bookDetailJustFinished,
   bookDetailState,
@@ -95,6 +96,7 @@ const DEFAULT_TAG_SUGGESTIONS = [
 
 const MAX_QUICK_TAGS = 8;
 const CLIPPINGS_LIMIT = 8;
+const WORD_LIST_COLLAPSED_LIMIT = 5;
 const WORD_LIST_LIMIT = 18;
 const WORD_STATS_POLL_MS = 3000;
 const WORD_STATS_MAX_RETRIES = 5;
@@ -261,18 +263,25 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
   /* ----- Async sections --------------------------------------------- */
   const [wordStats, setWordStats] = useState<WordStatsResponse | null>(null);
   const [wordFilter, setWordFilter] = useState<WordFilter>("all");
+  const [wordsExpanded, setWordsExpanded] = useState<boolean>(() => scrollTo === "words");
   const [wordsError, setWordsError] = useState<string>("");
   const [wordsRefreshing, setWordsRefreshing] = useState<boolean>(false);
   const [clippings, setClippings] = useState<Clipping[]>([]);
   const [coverFailed, setCoverFailed] = useState<boolean>(false);
+  const [coverLoaded, setCoverLoaded] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
   const [sendingKindle, setSendingKindle] = useState<boolean>(false);
 
   const wordsWrapRef = useRef<HTMLDivElement | null>(null);
   const tagInputRef = useRef<HTMLInputElement | null>(null);
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
   const wordRetryTimerRef = useRef<number | null>(null);
+  const didScrollAfterWordsLoadRef = useRef<boolean>(false);
   const aliveRef = useRef<boolean>(true);
+
+  const coverSrc = cachedCoverUrl(book.cover_url);
+  const displayAuthor = cleanAuthorDisplay(book.author);
 
   /* ----- Mount/unmount: Escape close + timer hygiene ----------------- */
   useEffect(() => {
@@ -353,12 +362,45 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
 
   /* ----- Optional deep link into the word stats section -------------- */
   useEffect(() => {
+    if (scrollTo === "words") {
+      setWordsExpanded(true);
+    }
+  }, [scrollTo]);
+
+  useEffect(() => {
     if (scrollTo !== "words" || !book.has_epub) return;
+    didScrollAfterWordsLoadRef.current = false;
     const timer = window.setTimeout(() => {
       wordsWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 60);
     return () => window.clearTimeout(timer);
   }, [scrollTo, book.has_epub]);
+
+  useEffect(() => {
+    if (scrollTo !== "words" || !book.has_epub || !wordStats) return;
+    if (didScrollAfterWordsLoadRef.current) return;
+    didScrollAfterWordsLoadRef.current = true;
+    const raf = requestAnimationFrame(() => {
+      wordsWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [scrollTo, book.has_epub, wordStats]);
+
+  /* ----- Hero cover cached-image completion check -------------------- */
+  useEffect(() => {
+    setCoverFailed(false);
+    setCoverLoaded(false);
+  }, [coverSrc]);
+
+  useEffect(() => {
+    const img = heroImgRef.current;
+    if (!img || !coverSrc || coverFailed || !img.complete) return;
+    if (img.naturalWidth <= 1) {
+      setCoverFailed(true);
+    } else {
+      setCoverLoaded(true);
+    }
+  }, [coverSrc, coverFailed]);
 
   /* ----- Tag helpers ------------------------------------------------- */
   const addTag = (rawTag: string): void => {
@@ -509,11 +551,12 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
     book.series_name
       ? `${book.series_name}${book.series_position ? ` #${book.series_position}` : ""}`
       : "",
-    book.page_count ? `${book.page_count}p` : "",
+    book.page_count ? `${book.page_count.toLocaleString()} pp` : "",
     book.published_year ? String(book.published_year) : "",
   ].filter(Boolean);
 
-  const hasCover = Boolean(book.cover_url) && !coverFailed;
+  const hasCover = Boolean(coverSrc) && !coverFailed;
+  const coverIsLoading = hasCover && !coverLoaded;
 
   const hasRating = rating !== null && rating > 0;
   const spiceIsSet = spiceRating !== null && spiceRating !== undefined;
@@ -540,6 +583,11 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
     if (effectiveFilter === "words") return !isNameCategory(word.category);
     return true;
   });
+  const cappedWords = filteredWords.slice(0, WORD_LIST_LIMIT);
+  const visibleWords = wordsExpanded
+    ? cappedWords
+    : cappedWords.slice(0, WORD_LIST_COLLAPSED_LIMIT);
+  const hasMoreWords = cappedWords.length > WORD_LIST_COLLAPSED_LIMIT;
   const maxWordCount = Math.max(1, ...filteredWords.map((word) => Number(word.count || 0)));
 
   const totalWords = Number(stats?.total_words || 0);
@@ -594,21 +642,18 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
         {/* Centered Atmospheric Cover Hero */}
         <div class="oc-hero" style={{ position: "relative", overflow: "hidden" }}>
           {hasCover ? (
-            <div
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                inset: "-24%",
-                backgroundImage: `url(${JSON.stringify(book.cover_url)})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-                filter: "blur(28px) saturate(1.05)",
-                opacity: 0.22,
-                pointerEvents: "none",
-              }}
-            />
+            <>
+              <div
+                aria-hidden="true"
+                class="oc-hero-backdrop"
+                style={{
+                  backgroundImage: `url(${JSON.stringify(coverSrc)})`,
+                }}
+              />
+              <div aria-hidden="true" class="oc-hero-veil" />
+            </>
           ) : null}
-          <div style={{ position: "relative" }}>
+          <div class="oc-hero-content">
             <div class="oc-eyebrow" id="bd-eyebrow">
               {eyebrow}
             </div>
@@ -625,13 +670,31 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
                 ✓ Just finished! Add your rating &amp; notes.
               </div>
             ) : null}
-            <div class="oc-cover-wrap" id="bd-cover-wrap" style={{ position: "relative" }}>
+            <div
+              class={coverIsLoading ? "oc-cover-wrap book-cover-loading" : "oc-cover-wrap"}
+              id="bd-cover-wrap"
+              style={{ position: "relative" }}
+            >
               {hasCover ? (
-                <img
-                  src={book.cover_url}
-                  alt={book.title}
-                  onError={() => setCoverFailed(true)}
-                />
+                <>
+                  {coverIsLoading ? (
+                    <div class="book-cover-shimmer" aria-hidden="true" />
+                  ) : null}
+                  <img
+                    ref={heroImgRef}
+                    class={coverLoaded ? "book-cover-img is-loaded" : "book-cover-img"}
+                    src={coverSrc}
+                    alt={book.title}
+                    onError={() => setCoverFailed(true)}
+                    onLoad={(event) => {
+                      if (event.currentTarget.naturalWidth <= 1) {
+                        setCoverFailed(true);
+                      } else {
+                        setCoverLoaded(true);
+                      }
+                    }}
+                  />
+                </>
               ) : (
                 <div
                   class={`dj-cloth ${clothThemeFor(book.title)}`}
@@ -650,7 +713,7 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
                     class="dj-cloth-author"
                     style={{ fontSize: "0.4rem", letterSpacing: "0.08em" }}
                   >
-                    {book.author || "Unknown author"}
+                    {displayAuthor || "Unknown author"}
                   </span>
                 </div>
               )}
@@ -659,11 +722,15 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
               {book.title || "Untitled"}
             </h3>
             <div id="bd-author" class="oc-author">
-              {book.author || "Unknown author"}
+              {displayAuthor || "Unknown author"}
             </div>
-            <div id="bd-submeta" class="oc-submeta">
-              {subBits.join(" · ")}
-            </div>
+            {subBits.length ? (
+              <div id="bd-submeta" class="oc-submeta">
+                {subBits.join(" · ")}
+              </div>
+            ) : (
+              <div id="bd-submeta" class="oc-submeta hidden" />
+            )}
 
             {/* Inline Interactive Pills */}
             <div class="oc-inline-pills">
@@ -1117,7 +1184,7 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             </div>
             <div id="bd-words-list" class="bd-words-list">
               {stats && statWords.length > 0
-                ? filteredWords.slice(0, WORD_LIST_LIMIT).map((word, index) => {
+                ? visibleWords.map((word, index) => {
                     const count = Number(word.count || 0);
                     const pct = Math.max(6, Math.round((count / maxWordCount) * 100));
                     const members = Array.isArray(word.members) ? word.members : [];
@@ -1151,6 +1218,19 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
                   })
                 : null}
             </div>
+            {stats && hasMoreWords ? (
+              <button
+                type="button"
+                class="link-btn small bd-words-toggle-btn"
+                id="bd-words-toggle-btn"
+                aria-expanded={wordsExpanded ? "true" : "false"}
+                onClick={() => setWordsExpanded((open) => !open)}
+              >
+                {wordsExpanded
+                  ? "Show fewer words"
+                  : `Show all ${cappedWords.length} words`}
+              </button>
+            ) : null}
           </div>
 
           {/* Kindle Highlights */}
@@ -1170,39 +1250,9 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             </div>
           </div>
 
-          <div class="oc-footer">
-            <button
-              type="button"
-              class="link-btn"
-              id="bd-cancel-btn"
-              onClick={() => closeBookDetail()}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              id="bd-save-btn"
-              disabled={saving}
-              onClick={() => void handleSave()}
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </div>
-
           {/* Local EPUB utilities + destructive action */}
-          <div
-            class="row-between"
-            style={{ marginTop: "0.7rem", flexWrap: "wrap", gap: "0.5rem" }}
-          >
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.9rem",
-                flexWrap: "wrap",
-              }}
-            >
+          <div class="row-between oc-utility-row">
+            <div class="oc-utility-links">
               {book.has_epub ? (
                 <a
                   class="link-btn"
@@ -1227,7 +1277,7 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             </div>
             <button
               type="button"
-              class="link-btn"
+              class="link-btn oc-delete-link"
               id="bd-delete-btn"
               disabled={deleting}
               onClick={() => void handleDelete()}
@@ -1235,6 +1285,26 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
               {deleting ? "Removing…" : "Delete book"}
             </button>
           </div>
+        </div>
+
+        <div class="oc-footer oc-footer-sticky">
+          <button
+            type="button"
+            class="link-btn"
+            id="bd-cancel-btn"
+            onClick={() => closeBookDetail()}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            id="bd-save-btn"
+            disabled={saving}
+            onClick={() => void handleSave()}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
         </div>
       </div>
     </div>
