@@ -15,7 +15,6 @@ import { formatStatusClock } from "../lib/pwa";
 import { syncSlidingIndicator } from "../lib/slidingIndicator";
 import {
   activeTab,
-  changeRequestStatus,
   cycleTheme,
   loadChangeRequestStatus,
   navCount,
@@ -134,23 +133,13 @@ const NAV_TABS: readonly NavTab[] = [
 ];
 
 const RELEASE_RADAR_TITLE = "New releases from your series & favorite authors";
-const CHANGE_REQUEST_TITLE = "Describe a change or new feature for FOIR";
-
-/**
- * The request button doubles as a tiny bridge indicator: reachable bridges
- * show the normal "Request" label, a configured-but-unreachable bridge says
- * "Offline". The detailed reason lives in the hover title.
- */
-function changeRequestLabel(reachable: boolean | null): string {
-  return reachable === false ? "Offline" : "Request";
-}
+const CHANGE_REQUEST_TITLE = "Wish List — request a tweak";
 
 export function Header() {
   const tab = activeTab.value;
   const bookCount = navCount.value;
   const unreadReleases = releaseUnreadCount.value;
   const theme = resolvedTheme.value;
-  const status = changeRequestStatus.value;
   const readerName = (readerSettings.value?.reader_name || "").trim();
 
   const [clock, setClock] = useState(() => formatStatusClock());
@@ -172,7 +161,7 @@ export function Header() {
     document.body.classList.toggle("swipe-home-active", tab === "swipe");
   }, [tab]);
 
-  /* Prime the T3 bridge pill so the request button's label is accurate. */
+  /* Prime Wish List availability so the modal opens with fresh status. */
   useEffect(() => {
     void loadChangeRequestStatus();
   }, []);
@@ -192,7 +181,7 @@ export function Header() {
       const active = nav.querySelector<HTMLElement>(".nav-tab.active");
       const insetX = isMobileNav
         ? Math.round((active ? active.offsetWidth : 0) * 0.28)
-        : 10;
+        : 8;
       syncSlidingIndicator(nav, ".nav-tab.active", {
         mode: "underline",
         insetX,
@@ -230,12 +219,7 @@ export function Header() {
   const statusLeft = readerName
     ? `FOIR · ${readerName.slice(0, 24).toUpperCase()}`
     : "FOIR";
-  const requestReachable =
-    status && status.configured ? status.reachable : null;
-  const requestDetail = (status?.detail || "").trim();
-  const requestTitle = requestDetail
-    ? `${CHANGE_REQUEST_TITLE} — ${requestDetail}`
-    : CHANGE_REQUEST_TITLE;
+  const unreadBadgeText = unreadReleases > 99 ? "99+" : String(unreadReleases);
 
   return (
     <header class="topbar">
@@ -289,55 +273,79 @@ export function Header() {
             })}
           </nav>
 
-          <button
-            type="button"
-            class="theme-toggle release-radar-trigger"
-            id="open-release-radar-btn"
-            title={RELEASE_RADAR_TITLE}
-            aria-label="Release alerts"
-            onClick={openReleaseRadarModal}
-          >
-            <span aria-hidden="true">🔔</span>
-            <span class="release-radar-btn-label">Releases</span>
-            <span
+          <div class="header-utils">
+            <button
+              type="button"
               class={
                 unreadReleases > 0
-                  ? "badge release-radar-badge"
-                  : "badge release-radar-badge hidden"
+                  ? "theme-toggle release-radar-trigger has-unread"
+                  : "theme-toggle release-radar-trigger"
               }
-              id="release-radar-badge"
+              id="open-release-radar-btn"
+              title={RELEASE_RADAR_TITLE}
+              aria-label={
+                unreadReleases > 0
+                  ? `Release alerts (${unreadReleases} new)`
+                  : "Release alerts"
+              }
+              onClick={openReleaseRadarModal}
             >
-              {unreadReleases}
-            </span>
-          </button>
+              <svg
+                class="release-radar-bell-icon"
+                viewBox="0 0 24 24"
+                width={15}
+                height={15}
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 8.5-3 8.5h18s-3-1.5-3-8.5" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              <span class="release-radar-btn-label">Releases</span>
+              <span
+                class={
+                  unreadReleases > 0
+                    ? "badge release-radar-badge"
+                    : "badge release-radar-badge hidden"
+                }
+                id="release-radar-badge"
+              >
+                {unreadBadgeText}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            class="theme-toggle change-req-trigger"
-            id="open-change-request-btn"
-            title={requestTitle}
-            aria-label="Request a change"
-            onClick={openChangeRequestModal}
-          >
-            <span aria-hidden="true">✎</span>
-            <span id="change-request-btn-label">
-              {changeRequestLabel(requestReachable)}
-            </span>
-          </button>
+            <button
+              type="button"
+              class="theme-toggle change-req-trigger"
+              id="open-change-request-btn"
+              title={CHANGE_REQUEST_TITLE}
+              aria-label={CHANGE_REQUEST_TITLE}
+              onClick={openChangeRequestModal}
+            >
+              <span aria-hidden="true">✎</span>
+              <span id="change-request-btn-label">Wish List</span>
+            </button>
 
-          <button
-            type="button"
-            class="theme-toggle"
-            id="theme-toggle-btn"
-            title="Switch between Paper and Night Reading mode"
-            aria-label="Toggle dark mode"
-            onClick={() => {
-              cycleTheme();
-            }}
-          >
-            <span id="theme-toggle-icon">{isDark ? "☀" : "☾"}</span>
-            <span id="theme-toggle-label">{isDark ? "Paper" : "Night"}</span>
-          </button>
+            <button
+              type="button"
+              class="theme-toggle"
+              id="theme-toggle-btn"
+              title="Switch between Paper and Night Reading mode"
+              aria-label="Toggle dark mode"
+              onClick={() => {
+                cycleTheme();
+              }}
+            >
+              <span id="theme-toggle-icon" aria-hidden="true">
+                {isDark ? "☀" : "☾"}
+              </span>
+              <span id="theme-toggle-label">{isDark ? "Paper" : "Night"}</span>
+            </button>
+          </div>
         </div>
       </div>
     </header>

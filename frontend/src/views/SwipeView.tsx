@@ -24,6 +24,7 @@ import type {
   TargetedMouseEvent,
   TargetedPointerEvent,
 } from "preact";
+import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import type { SwipeCard } from "../api/types";
@@ -121,9 +122,61 @@ function tropeChipState(
 }
 
 function tropeChipAria(trope: string, state: TropeChipState): string {
-  if (state === "pinned") return `${trope}: locked in. Tap to clear.`;
-  if (state === "vetoed") return `${trope}: skipped. Tap to lock it in.`;
-  return `${trope}. Tap to skip this trope.`;
+  if (state === "pinned") return `${trope}: locked in. Tap to skip instead.`;
+  if (state === "vetoed") return `${trope}: skipped. Tap to clear.`;
+  return `${trope}. Tap to lock in this trope.`;
+}
+
+function isDistinctQuote(quote: string, blurb: string): boolean {
+  const q = quote
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!q) return false;
+  const b = blurb
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!b) return true;
+  return !b.includes(q) && !q.includes(b);
+}
+
+function formatSpiceDetail(spice: string | null | undefined): string {
+  const label = formatSpiceLabel(spice);
+  if (!label) return "";
+  const dots = formatSpiceDots(spice);
+  const s = String(spice || "").toLowerCase();
+  if (s.includes("none") || s.includes("closed")) {
+    return "Closed door · sweet romance, nothing explicit";
+  }
+  if (s.includes("mild") || s.includes("fade")) {
+    return `Mild spice (${dots}) · slow tension & fade-to-black`;
+  }
+  if (s.includes("high") || s.includes("spicy")) {
+    return `High spice (${dots}) · very steamy & explicit`;
+  }
+  if (s.includes("medium") || s.includes("open")) {
+    return `Open door (${dots}) · explicit romance scenes`;
+  }
+  return dots ? `${label} (${dots})` : label;
+}
+
+function formatReadingTime(pageCount: number | null | undefined): string {
+  if (!pageCount || pageCount <= 0) return "";
+  const hours = pageCount / 45;
+  if (hours < 1) {
+    const mins = Math.max(20, Math.round(hours * 60));
+    return `~${mins} min read (${pageCount} pp)`;
+  }
+  const low = Math.max(1, Math.floor(hours));
+  const high = Math.ceil(hours);
+  if (low === high || hours < 2) {
+    const rounded = Math.max(1, Math.round(hours));
+    return `~${rounded} hr${rounded === 1 ? "" : "s"} (${pageCount} pp)`;
+  }
+  return `~${low}–${high} hrs (${pageCount} pp)`;
 }
 
 /**
@@ -219,17 +272,22 @@ function SwipeCardJacket({
   const stampSuperRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState>(createDragState());
 
-  const slipText = card.quote || card.blurb || "";
-  const slipKicker = card.quote ? "♪ Overheard on BookTok" : "From the jacket";
+  const hasQuote = Boolean((card.quote || "").trim());
+  const rawBlurb = (card.blurb || "").trim();
+  const slipText = hasQuote ? card.quote.trim() : rawBlurb;
+  const slipKicker = hasQuote ? "♪ Overheard on BookTok" : "From the jacket";
+  const showDistinctBackQuote = isDistinctQuote(card.quote || "", rawBlurb);
 
-  const spiceLabel = formatSpiceLabel(card.spice_level);
-  const backMeta = [
-    card.published_year ? String(card.published_year) : "",
-    card.page_count ? `${card.page_count} pp` : "",
-    spiceLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const spiceDetail = formatSpiceDetail(card.spice_level);
+  const readingTime = formatReadingTime(card.page_count);
+  const allTropes = (card.tropes || []).filter(Boolean);
+  const backSpecs: Array<{ label: string; value: string }> = [];
+  if (card.vibe) backSpecs.push({ label: "Vibe", value: card.vibe });
+  if (spiceDetail) backSpecs.push({ label: "Spice", value: spiceDetail });
+  if (readingTime) backSpecs.push({ label: "Read time", value: readingTime });
+  if (card.published_year) {
+    backSpecs.push({ label: "Published", value: String(card.published_year) });
+  }
 
   function resetVisual(): void {
     const el = cardElRef.current;
@@ -417,10 +475,16 @@ function SwipeCardJacket({
             <div class="dj-tape" aria-hidden="true" />
             <div class="dj-slip-kicker">
               <span>{slipKicker}</span>
-              {card.page_count ? <span>{card.page_count} pp</span> : null}
+              <span>
+                {!hasQuote && rawBlurb.length > 95
+                  ? "Tap for full blurb ↻"
+                  : card.page_count
+                    ? `${card.page_count} pp`
+                    : null}
+              </span>
             </div>
-            <p class="dj-slip-quote">
-              {card.quote ? `“${card.quote}”` : slipText}
+            <p class={hasQuote ? "dj-slip-quote" : "dj-slip-quote dj-slip-teaser"}>
+              {hasQuote ? `“${slipText}”` : slipText}
             </p>
           </div>
         ) : null}
@@ -428,19 +492,43 @@ function SwipeCardJacket({
 
       <div class="dj-back">
         <div class="dj-back-top">
-          <span>Back Cover · {card.vibe || "Blurb"}</span>
+          <span>Back Cover{card.vibe ? ` · ${card.vibe}` : ""}</span>
           <button type="button" class="link-btn" data-dj-flip="1" onClick={handleFlipClick}>
             ↻ Front cover
           </button>
         </div>
-        {card.quote ? (
+        <div class="dj-back-head">
+          <h4 class="dj-back-title">{card.title}</h4>
+          <div class="dj-back-author">
+            {card.author ? `by ${card.author}` : "Unknown author"}
+          </div>
+        </div>
+        {showDistinctBackQuote ? (
           <blockquote class="dj-back-quote">“{card.quote}”</blockquote>
         ) : null}
-        <p class="dj-back-blurb">{card.blurb || DEFAULT_BLURB}</p>
-        <div class="dj-back-foot">
-          <span>{card.author || "Unknown author"}</span>
-          <span>{backMeta}</span>
-        </div>
+        <p class="dj-back-blurb">{rawBlurb || DEFAULT_BLURB}</p>
+        {backSpecs.length ? (
+          <dl class="dj-back-specs">
+            {backSpecs.map((spec) => (
+              <div class="dj-back-spec-row" key={spec.label}>
+                <dt>{spec.label}</dt>
+                <dd>{spec.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {allTropes.length ? (
+          <div class="dj-back-tropes">
+            <span class="dj-back-tropes-label">Tropes &amp; Themes</span>
+            <div class="dj-back-tropes-list">
+              {allTropes.map((trope, idx) => (
+                <span class="dj-back-trope-tag" key={`${trope}-${idx}`}>
+                  {trope}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </article>
   );
@@ -656,25 +744,26 @@ export function SwipeView() {
 
   /* --------------------- card metadata bits ----------------------- */
 
-  const cardSpiceDots = card ? formatSpiceDots(card.spice_level) : "";
+  const cardSpiceLabel = card ? formatSpiceLabel(card.spice_level) : "";
+  const isClosedDoor = cardSpiceLabel === "Closed door";
   const cardMetaBits: ComponentChildren[] = [];
   if (card) {
     if (card.published_year) cardMetaBits.push(String(card.published_year));
-    if (card.page_count) cardMetaBits.push(`${card.page_count}pp`);
-    if (cardSpiceDots) {
-      cardMetaBits.push(
-        <span
-          class="dj-spice-dots"
-          title={formatSpiceLabel(card.spice_level)}
-        >
-          {cardSpiceDots}
-        </span>,
-      );
-    }
+    if (card.page_count) cardMetaBits.push(`${card.page_count} pp`);
   }
   const cardTropes = (card?.tropes || []).slice(0, 4);
 
   /* --------------------------- effects ---------------------------- */
+
+  /* Allow Escape to fold away the keepsake dedication modal. */
+  useEffect(() => {
+    if (!showGiftCard || tab !== "swipe") return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") dismissGiftCard();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showGiftCard, tab]);
 
   /* Make sure the first deck exists whenever the swipe tab is visible. */
   useEffect(() => {
@@ -891,13 +980,17 @@ export function SwipeView() {
   if (showResult) ribbonClasses.push("hidden");
   if (canReveal) ribbonClasses.push("is-ready");
 
-  /* ---------------------------- markup ---------------------------- */
-
-  return (
-    <section id="tab-swipe" class={tab === "swipe" ? "tab-panel active" : "tab-panel"}>
-      {/* Optional Christmas / Personal Dedication Card */}
-      {showGiftCard ? (
-        <div id="gift-card" class="gift-card">
+  const giftModal =
+    showGiftCard && tab === "swipe" ? (
+      <div
+        id="gift-modal"
+        class="modal gift-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gift-eyebrow"
+      >
+        <div class="modal-backdrop" onClick={dismissGiftCard} />
+        <div id="gift-card" class="gift-card gift-modal-card">
           <div class="gift-card-top">
             <div class="eyebrow" id="gift-eyebrow">
               {readerName ? `Ex Libris · For ${readerName}` : "Ex Libris · A Note For You"}
@@ -907,6 +1000,7 @@ export function SwipeView() {
               class="icon-btn"
               id="dismiss-gift-btn"
               title="Fold note away"
+              aria-label="Fold note away"
               onClick={dismissGiftCard}
             >
               ×
@@ -918,8 +1012,28 @@ export function SwipeView() {
           <div class="gift-signoff" id="gift-signoff">
             {giftFrom || null}
           </div>
+          <div class="gift-card-actions">
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="gift-start-reading-btn"
+              onClick={dismissGiftCard}
+            >
+              Start Reading →
+            </button>
+          </div>
         </div>
-      ) : null}
+      </div>
+    ) : null;
+
+  /* ---------------------------- markup ---------------------------- */
+
+  return (
+    <section id="tab-swipe" class={tab === "swipe" ? "tab-panel active" : "tab-panel"}>
+      {/* Optional Christmas / Personal Dedication Keepsake Overlay (portaled to body above header/nav) */}
+      {giftModal && typeof document !== "undefined"
+        ? createPortal(giftModal, document.body)
+        : giftModal}
 
       {/* Optional Random Kindle Highlight Card */}
       {showClippingCard && clip ? (
@@ -1012,6 +1126,12 @@ export function SwipeView() {
             </span>
           </div>
 
+          {totalVotes === 0 && showDeck ? (
+            <p class="swipe-intro-hint" id="swipe-intro-hint">
+              Swipe {SWIPE_MIN_VOTES} books to dial in tonight's vibe
+            </p>
+          ) : null}
+
           <div
             id="swipe-loading"
             class={showDeck ? "loading-box swipe-loading hidden" : "loading-box swipe-loading"}
@@ -1063,7 +1183,7 @@ export function SwipeView() {
                     </div>
                     <div class="dj-title-right">
                       {card.vibe ? <span class="dj-vibe-tag">{card.vibe}</span> : null}
-                      {cardMetaBits.length ? (
+                      {cardMetaBits.length || cardSpiceLabel ? (
                         <span class="dj-meta-bits">
                           {cardMetaBits.map((bit, index) => (
                             <Fragment key={index}>
@@ -1071,6 +1191,18 @@ export function SwipeView() {
                               {bit}
                             </Fragment>
                           ))}
+                          {cardSpiceLabel ? (
+                            <span
+                              class="dj-spice-pill"
+                              title={`Spice level: ${cardSpiceLabel}`}
+                              aria-label={`Spice level: ${cardSpiceLabel}`}
+                            >
+                              {isClosedDoor ? null : (
+                                <span aria-hidden="true">🌶️</span>
+                              )}
+                              <span>{cardSpiceLabel}</span>
+                            </span>
+                          ) : null}
                         </span>
                       ) : null}
                     </div>
@@ -1107,7 +1239,7 @@ export function SwipeView() {
                           );
                         })}
                       </div>
-                      <div class="dj-tropes-hint">Tap trope: × skip · ♥ lock in</div>
+                      <div class="dj-tropes-hint">Tap trope: ♥ lock in · × skip</div>
                     </Fragment>
                   ) : null}
                 </Fragment>
@@ -1184,17 +1316,21 @@ export function SwipeView() {
                   >
                     Already read
                   </button>
-                  <span class="muted" aria-hidden="true">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    class="link-btn"
-                    id="swipe-reset-btn"
-                    onClick={handleReset}
-                  >
-                    Start fresh
-                  </button>
+                  {swipeTotalDecisions.value > 0 ? (
+                    <Fragment>
+                      <span class="muted" aria-hidden="true">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        class="link-btn"
+                        id="swipe-reset-btn"
+                        onClick={handleReset}
+                      >
+                        Start fresh
+                      </button>
+                    </Fragment>
+                  ) : null}
                 </div>
               </div>
 

@@ -9,7 +9,7 @@
  *
  * Behaviour preserved from `app/static/app.js` (lines 4688–6195):
  * - swipe decisions yes/no/super/skip-read, undo stack, 3-card prefetch
- * - pinned/vetoed trope cycling (veto → boost → neutral)
+ * - pinned/vetoed trope cycling (boost → avoid → neutral)
  * - super likes auto-save to TBR; skip-read auto-saves to Read
  * - synthesize → top-match recommendation job polling (950ms, 15 retries)
  * - doom-scroll append batches capped by `MAX_AUTO_DOOM_SCROLL_BATCHES`
@@ -320,8 +320,7 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 /**
- * Cycle a trope: unpicked → vetoed (`×`) → pinned (`♥`) → unpicked.
- * Mirrors the legacy chip behaviour.
+ * Cycle a trope: unpicked → pinned (`♥` / boost) → vetoed (`×` / avoid) → unpicked.
  */
 export function toggleSwipeTrope(trope: string): SwipeTropePreference | null {
   if (!trope) return null;
@@ -329,14 +328,14 @@ export function toggleSwipeTrope(trope: string): SwipeTropePreference | null {
   const next: Record<string, SwipeTropePreference> = { ...swipeTropePrefs.value };
   let result: SwipeTropePreference | null = null;
 
-  if (next[trope] === "avoid") {
-    next[trope] = "boost";
-    result = "boost";
-  } else if (next[trope] === "boost") {
-    delete next[trope];
-  } else {
+  if (next[trope] === "boost") {
     next[trope] = "avoid";
     result = "avoid";
+  } else if (next[trope] === "avoid") {
+    delete next[trope];
+  } else {
+    next[trope] = "boost";
+    result = "boost";
   }
 
   swipeTropePrefs.value = next;
