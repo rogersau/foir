@@ -1,15 +1,12 @@
 /**
- * Request a Change modal (T3 Code bridge).
+ * Wish List / Request a Change modal.
  *
- * Port of `initChangeRequestModal()`, `renderChangeRequests()` and
- * `_formatChangeStatus()` from `app/static/app.js`, backed by the Signals
- * actions in `src/state/app.ts`:
- *
- * - bridge availability pill + copy
+ * Backed by the Signals actions in `src/state/app.ts`:
+ * - friendly availability status pill + copy
  * - starter chips and a context-tagged request form (`page_context` uses the
  *   friendly name of the tab that is open right now)
- * - past/active requests with status pills, timestamps, agent replies, error
- *   copy, and per-thread follow-up forms
+ * - past/active wishes with status pills, timestamps, replies, and per-thread
+ *   follow-up forms
  * - the "reload to see it" banner when an active request transitions to
  *   completed, plus the 6s polling lifecycle while work is in progress
  */
@@ -41,10 +38,18 @@ const STARTERS: ReadonlyArray<{ label: string; prefix: string }> = [
   { label: "Fix a bug…", prefix: "Fix an issue where " },
 ];
 
+const NAP_MESSAGE = "Wish list is taking a quick nap — try again in a bit.";
+
 function formatWhen(value: string): string {
   if (!value) return "";
   const dt = new Date(value);
-  return Number.isNaN(dt.getTime()) ? value : dt.toLocaleString();
+  if (Number.isNaN(dt.getTime())) return value;
+  return dt.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function useEscapeToClose(open: boolean, onClose: () => void): void {
@@ -83,16 +88,16 @@ export function ChangeRequestModal() {
     ? statusError
     : status
       ? reachable
-        ? "Ready to take your request."
-        : `Change requests are temporarily unavailable — let ${adminName} know!`
+        ? "Ready to take your wish."
+        : `Wish list is taking a quick nap — let ${adminName} know or try again in a bit.`
       : "Checking availability…";
   const connectionPill = statusError
-    ? "Error"
+    ? "Resting"
     : !status
       ? "Checking…"
       : reachable
         ? "Ready"
-        : "Unavailable";
+        : "Resting";
 
   useEscapeToClose(open, closeChangeRequestModal);
 
@@ -102,9 +107,7 @@ export function ChangeRequestModal() {
         setStatusError("");
         return;
       }
-      setStatusError(
-        changeRequestStatus.value?.detail || "Could not check the T3 Code bridge.",
-      );
+      setStatusError(NAP_MESSAGE);
     });
   }
 
@@ -253,7 +256,6 @@ export function ChangeRequestModal() {
           <span
             class={`source-status ${reachable ? "on" : "off"}`}
             id="change-request-conn-pill"
-            title={statusError || status?.detail || undefined}
           >
             {connectionPill}
           </span>
@@ -344,7 +346,7 @@ export function ChangeRequestModal() {
         <div id="change-requests-list" class="change-requests-list">
           {items.length === 0 ? (
             <p class="small muted">
-              No change requests yet. Describe a tweak above and T3 Code will get
+              No wishes yet. Describe anything you'd like tweaked above and we'll get
               right on it.
             </p>
           ) : null}
@@ -382,8 +384,8 @@ export function ChangeRequestModal() {
                 ) : null}
 
                 {item.error ? (
-                  <p class="small" style="color: #9e3b2e;">
-                    Something went wrong with this request — let {adminName} know.
+                  <p class="small change-req-error">
+                    Something went wrong with this wish — let {adminName} know.
                   </p>
                 ) : null}
 

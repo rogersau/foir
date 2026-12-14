@@ -1,4 +1,4 @@
-/* ---------- Request a Change (T3 Code) Modal ---------- */
+/* ---------- Wish List / Request a Change Modal ---------- */
 
 .change-request-modal-card {
   width: min(640px, 100%);
@@ -108,6 +108,17 @@
 .change-req-status.failed {
   border-color: #9e3b2e;
   color: #9e3b2e;
+}
+
+.change-req-error {
+  margin: 0;
+  color: #9e3b2e;
+}
+
+[data-theme="dark"] .change-req-status.failed,
+[data-theme="dark"] .change-req-error {
+  border-color: #e0765b;
+  color: #e0765b;
 }
 
 .change-req-followup {

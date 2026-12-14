@@ -35,16 +35,80 @@ function initialCode(): string {
   return formatCode(params.get("code") ?? "");
 }
 
+function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  const displayStandalone =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(display-mode: standalone)").matches;
+  const iosStandalone = Boolean(
+    (window.navigator as Navigator & { standalone?: boolean }).standalone,
+  );
+  return displayStandalone || iosStandalone;
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarseOrNarrow =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 820px), (pointer: coarse)").matches;
+  const uaMobile = /iPhone|iPad|iPod|Android/i.test(window.navigator.userAgent || "");
+  return coarseOrNarrow || uaMobile;
+}
+
+function ShareIcon() {
+  return (
+    <svg
+      class="pair-share-icon"
+      viewBox="0 0 24 24"
+      width={15}
+      height={15}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12" />
+      <path d="M7.5 7.5 12 3l4.5 4.5" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </svg>
+  );
+}
+
 export function PairApp() {
-  const [code, setCode] = useState(initialCode);
+  const [prefilledCode] = useState(initialCode);
+  const [code, setCode] = useState(prefilledCode);
   const [deviceName, setDeviceName] = useState("");
   const [pairing, setPairing] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [banner, setBanner] = useState<PairBanner | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
 
+  const standalone = isStandalonePwa();
+  const showMobilePwaWarning = !standalone && isMobileBrowser();
+  const hasPrefilledCode = Boolean(prefilledCode);
+
   useEffect(() => {
-    codeInputRef.current?.focus();
-  }, []);
+    // Avoid popping the mobile keyboard over the Home Screen tip when ?code= is prefilled.
+    if (!showMobilePwaWarning || !hasPrefilledCode) {
+      codeInputRef.current?.focus();
+    }
+  }, [showMobilePwaWarning, hasPrefilledCode]);
+
+  const handleCopyCode = async () => {
+    const value = code.trim();
+    if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked — the user can still copy directly from the input.
+    }
+  };
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
@@ -86,6 +150,47 @@ export function PairApp() {
           in automatically — no passwords to remember.
         </p>
 
+        {showMobilePwaWarning ? (
+          <div class="pair-tip pair-tip-warn" role="note">
+            <div class="pair-tip-warn-head">
+              <strong>Add to Home Screen before pairing</strong>
+              {hasPrefilledCode && code.trim() ? (
+                <button
+                  type="button"
+                  class="link-btn pair-copy-btn"
+                  onClick={() => void handleCopyCode()}
+                >
+                  {copied ? "✓ Copied" : "Copy code"}
+                </button>
+              ) : null}
+            </div>
+            <p style={{ margin: "0.3rem 0 0" }}>
+              {hasPrefilledCode ? (
+                <>
+                  This pairing code is <strong>single-use</strong>. On iPhone, tap Safari's{" "}
+                  <span class="pair-share-pill">
+                    <ShareIcon /> Share
+                  </span>{" "}
+                  button → <strong>Add to Home Screen</strong> <em>before</em> tapping{" "}
+                  <strong>Pair Device</strong>, then open the FOIR icon and enter{" "}
+                  <code class="pair-inline-code">{code.trim() || prefilledCode}</code> there —
+                  otherwise it will only unlock Safari instead of your Home Screen app.
+                </>
+              ) : (
+                <>
+                  On iPhone, tap Safari's{" "}
+                  <span class="pair-share-pill">
+                    <ShareIcon /> Share
+                  </span>{" "}
+                  button → <strong>Add to Home Screen</strong> <em>before</em> tapping{" "}
+                  <strong>Pair Device</strong>, then open the FOIR icon to enter your
+                  single-use code so your Home Screen app stays paired instead of only Safari.
+                </>
+              )}
+            </p>
+          </div>
+        ) : null}
+
         <div
           id="pair-banner"
           class={
@@ -125,7 +230,7 @@ export function PairApp() {
             <input
               type="text"
               id="pair-device-name"
-              placeholder="e.g. Sarah's iPhone"
+              placeholder="e.g. My iPhone"
               maxlength={80}
               value={deviceName}
               onInput={(event) => setDeviceName(event.currentTarget.value)}
@@ -137,11 +242,26 @@ export function PairApp() {
           </button>
         </form>
 
-        <div class="pair-tip">
-          <strong>Phone tip:</strong> On iPhone or Android, add this page to your{" "}
-          <strong>Home Screen</strong> first, then open the FOIR icon and enter the code once
-          so your Home Screen app stays paired for a full year.
-        </div>
+        {!showMobilePwaWarning ? (
+          <div class="pair-tip">
+            {standalone ? (
+              <>
+                <strong>Home Screen app ready:</strong> Enter your one-time code above and
+                this app will stay paired automatically for a full year.
+              </>
+            ) : (
+              <>
+                <strong>Phone tip:</strong> On iPhone, tap Safari's{" "}
+                <span class="pair-share-pill">
+                  <ShareIcon /> Share
+                </span>{" "}
+                button → <strong>Add to Home Screen</strong> before tapping{" "}
+                <strong>Pair Device</strong>, then open the FOIR icon and enter the single-use
+                code there so your Home Screen app stays paired for a full year.
+              </>
+            )}
+          </div>
+        ) : null}
       </section>
     </main>
   );

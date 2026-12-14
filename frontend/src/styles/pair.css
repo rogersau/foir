@@ -45,14 +45,24 @@
       padding-bottom: 1rem;
       border-bottom: 1px solid var(--rule);
     }
+    input[type="text"].pair-code-input,
     .pair-code-input {
       font-family: var(--font-mono);
+      font-style: normal;
       font-size: 1.45rem;
       font-weight: 600;
       letter-spacing: 0.16em;
       text-align: center;
       text-transform: uppercase;
       padding: 0.85rem 1rem;
+    }
+    input[type="text"].pair-code-input::placeholder,
+    .pair-code-input::placeholder {
+      font-family: var(--font-mono);
+      font-style: normal;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      color: var(--ink-faint);
     }
     .pair-tip {
       margin-top: 1.25rem;
@@ -61,4 +71,51 @@
       font-size: 0.86rem;
       color: var(--ink-muted);
       line-height: 1.5;
+    }
+    .pair-tip-warn {
+      margin-top: 0.25rem;
+      padding: 0.85rem 0.95rem;
+      border: 1px solid var(--euc-rule);
+      border-left: 3px solid var(--euc);
+      border-radius: var(--radius);
+      background: color-mix(in srgb, var(--euc-tint) 70%, var(--page));
+      color: var(--ink-soft);
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+    .pair-tip-warn-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      color: var(--euc-deep);
+    }
+    .pair-copy-btn {
+      font-size: 0.8rem;
+      flex-shrink: 0;
+    }
+    .pair-share-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.22rem;
+      padding: 0.04rem 0.4rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--euc-rule);
+      background: var(--page);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      vertical-align: -1px;
+    }
+    .pair-share-icon {
+      display: inline-block;
+      flex-shrink: 0;
+      color: var(--euc);
+    }
+    .pair-inline-code {
+      font-family: var(--font-mono);
+      font-style: normal;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--ink);
     }

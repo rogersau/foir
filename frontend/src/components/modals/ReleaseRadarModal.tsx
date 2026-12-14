@@ -11,6 +11,8 @@
 import { useEffect, useState } from "preact/hooks";
 
 import type { ReleaseAlert } from "../../api/types";
+import BookCover from "../BookCover";
+import EpubGrabPanel from "../EpubGrabPanel";
 import {
   activeTab,
   addReleaseToTbr,
@@ -19,6 +21,7 @@ import {
   dismissReleaseAlert,
   loadReleaseAlerts,
   markReleasesSeen,
+  refreshHeaderStats,
   releaseAlerts,
   releaseChecking,
   releaseLastCheckedAt,
@@ -28,16 +31,72 @@ import {
 } from "../../state/app";
 import { loadShelves } from "../../state/shelves";
 
+type ReleaseAlertWithSnippet = ReleaseAlert & {
+  description?: string | null;
+  blurb?: string | null;
+};
+
 function formatLastChecked(value: string): string {
   if (!value) {
     return "Not checked yet — tap Check Now to scan your series & authors";
   }
   const dt = new Date(value);
   if (Number.isNaN(dt.getTime())) return "Checked recently";
-  return `Last checked ${dt.toLocaleDateString()} ${dt.toLocaleTimeString([], {
-    hour: "2-digit",
+  return `Last checked ${dt.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
     minute: "2-digit",
   })}`;
+}
+
+function alertSnippet(alert: ReleaseAlert): string {
+  const extended = alert as ReleaseAlertWithSnippet;
+  const raw = (extended.description || extended.blurb || "").trim();
+  if (!raw) return "";
+  return raw.replace(/\s+/g, " ");
+}
+
+/** True when a release's publication date is on or before today. */
+function isAlertPublished(alert: ReleaseAlert): boolean {
+  const now = new Date();
+  const todayY = now.getFullYear();
+  const todayM = now.getMonth() + 1;
+  const todayD = now.getDate();
+
+  const rd = (alert.release_date || "").trim();
+  if (rd) {
+    const fullMatch = rd.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (fullMatch) {
+      const y = Number(fullMatch[1]);
+      const m = Number(fullMatch[2]);
+      const d = Number(fullMatch[3]);
+      if (y !== todayY) return y < todayY;
+      if (m !== todayM) return m < todayM;
+      return d <= todayD;
+    }
+    const ymMatch = rd.match(/^(\d{4})-(\d{2})$/);
+    if (ymMatch) {
+      const y = Number(ymMatch[1]);
+      const m = Number(ymMatch[2]);
+      if (y !== todayY) return y < todayY;
+      return m <= todayM;
+    }
+    const yMatch = rd.match(/^(\d{4})$/);
+    if (yMatch) {
+      return Number(yMatch[1]) <= todayY;
+    }
+    const parsed = new Date(rd);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.getTime() <= now.getTime();
+    }
+  }
+
+  if (alert.published_year !== null && alert.published_year !== undefined) {
+    return alert.published_year <= todayY;
+  }
+
+  return false;
 }
 
 function useEscapeToClose(open: boolean, onClose: () => void): void {
@@ -171,6 +230,32 @@ export function ReleaseRadarModal() {
             const typeLabel = isSeries ? "Next in Series" : "New Author Release";
             const adding = tbrPendingId === alert.id;
             const dismissing = dismissPendingId === alert.id;
+            const snippet = alertSnippet(alert);
+            const published = isAlertPublished(alert);
+
+            const addTbrBtn = (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm release-add-tbr-btn"
+                data-id={alert.id}
+                disabled={adding}
+                onClick={() => void handleAddToTbr(alert)}
+              >
+                {adding ? "Adding…" : "+ Add to TBR"}
+              </button>
+            );
+
+            const dismissBtn = (
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm release-dismiss-btn"
+                data-id={alert.id}
+                disabled={dismissing}
+                onClick={() => void handleDismiss(alert)}
+              >
+                Dismiss
+              </button>
+            );
 
             return (
               <div
@@ -178,41 +263,57 @@ export function ReleaseRadarModal() {
                 data-alert-id={alert.id}
                 key={alert.id}
               >
-                {alert.cover_url ? (
-                  <div class="release-alert-cover">
-                    <img
-                      src={alert.cover_url}
-                      alt={alert.title}
-                      loading="lazy"
-                    />
-                  </div>
-                ) : (
-                  <div class="release-alert-cover">{alert.title}</div>
-                )}
+                <BookCover
+                  variant="card"
+                  fallback="cloth"
+                  className="release-alert-book-cover"
+                  title={alert.title}
+                  author={alert.author}
+                  coverUrl={alert.cover_url}
+                  alt={alert.title}
+                  loading="lazy"
+                />
                 <div class="release-alert-body">
                   <span class="release-alert-type">{typeLabel}</span>
                   <div class="release-alert-title">{alert.title}</div>
                   <div class="small muted">{alert.author || "Unknown author"}</div>
-                  <div class="release-alert-trigger">{alert.trigger_label || ""}</div>
+                  {alert.trigger_label ? (
+                    <div class="release-alert-trigger">{alert.trigger_label}</div>
+                  ) : null}
+                  {snippet ? <p class="release-alert-blurb">{snippet}</p> : null}
                   <div class="release-alert-actions">
-                    <button
-                      type="button"
-                      class="btn btn-primary btn-sm release-add-tbr-btn"
-                      data-id={alert.id}
-                      disabled={adding}
-                      onClick={() => void handleAddToTbr(alert)}
-                    >
-                      {adding ? "Adding…" : "+ Add to TBR"}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-ghost btn-sm release-dismiss-btn"
-                      data-id={alert.id}
-                      disabled={dismissing}
-                      onClick={() => void handleDismiss(alert)}
-                    >
-                      Dismiss
-                    </button>
+                    {published ? (
+                      <>
+                        <EpubGrabPanel
+                          book={{
+                            title: alert.title,
+                            author: alert.author || "",
+                            isbn: alert.isbn || undefined,
+                            cover_url: alert.cover_url || undefined,
+                            published_year: alert.published_year ?? null,
+                            series_name: alert.series_name || undefined,
+                            series_position: alert.series_position ?? null,
+                          }}
+                          compact
+                          buttonVariant="outline"
+                          leadingActions={addTbrBtn}
+                          context={{
+                            onSaved: () => {
+                              void refreshHeaderStats();
+                              if (activeTab.value === "shelves") {
+                                void loadShelves();
+                              }
+                            },
+                          }}
+                        />
+                        {dismissBtn}
+                      </>
+                    ) : (
+                      <>
+                        {addTbrBtn}
+                        {dismissBtn}
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
