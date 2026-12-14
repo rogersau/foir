@@ -409,6 +409,41 @@ def _simple_stem(word: str) -> str:
     return word
 
 
+def stats_need_member_counts(stats: dict[str, Any]) -> bool:
+    """True when a stored breakdown predates per-word counts."""
+    words = stats.get("words")
+    if not isinstance(words, list):
+        return False
+    return any(
+        isinstance(word, dict)
+        and bool(word.get("members"))
+        and not word.get("member_counts")
+        for word in words
+    )
+
+
+def backfill_member_counts(
+    stats: dict[str, Any],
+    raw_counts: dict[str, int],
+) -> dict[str, Any]:
+    """Add per-word counts to older groupings using a fresh raw count pass."""
+    words = stats.get("words")
+    if not isinstance(words, list):
+        return stats
+    for word in words:
+        if not isinstance(word, dict) or word.get("member_counts"):
+            continue
+        members = [str(m) for m in (word.get("members") or [])]
+        counts = {
+            member: int(raw_counts[member])
+            for member in members
+            if member in raw_counts
+        }
+        if counts:
+            word["member_counts"] = counts
+    return stats
+
+
 def build_fallback_word_stats(
     extracted: dict[str, Any],
     *,
@@ -450,6 +485,7 @@ def build_fallback_word_stats(
                 "count": bucket["count"],
                 "category": "character" if bucket["proper"] else "word",
                 "members": [m[0] for m in members_sorted],
+                "member_counts": {m[0]: m[1] for m in members_sorted},
             }
         )
 
@@ -525,6 +561,7 @@ def _merge_llm_groups(
                 "count": group_count,
                 "category": category,
                 "members": valid_members,
+                "member_counts": {w: int(raw_counts.get(w, 0)) for w in valid_members},
             }
         )
 

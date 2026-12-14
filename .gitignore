@@ -7,3 +7,5 @@ __pycache__/
 .pytest_cache/
 frontend/node_modules/
 app/static/dist/
+assets/foir-christmas-trailer.*
+assets/foir-youtube-thumbnail.*

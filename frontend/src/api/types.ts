@@ -171,6 +171,8 @@ export interface WordStatEntry {
   count: number;
   category: "character" | "place" | "motif" | "word";
   members: string[];
+  /** Per-word counts for the words merged into this group; absent on older stats. */
+  member_counts?: Record<string, number>;
 }
 
 export interface WordStats {

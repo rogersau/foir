@@ -29,6 +29,7 @@ import type {
   Clipping,
   DnfType,
   Shelf,
+  WordStatEntry,
   WordStatsResponse,
 } from "../../api/types";
 import { SPICE_SHORT_LABELS, TEARS_SHORT_LABELS } from "../../lib/constants";
@@ -264,6 +265,9 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
   const [wordStats, setWordStats] = useState<WordStatsResponse | null>(null);
   const [wordFilter, setWordFilter] = useState<WordFilter>("all");
   const [wordsExpanded, setWordsExpanded] = useState<boolean>(() => scrollTo === "words");
+  const [expandedWordGroups, setExpandedWordGroups] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [wordsError, setWordsError] = useState<string>("");
   const [wordsRefreshing, setWordsRefreshing] = useState<boolean>(false);
   const [clippings, setClippings] = useState<Clipping[]>([]);
@@ -301,6 +305,11 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
       }
     };
   }, []);
+
+  /* ----- Word groups: start collapsed for each newly opened book ----- */
+  useEffect(() => {
+    setExpandedWordGroups(new Set());
+  }, [book.id]);
 
   /* ----- Word stats: initial fetch + `refining` retry polling -------- */
   useEffect(() => {
@@ -589,6 +598,33 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
     : cappedWords.slice(0, WORD_LIST_COLLAPSED_LIMIT);
   const hasMoreWords = cappedWords.length > WORD_LIST_COLLAPSED_LIMIT;
   const maxWordCount = Math.max(1, ...filteredWords.map((word) => Number(word.count || 0)));
+
+  /**
+   * Groups are keyed by their position in the full (unfiltered) stats list so
+   * expansion survives the All / Words / Characters filter tabs.
+   */
+  const wordGroupKey = (word: WordStatEntry): string =>
+    `${word.label}::${statWords.indexOf(word)}`;
+  const expandableWords = visibleWords.filter(
+    (word) => Array.isArray(word.members) && word.members.length > 1,
+  );
+  const allWordGroupsExpanded =
+    expandableWords.length > 0 &&
+    expandableWords.every((word) => expandedWordGroups.has(wordGroupKey(word)));
+
+  const toggleWordGroup = (key: string): void => {
+    setExpandedWordGroups((open) => {
+      const next = new Set(open);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const toggleAllWordGroups = (): void => {
+    setExpandedWordGroups(
+      allWordGroupsExpanded ? new Set() : new Set(expandableWords.map(wordGroupKey)),
+    );
+  };
 
   const totalWords = Number(stats?.total_words || 0);
   const metaParts: string[] = [];
@@ -1132,15 +1168,27 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
           >
             <div class="row-between" style={{ marginBottom: "0.35rem" }}>
               <span class="oc-scale-name">Most Mentioned Words</span>
-              <button
-                type="button"
-                class="link-btn small"
-                id="bd-words-refresh-btn"
-                disabled={wordsRefreshing}
-                onClick={() => void handleRefreshWordStats()}
-              >
-                {wordsRefreshing ? "Analyzing…" : "↻ Refresh"}
-              </button>
+              <div class="bd-words-actions">
+                {expandableWords.length > 0 ? (
+                  <button
+                    type="button"
+                    class="link-btn small"
+                    id="bd-words-expand-all"
+                    onClick={toggleAllWordGroups}
+                  >
+                    {allWordGroupsExpanded ? "Collapse all" : "Expand all"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  class="link-btn small"
+                  id="bd-words-refresh-btn"
+                  disabled={wordsRefreshing}
+                  onClick={() => void handleRefreshWordStats()}
+                >
+                  {wordsRefreshing ? "Analyzing…" : "↻ Refresh"}
+                </button>
+              </div>
             </div>
             <div id="bd-words-meta" class="small muted">
               {wordsMeta}
@@ -1188,31 +1236,62 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
                     const count = Number(word.count || 0);
                     const pct = Math.max(6, Math.round((count / maxWordCount) * 100));
                     const members = Array.isArray(word.members) ? word.members : [];
-                    const extraMembers = members.filter(
-                      (member) =>
-                        String(member).toLowerCase() !==
-                        String(word.label || "").toLowerCase(),
-                    );
+                    const memberCounts =
+                      word.member_counts && typeof word.member_counts === "object"
+                        ? word.member_counts
+                        : {};
+                    const groupKey = wordGroupKey(word);
+                    const isOpen = expandedWordGroups.has(groupKey);
+                    const canExpand = members.length > 1;
                     const showCategory =
                       word.category === "character" ||
                       word.category === "place" ||
                       word.category === "motif";
 
                     return (
-                      <div class="bd-word-row" key={`${word.label}-${index}`}>
+                      <div
+                        class={isOpen ? "bd-word-row is-open" : "bd-word-row"}
+                        key={groupKey}
+                      >
                         <div class="bd-word-bar" style={{ width: `${pct}%` }} />
-                        <div class="bd-word-main">
-                          <span class="bd-word-label">{word.label}</span>
-                          {showCategory ? (
-                            <span class="bd-word-cat">{word.category}</span>
-                          ) : null}
-                          {extraMembers.length > 0 ? (
-                            <span class="bd-word-members">
-                              ({extraMembers.slice(0, 4).join(", ")})
-                            </span>
-                          ) : null}
+                        <div class="bd-word-top">
+                          <div class="bd-word-main">
+                            <span class="bd-word-label">{word.label}</span>
+                            {showCategory ? (
+                              <span class="bd-word-cat">{word.category}</span>
+                            ) : null}
+                            {canExpand ? (
+                              <button
+                                type="button"
+                                class="bd-word-expander"
+                                aria-expanded={isOpen ? "true" : "false"}
+                                aria-controls={`bd-word-chips-${index}`}
+                                onClick={() => toggleWordGroup(groupKey)}
+                              >
+                                {members.length} words
+                                <span class="bd-word-chevron" aria-hidden="true">
+                                  ⌄
+                                </span>
+                              </button>
+                            ) : null}
+                          </div>
+                          <span class="bd-word-count">{count.toLocaleString()}</span>
                         </div>
-                        <span class="bd-word-count">{count.toLocaleString()}</span>
+                        {canExpand && isOpen ? (
+                          <div class="bd-word-chips" id={`bd-word-chips-${index}`}>
+                            {members.map((member) => {
+                              const memberCount = Number(memberCounts[member] ?? 0);
+                              return (
+                                <span class="bd-word-chip" key={member}>
+                                  <span class="bd-word-chip-word">{member}</span>
+                                  {memberCount > 0 ? (
+                                    <span class="bd-word-chip-count">{memberCount}</span>
+                                  ) : null}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })

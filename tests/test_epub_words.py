@@ -124,11 +124,70 @@ def test_fallback_grouping_merges_inflections():
     assert "kieran" in by_label
     assert by_label["kieran"]["count"] == 5
     assert by_label["kieran"]["category"] == "character"
+    assert by_label["kieran"]["member_counts"] == {"kieran": 5}
     # shadow + shadows merged
     assert by_label["shadow"]["count"] == 5
+    assert by_label["shadow"]["member_counts"] == {"shadow": 4, "shadows": 1}
     # whisper + whispered + whispering merged
     whisper_group = next(w for w in stats["words"] if "whisper" in w["label"].lower())
     assert whisper_group["count"] == 5
+    assert whisper_group["member_counts"] == {
+        "whispered": 3,
+        "whisper": 1,
+        "whispering": 1,
+    }
+    # Per-word counts always add up to the group total.
+    for group in stats["words"]:
+        assert sum(group["member_counts"].values()) == group["count"]
+
+
+def test_backfill_member_counts_for_older_stats():
+    stats = {
+        "words": [
+            {
+                "label": "hot",
+                "count": 5,
+                "category": "word",
+                "members": ["hot", "heat", "gone"],
+            },
+            {
+                "label": "kieran",
+                "count": 5,
+                "category": "character",
+                "members": ["kieran"],
+                "member_counts": {"kieran": 5},
+            },
+        ]
+    }
+    raw = {"hot": 3, "heat": 2, "kieran": 5}
+
+    assert epub_words.stats_need_member_counts(stats) is True
+    filled = epub_words.backfill_member_counts(stats, raw)
+
+    # Members missing from the raw pass are skipped rather than guessed.
+    assert filled["words"][0]["member_counts"] == {"hot": 3, "heat": 2}
+    # Existing counts are left untouched.
+    assert filled["words"][1]["member_counts"] == {"kieran": 5}
+    assert epub_words.stats_need_member_counts(filled) is False
+
+
+def test_explicit_words_are_counted_not_filtered():
+    """Sexual vocabulary must survive stopword and filler filtering."""
+    data = make_story_epub(
+        chapters={
+            "ch1.xhtml": (
+                "<html><body><p>Clit, clit and clit again while the shadow held. "
+                "Clit clit.</p></body></html>"
+            )
+        }
+    )
+    extracted = epub_words.extract_epub_word_stats(data)
+    stats = epub_words.build_fallback_word_stats(extracted)
+
+    assert extracted["raw_counts"]["clit"] == 5
+    by_label = {w["label"].lower(): w for w in stats["words"]}
+    assert by_label["clit"]["count"] == 5
+    assert by_label["clit"]["member_counts"] == {"clit": 5}
 
 
 @pytest.mark.asyncio
@@ -185,10 +244,17 @@ async def test_llm_refinement_recomputes_exact_counts_and_ignores_hallucinations
     assert "GhostEntry" not in by_label
     assert by_label["whisper"]["count"] == 5
     assert "inventedword" not in by_label["whisper"]["members"]
+    assert by_label["whisper"]["member_counts"] == {
+        "whispered": 3,
+        "whisper": 1,
+        "whispering": 1,
+    }
     # Duplicate claim on 'whisper' was not double-counted in 'shadow'
     assert by_label["shadow"]["count"] == 5
+    assert by_label["shadow"]["member_counts"] == {"shadow": 4, "shadows": 1}
     assert by_label["Kieran"]["count"] == 5
     assert by_label["Kieran"]["category"] == "character"
+    assert by_label["Kieran"]["member_counts"] == {"kieran": 5}
 
 
 def test_save_epub_generates_word_stats_and_delete_clears_them(env):
@@ -229,6 +295,24 @@ def test_word_stats_api_get_and_refresh(env, monkeypatch: pytest.MonkeyPatch):
     body1 = res1.json()
     assert body1["has_epub"] is True
     assert body1["stats"]["total_words"] > 40
+    assert all(entry.get("member_counts") for entry in body1["stats"]["words"])
+
+    # Older saved stats (predating per-word counts) are backfilled on read.
+    stored = db.get_book_word_stats(book["id"])
+    assert stored is not None
+    for entry in stored["words"]:
+        entry.pop("member_counts", None)
+    db.set_book_word_stats(book["id"], stored)
+
+    res_backfill = client.get(f"/api/books/{book['id']}/word-stats")
+    assert res_backfill.status_code == 200
+    for entry in res_backfill.json()["stats"]["words"]:
+        assert entry["member_counts"]
+        assert sum(entry["member_counts"].values()) == entry["count"]
+    assert all(
+        entry.get("member_counts")
+        for entry in db.get_book_word_stats(book["id"])["words"]
+    )
 
     async def fake_call_llm(_db, _provider, _sys, _usr):
         return json.dumps(

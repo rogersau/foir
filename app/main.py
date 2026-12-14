@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -103,10 +104,13 @@ from app.services.epub_import import import_epub_payloads, scan_epub_folder
 from app.services.epub_validation import validate_epub
 from app.services.epub_words import (
     analyze_and_save_book_words,
+    backfill_member_counts,
+    extract_epub_word_stats,
     generate_initial_word_stats_sync,
     is_word_analysis_pending,
     schedule_book_word_analysis,
     schedule_unrefined_epub_word_analyses,
+    stats_need_member_counts,
 )
 from app.services.hardcover import (
     is_hardcover_configured,
@@ -262,6 +266,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="FOIR — Fuck Off I'm Reading", version="1.0.0", lifespan=_lifespan)
 db = Database()
+logger = logging.getLogger(__name__)
 
 _PUBLIC_AUTH_PATHS = frozenset(
     {
@@ -625,6 +630,20 @@ async def get_book_word_stats(book_id: int) -> dict[str, Any]:
 
     stats = db.get_book_word_stats(book_id)
     if stats:
+        if stats_need_member_counts(stats):
+            path = saved_epub_path(book.get("epub_path") or "")
+            if path and path.is_file():
+                try:
+                    epub_bytes = await asyncio.to_thread(path.read_bytes)
+                    extracted = await asyncio.to_thread(extract_epub_word_stats, epub_bytes)
+                    stats = backfill_member_counts(
+                        stats, extracted.get("raw_counts") or {}
+                    )
+                    db.set_book_word_stats(book_id, stats)
+                except Exception as exc:
+                    logger.warning(
+                        "Could not backfill per-word counts for book %s: %s", book_id, exc
+                    )
         status = "refining" if is_word_analysis_pending(book_id) else "ready"
         return {"has_epub": True, "status": status, "stats": stats}
 
