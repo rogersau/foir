@@ -12,7 +12,6 @@
  *   with the legacy EPUB grab panel embedded underneath.
  */
 
-import { Fragment } from "preact";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 
@@ -61,17 +60,64 @@ function errorText(err: unknown): string {
   return "Something went wrong.";
 }
 
-/** `buildRecSubmetaHtml`: year, pages, verified state (+ optional rich extras). */
+const BLURB_PREVIEW_CHARS = 165;
+
+/**
+ * Truncate a blurb on a clean word boundary and strip trailing punctuation
+ * before appending `…`, preventing mid-word hyphen cuts (`im-...`) and
+ * double-dots (`....`).
+ */
+export function truncateBlurb(
+  raw: string | null | undefined,
+  maxChars = BLURB_PREVIEW_CHARS,
+): { full: string; preview: string; isLong: boolean } {
+  const full = (raw || "").trim().replace(/\.{4,}/g, "…");
+  if (!full) return { full: "", preview: "", isLong: false };
+
+  const flat = full.replace(/\s+/g, " ");
+  const hasManyLines = full.split(/\r?\n/).length > 4;
+  if (flat.length <= maxChars && !hasManyLines) {
+    return { full, preview: full, isLong: false };
+  }
+  if (flat.length <= maxChars) {
+    return { full, preview: flat, isLong: true };
+  }
+
+  let slice = flat.slice(0, maxChars);
+  if (!/\s/.test(flat.charAt(maxChars))) {
+    const lastSpace = slice.lastIndexOf(" ");
+    if (lastSpace > Math.floor(maxChars * 0.5)) {
+      slice = slice.slice(0, lastSpace);
+    }
+  }
+  slice = slice.replace(/[\s.,;:\-–—…]+$/, "");
+  return {
+    full,
+    preview: `${slice}…`,
+    isLong: true,
+  };
+}
+
+/** `buildRecSubmetaHtml`: year, pages, series, spice, rating (+ genuine exceptions). */
 function RecSubmeta({ book }: { book: Recommendation }) {
   const extras = book as Recommendation & RecommendationExtras;
   const bits: ComponentChildren[] = [];
+  const currentYear = new Date().getFullYear();
 
   const seriesName = (extras.series_name || "").trim();
   if (seriesName) {
     const position = formatSeriesPos(extras.series_position);
     bits.push(position ? `${seriesName} ${position}` : seriesName);
   }
-  if (book.published_year) bits.push(`${book.published_year}`);
+  if (book.published_year) {
+    if (book.published_year > currentYear) {
+      bits.push(
+        <span class="verified-tag">Upcoming · {book.published_year}</span>,
+      );
+    } else {
+      bits.push(`${book.published_year}`);
+    }
+  }
   if (book.page_count) bits.push(`${book.page_count} pp`);
 
   const spiceDots = formatSpiceDots(extras.spice_level);
@@ -86,30 +132,34 @@ function RecSubmeta({ book }: { book: Recommendation }) {
     bits.push(`★ ${extras.rating}`);
   }
 
-  if (book.verified) {
-    bits.push(<span class="verified-tag">✓ Published</span>);
-  } else if (book.enriching) {
+  if (!book.verified && book.enriching) {
     bits.push(<span>Verifying…</span>);
   }
+
+  if (bits.length === 0) return null;
 
   return (
     <div class="rec-submeta">
       {bits.map((bit, index) => (
-        <Fragment key={index}>
-          {index > 0 ? " · " : null}
+        <span key={index} class="rec-submeta-item">
           {bit}
-        </Fragment>
+        </span>
       ))}
     </div>
   );
 }
 
 function shelfButtonLabel(shelf: RecBookCardShelf, saved: boolean): string {
-  if (saved) return shelf === "dismissed" ? "✓ Dismissed" : "✓ Saved";
+  if (saved) {
+    if (shelf === "to-read") return "✓ On TBR";
+    if (shelf === "currently-reading") return "✓ Reading";
+    if (shelf === "read") return "✓ Read";
+    return "✓ Dismissed";
+  }
   if (shelf === "to-read") return "+ Save to TBR";
+  if (shelf === "currently-reading") return "Start Reading";
   if (shelf === "read") return "Already Read";
-  if (shelf === "dismissed") return "Not for Me";
-  return "Currently Reading";
+  return "Not for Me";
 }
 
 export function RecBookCard({
@@ -123,8 +173,7 @@ export function RecBookCard({
   const [savedShelf, setSavedShelf] = useState<RecBookCardShelf | null>(null);
   const [savingShelf, setSavingShelf] = useState<RecBookCardShelf | null>(null);
 
-  const descText = (book.description || "").trim();
-  const isLongDesc = descText.length > 190;
+  const blurb = truncateBlurb(book.description);
   const blurbId =
     variant === "swipe" ? `swipe-rec-blurb-${index}` : `rec-blurb-${index}`;
 
@@ -137,6 +186,7 @@ export function RecBookCard({
   const allSources = Array.isArray(book.sources) ? book.sources : [];
   const epubSources = allSources.filter((source) => source.can_send_to_kindle);
   const linkSources = allSources.filter((source) => !source.can_send_to_kindle);
+  const promoteSaveToTbr = !book.enriching && epubSources.length === 0;
 
   const handleSave = async (shelf: RecBookCardShelf): Promise<void> => {
     if (savingShelf !== null) return;
@@ -235,18 +285,13 @@ export function RecBookCard({
       </div>
 
       <div class="rec-blurb-slot">
-        {descText ? (
+        {blurb.full ? (
           <div class="rec-blurb-wrap">
             <div class="blurb-label">Blurb</div>
-            <p
-              class={
-                isLongDesc && !blurbExpanded ? "rec-desc clamped" : "rec-desc"
-              }
-              id={blurbId}
-            >
-              {descText}
+            <p class="rec-desc" id={blurbId}>
+              {blurbExpanded || !blurb.isLong ? blurb.full : blurb.preview}
             </p>
-            {isLongDesc ? (
+            {blurb.isLong ? (
               <button
                 type="button"
                 class="link-btn blurb-toggle-btn"
@@ -263,63 +308,71 @@ export function RecBookCard({
 
       {book.reason ? <div class="rec-reason">{book.reason}</div> : null}
 
-      <div
-        class="rec-sources-slot"
-        data-wired={book.enriching ? "0" : "1"}
-      >
-        {sourceSlot}
-      </div>
+      <div class="rec-card-footer">
+        <div
+          class="rec-sources-slot"
+          data-wired={book.enriching ? "0" : "1"}
+        >
+          {sourceSlot}
+        </div>
 
-      <div class="shelf-actions">
-        <button
-          type="button"
-          class="btn btn-primary btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="to-read"
-          disabled={savingShelf !== null || savedShelf === "to-read"}
-          onClick={() => {
-            void handleSave("to-read");
-          }}
-        >
-          {shelfButtonLabel("to-read", savedShelf === "to-read")}
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="read"
-          disabled={savingShelf !== null || savedShelf === "read"}
-          onClick={() => {
-            void handleSave("read");
-          }}
-        >
-          {shelfButtonLabel("read", savedShelf === "read")}
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="currently-reading"
-          disabled={savingShelf !== null || savedShelf === "currently-reading"}
-          onClick={() => {
-            void handleSave("currently-reading");
-          }}
-        >
-          {shelfButtonLabel("currently-reading", savedShelf === "currently-reading")}
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="dismissed"
-          disabled={savingShelf !== null || savedShelf === "dismissed"}
-          onClick={() => {
-            void handleSave("dismissed");
-          }}
-        >
-          {shelfButtonLabel("dismissed", savedShelf === "dismissed")}
-        </button>
+        <div class="shelf-actions">
+          <button
+            type="button"
+            class={
+              promoteSaveToTbr
+                ? "btn btn-primary btn-sm save-shelf-btn"
+                : "btn btn-secondary btn-sm save-shelf-btn"
+            }
+            data-idx={index}
+            data-shelf="to-read"
+            disabled={savingShelf !== null || savedShelf === "to-read"}
+            onClick={() => {
+              void handleSave("to-read");
+            }}
+          >
+            {shelfButtonLabel("to-read", savedShelf === "to-read")}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm save-shelf-btn"
+            data-idx={index}
+            data-shelf="currently-reading"
+            disabled={savingShelf !== null || savedShelf === "currently-reading"}
+            onClick={() => {
+              void handleSave("currently-reading");
+            }}
+          >
+            {shelfButtonLabel(
+              "currently-reading",
+              savedShelf === "currently-reading",
+            )}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm save-shelf-btn"
+            data-idx={index}
+            data-shelf="read"
+            disabled={savingShelf !== null || savedShelf === "read"}
+            onClick={() => {
+              void handleSave("read");
+            }}
+          >
+            {shelfButtonLabel("read", savedShelf === "read")}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm save-shelf-btn"
+            data-idx={index}
+            data-shelf="dismissed"
+            disabled={savingShelf !== null || savedShelf === "dismissed"}
+            onClick={() => {
+              void handleSave("dismissed");
+            }}
+          >
+            {shelfButtonLabel("dismissed", savedShelf === "dismissed")}
+          </button>
+        </div>
       </div>
     </article>
   );

@@ -33,7 +33,7 @@ import type {
 } from "../api/types";
 import BookCover from "../components/BookCover";
 import EpubGrabPanel from "../components/EpubGrabPanel";
-import RecBookCard from "../components/RecBookCard";
+import RecBookCard, { truncateBlurb } from "../components/RecBookCard";
 import {
   CONTENT_WARNINGS,
   MAX_AUTO_DOOM_SCROLL_BATCHES,
@@ -41,6 +41,7 @@ import {
 } from "../lib/constants";
 import {
   formatLibraryShelfBadge,
+  formatSpiceLabel,
   normTitleKey,
   splitCsv,
   toRoman,
@@ -49,12 +50,12 @@ import { syncSlidingIndicator } from "../lib/slidingIndicator";
 import {
   activeTab,
   openSaveMoodModal,
-  readerSettings,
   refreshHeaderStats,
   showToast,
   switchTab,
 } from "../state/app";
 import {
+  activeSavedMoodId,
   activeTropeTab,
   addCustomTrope,
   addSimilarAuthor,
@@ -63,6 +64,7 @@ import {
   autoDoomScrollCount,
   autoLoadMoreRecommendations,
   cancelActiveRecJob,
+  clearActiveSavedMood,
   clearSelectedTropes,
   clearWarnings,
   completedSeriesOnly,
@@ -73,6 +75,7 @@ import {
   directSearchQuery,
   directSearchResults,
   discoverMode,
+  dismissRestoredHistory,
   doomScrollActive,
   doomScrollExhausted,
   lastRecPayload,
@@ -93,6 +96,7 @@ import {
   recommendationHistory,
   recommendations,
   restoreRecommendationHistoryItem,
+  restoredHistoryItem,
   runDirectBookSearch,
   runRecommendations,
   runTbrPick,
@@ -151,8 +155,6 @@ const COUNT_OPTIONS: readonly SelectOption[] = [
 const DEFAULT_LOADING_TEXT =
   "Searching published catalogs, verifying editions, and checking sources...";
 
-const BLURB_CLAMP_LENGTH = 190;
-
 /** `optText` from `updateRefineSummary`: first word-ish chunk of the option. */
 function optionShortLabel(
   options: readonly SelectOption[],
@@ -161,6 +163,26 @@ function optionShortLabel(
   const option = options.find((item) => item.value === value);
   if (!option) return "";
   return option.label.split(/\s[/(]/)[0].trim();
+}
+
+/**
+ * Trim verbose parenthetical series notes and colon subtitles for compact
+ * chips and history summaries (full title stays in tooltips).
+ */
+function shortBookTitle(raw: string | null | undefined): string {
+  const full = (raw || "").trim();
+  if (!full) return "";
+  const withoutParens = full.replace(/\s*\([^)]*\)/g, "").trim();
+  const colonIdx = withoutParens.indexOf(":");
+  const base =
+    colonIdx > 1 ? withoutParens.slice(0, colonIdx).trim() : withoutParens;
+  const candidate = base || withoutParens || full;
+  if (candidate.length <= 36) return candidate;
+  const clipped = candidate
+    .slice(0, 36)
+    .replace(/\s+\S*$/, "")
+    .replace(/[\s.,;:\-–—]+$/, "");
+  return clipped ? `${clipped}…` : `${candidate.slice(0, 35)}…`;
 }
 
 /** Live fine-tune summary (`updateRefineSummary` parity). */
@@ -191,29 +213,100 @@ function buildRefineSummary(): string {
   return parts.join(" · ");
 }
 
-/** `#provider-indicator` copy, derived exactly like `loadSettings()` did. */
-function providerLabel(): string {
-  const settings = readerSettings.value;
-  if (!settings) return "Engine: checking...";
-
-  let engine = settings.effective_llm_provider;
-  if (engine === "none") {
-    engine = settings.hardcover_configured ? "Hardcover" : "Book Catalog";
-  } else if (settings.hardcover_configured) {
-    engine = `${engine} + Hardcover`;
+function parseHistoryDate(
+  raw: string | null | undefined,
+): { date: Date; hasTime: boolean } | null {
+  const s = (raw || "").trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [year, month, day] = s.split("-").map(Number);
+    return { date: new Date(year, month - 1, day), hasTime: false };
   }
-  return `Engine: ${engine}`;
+  const normalized =
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)
+      ? `${s.replace(" ", "T")}Z`
+      : s;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return null;
+  return { date, hasTime: true };
 }
 
-/** History row label: first few tropes/authors + a quoted mood prompt. */
+/** Clean local date/time for history rows (e.g. "Dec 13, 8:42 PM"). */
+function formatHistoryDateTime(raw: string | null | undefined): string {
+  const parsed = parseHistoryDate(raw);
+  if (!parsed) return (raw || "").slice(0, 10);
+  if (!parsed.hasTime) {
+    return parsed.date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+  }
+  return parsed.date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Compact date for the restored-search banner (e.g. "Dec 13"). */
+function formatHistoryShortDate(raw: string | null | undefined): string {
+  const parsed = parseHistoryDate(raw);
+  if (!parsed) return (raw || "").slice(0, 10);
+  return parsed.date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** History row label: tropes/references/prompt/spice/length, or top titles. */
 function historyItemLabel(item: RecommendationHistoryItem): string {
   const request: RecommendationRequest = item.request ?? {};
-  const bits = [
-    ...(request.tropes ?? []).slice(0, 3),
-    ...(request.similar_authors ?? []).slice(0, 2),
-    request.mood_prompt ? `"${request.mood_prompt.slice(0, 40)}"` : "",
-  ].filter(Boolean);
-  return bits.length ? bits.join(" · ") : "General recommendation";
+  const bits: string[] = [];
+
+  const tropes = (request.tropes ?? []).filter(Boolean);
+  if (tropes.length > 0) bits.push(...tropes.slice(0, 3));
+
+  const authors = (request.similar_authors ?? []).filter(Boolean);
+  if (authors.length > 0) bits.push(...authors.slice(0, 2));
+
+  const books = (request.similar_books ?? []).filter(Boolean);
+  if (books.length > 0) {
+    bits.push(...books.slice(0, 2).map((title) => `Like ${shortBookTitle(title)}`));
+  }
+
+  const prompt = (request.mood_prompt ?? "").trim();
+  if (prompt) {
+    const snippet =
+      prompt.length > 42
+        ? `${prompt
+            .slice(0, 42)
+            .replace(/\s+\S*$/, "")
+            .replace(/[\s.,;:\-–—]+$/, "")}…`
+        : prompt;
+    bits.push(`"${snippet}"`);
+  }
+
+  const spice = formatSpiceLabel(request.spice_level);
+  if (spice) bits.push(spice);
+
+  if (request.length_pref && request.length_pref !== "any") {
+    const lengthLabel = optionShortLabel(LENGTH_OPTIONS, request.length_pref);
+    if (lengthLabel) bits.push(`${lengthLabel} read`);
+  }
+
+  if (bits.length > 0) return bits.join(" · ");
+
+  const titles = historyItemRecs(item)
+    .map((rec) => shortBookTitle(rec.title))
+    .filter(Boolean);
+  if (titles.length === 1) return titles[0];
+  if (titles.length === 2) return `${titles[0]} & ${titles[1]}`;
+  if (titles.length > 2) {
+    return `${titles[0]}, ${titles[1]} & ${titles.length - 2} more`;
+  }
+
+  return "Personalized picks";
 }
 
 function historyItemRecs(item: RecommendationHistoryItem): Recommendation[] {
@@ -243,13 +336,13 @@ interface SourceBook {
 }
 
 function Submeta({ bits }: { bits: ComponentChildren[] }) {
+  if (bits.length === 0) return null;
   return (
     <div class="rec-submeta">
       {bits.map((bit, index) => (
-        <Fragment key={index}>
-          {index > 0 ? " · " : null}
+        <span key={index} class="rec-submeta-item">
           {bit}
-        </Fragment>
+        </span>
       ))}
     </div>
   );
@@ -261,20 +354,19 @@ function shelfBadgeBits(shelf: string | null | undefined): ComponentChildren[] {
   return html ? [<span dangerouslySetInnerHTML={{ __html: html }} />] : [];
 }
 
-/** Blurb with the legacy 190-char clamp + toggle (`wireBlurbToggle`). */
+/** Blurb with clean word-boundary preview + expand toggle. */
 function Blurb({ text, id }: { text: string; id: string }) {
   const [expanded, setExpanded] = useState(false);
-  const desc = (text || "").trim();
-  if (!desc) return null;
+  const blurb = truncateBlurb(text);
+  if (!blurb.full) return null;
 
-  const isLong = desc.length > BLURB_CLAMP_LENGTH;
   return (
     <div class="rec-blurb-wrap">
       <div class="blurb-label">Blurb</div>
-      <p class={isLong && !expanded ? "rec-desc clamped" : "rec-desc"} id={id}>
-        {desc}
+      <p class="rec-desc" id={id}>
+        {expanded || !blurb.isLong ? blurb.full : blurb.preview}
       </p>
-      {isLong ? (
+      {blurb.isLong ? (
         <button
           type="button"
           class="link-btn blurb-toggle-btn"
@@ -409,6 +501,10 @@ function DirectSearchCard({ book, index }: DirectSearchCardProps) {
   ];
 
   const genres = (book.genres ?? []).slice(0, 4);
+  const hasEpubSources =
+    Array.isArray(book.sources) &&
+    book.sources.some((source) => source.can_send_to_kindle);
+  const promoteSaveToTbr = !book.enriching && !hasEpubSources;
 
   return (
     <article
@@ -445,50 +541,56 @@ function DirectSearchCard({ book, index }: DirectSearchCardProps) {
         <Blurb text={book.description} id={`search-blurb-${index}`} />
       </div>
 
-      <div
-        class="rec-sources-slot"
-        data-wired={book.enriching ? "0" : "1"}
-      >
-        <RecSources book={book} />
-      </div>
+      <div class="rec-card-footer">
+        <div
+          class="rec-sources-slot"
+          data-wired={book.enriching ? "0" : "1"}
+        >
+          <RecSources book={book} />
+        </div>
 
-      <div class="shelf-actions">
-        <button
-          type="button"
-          class="btn btn-primary btn-sm search-save-shelf-btn"
-          data-idx={index}
-          data-shelf="to-read"
-          disabled={savingShelf !== null || onTbr}
-          onClick={() => {
-            void saveToShelf("to-read");
-          }}
-        >
-          {onTbr ? "✓ On TBR" : "+ Save to TBR"}
-        </button>
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm search-save-shelf-btn"
-          data-idx={index}
-          data-shelf="currently-reading"
-          disabled={savingShelf !== null || isReading}
-          onClick={() => {
-            void saveToShelf("currently-reading");
-          }}
-        >
-          {isReading ? "✓ Reading" : "Start Reading"}
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm search-save-shelf-btn"
-          data-idx={index}
-          data-shelf="read"
-          disabled={savingShelf !== null || isRead}
-          onClick={() => {
-            void saveToShelf("read");
-          }}
-        >
-          {isRead ? "✓ Read" : "Already Read"}
-        </button>
+        <div class="shelf-actions">
+          <button
+            type="button"
+            class={
+              promoteSaveToTbr
+                ? "btn btn-primary btn-sm search-save-shelf-btn"
+                : "btn btn-secondary btn-sm search-save-shelf-btn"
+            }
+            data-idx={index}
+            data-shelf="to-read"
+            disabled={savingShelf !== null || onTbr}
+            onClick={() => {
+              void saveToShelf("to-read");
+            }}
+          >
+            {onTbr ? "✓ On TBR" : "+ Save to TBR"}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm search-save-shelf-btn"
+            data-idx={index}
+            data-shelf="currently-reading"
+            disabled={savingShelf !== null || isReading}
+            onClick={() => {
+              void saveToShelf("currently-reading");
+            }}
+          >
+            {isReading ? "✓ Reading" : "Start Reading"}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm search-save-shelf-btn"
+            data-idx={index}
+            data-shelf="read"
+            disabled={savingShelf !== null || isRead}
+            onClick={() => {
+              void saveToShelf("read");
+            }}
+          >
+            {isRead ? "✓ Read" : "Already Read"}
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -538,6 +640,11 @@ function TbrPickCard({ book, index }: TbrPickCardProps) {
     </span>
   ));
 
+  const hasEpubSources =
+    Array.isArray(book.sources) &&
+    book.sources.some((source) => source.can_send_to_kindle);
+  const promoteStartReading = !book.enriching && !hasEpubSources;
+
   return (
     <article
       class={book.enriching ? "rec-card is-enriching" : "rec-card"}
@@ -569,50 +676,56 @@ function TbrPickCard({ book, index }: TbrPickCardProps) {
 
       {book.reason ? <div class="rec-reason">{book.reason}</div> : null}
 
-      <div
-        class="rec-sources-slot"
-        data-wired={book.enriching ? "0" : "1"}
-      >
-        <RecSources book={book} />
-      </div>
+      <div class="rec-card-footer">
+        <div
+          class="rec-sources-slot"
+          data-wired={book.enriching ? "0" : "1"}
+        >
+          <RecSources book={book} />
+        </div>
 
-      <div class="shelf-actions">
-        <button
-          type="button"
-          class="btn btn-primary btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="currently-reading"
-          disabled={savingShelf !== null || savedShelf === "currently-reading"}
-          onClick={() => {
-            void handleSave("currently-reading");
-          }}
-        >
-          {savedShelf === "currently-reading" ? "✓ Saved" : "Start Reading"}
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="read"
-          disabled={savingShelf !== null || savedShelf === "read"}
-          onClick={() => {
-            void handleSave("read");
-          }}
-        >
-          {savedShelf === "read" ? "✓ Saved" : "Already Read"}
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm save-shelf-btn"
-          data-idx={index}
-          data-shelf="dismissed"
-          disabled={savingShelf !== null || savedShelf === "dismissed"}
-          onClick={() => {
-            void handleSave("dismissed");
-          }}
-        >
-          {savedShelf === "dismissed" ? "✓ Saved" : "Not for Me"}
-        </button>
+        <div class="shelf-actions">
+          <button
+            type="button"
+            class={
+              promoteStartReading
+                ? "btn btn-primary btn-sm save-shelf-btn"
+                : "btn btn-secondary btn-sm save-shelf-btn"
+            }
+            data-idx={index}
+            data-shelf="currently-reading"
+            disabled={savingShelf !== null || savedShelf === "currently-reading"}
+            onClick={() => {
+              void handleSave("currently-reading");
+            }}
+          >
+            {savedShelf === "currently-reading" ? "✓ Reading" : "Start Reading"}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm save-shelf-btn"
+            data-idx={index}
+            data-shelf="read"
+            disabled={savingShelf !== null || savedShelf === "read"}
+            onClick={() => {
+              void handleSave("read");
+            }}
+          >
+            {savedShelf === "read" ? "✓ Read" : "Already Read"}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm save-shelf-btn"
+            data-idx={index}
+            data-shelf="dismissed"
+            disabled={savingShelf !== null || savedShelf === "dismissed"}
+            onClick={() => {
+              void handleSave("dismissed");
+            }}
+          >
+            {savedShelf === "dismissed" ? "✓ Dismissed" : "Not for Me"}
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -632,10 +745,12 @@ export function DiscoverView() {
   const tropeTabsRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const recResultsRef = useRef<HTMLDivElement | null>(null);
+  const restoreBannerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [customTropeInput, setCustomTropeInput] = useState("");
   const [searchedQuery, setSearchedQuery] = useState("");
+  const [editingMoods, setEditingMoods] = useState(false);
 
   /* Track append-batch boundaries so the "Page II · More picks" divider can be
      rendered between doom-scroll batches (legacy `appendRecommendationCards`). */
@@ -644,12 +759,21 @@ export function DiscoverView() {
 
   const recs = recommendations.value;
   const history = recommendationHistory.value;
+  const restoredHistory = restoredHistoryItem.value;
   const tbrPick = tbrPickResult.value;
   const tbrRecs = tbrPick?.recommendations ?? [];
   const selectedSet = selectedTropes.value;
+  const activeMoodId = activeSavedMoodId.value;
+  const moodsCount = savedMoods.value.length;
 
   const showLoadMore = doomScrollActive.value || recLoadingMore.value;
   const recCount = recs.length;
+
+  useEffect(() => {
+    if (moodsCount === 0 && editingMoods) {
+      setEditingMoods(false);
+    }
+  }, [moodsCount, editingMoods]);
 
   /* Sliding indicators: mode pill + trope-tab underline. Re-syncs when a
      selection changes because the per-tab picked counts resize the tabs. */
@@ -779,10 +903,13 @@ export function DiscoverView() {
 
   const handleRestoreHistory = (item: RecommendationHistoryItem): void => {
     const restored = restoreRecommendationHistoryItem(item);
-    const date = (item.created_at || "").slice(0, 10);
-    showToast(`Restored ${restored.length} recommendations from ${date}.`);
+    const date = formatHistoryShortDate(item.created_at);
+    showToast(
+      `Restored ${restored.length} ${restored.length === 1 ? "pick" : "picks"}${date ? ` from ${date}` : ""}.`,
+    );
     requestAnimationFrame(() => {
-      recResultsRef.current?.scrollIntoView({
+      const target = restoreBannerRef.current ?? recResultsRef.current;
+      target?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
@@ -806,7 +933,9 @@ export function DiscoverView() {
   const selected = Array.from(selectedTropes.value);
   const avoided = Array.from(selectedAvoidTropes.value);
   const counts = tropeCounts.value;
-  const countsLoaded = Object.keys(counts).length > 0;
+  const hasAnyTropeCount = TROPE_GROUPS.some((group) =>
+    group.items.some((trope) => (counts[trope.toLowerCase()] ?? 0) > 0),
+  );
   const activeGroup =
     TROPE_GROUPS.find((group) => group.label === tropeTab) ?? TROPE_GROUPS[0];
 
@@ -861,7 +990,7 @@ export function DiscoverView() {
     >
       <div class="hero-card">
         <div class="hero-head">
-          <div class="row-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+          <div class="hero-top-row row-between">
             <div class="eyebrow" style={{ marginBottom: "0" }}>
               Chapter II · Discovery
             </div>
@@ -947,7 +1076,7 @@ export function DiscoverView() {
               type="search"
               id="direct-book-search-input"
               class="direct-book-search-input"
-              placeholder="Search by title, author, or ISBN (e.g. Fourth Wing, Emily Henry)…"
+              placeholder="Search by title, author, ISBN, or Goodreads link..."
               autocomplete="off"
               enterkeyhint="search"
               ref={searchInputRef}
@@ -980,14 +1109,31 @@ export function DiscoverView() {
           <div class="moods-bar">
             <div class="section-label-row">
               <label class="field-label">Saved Moods</label>
-              <button
-                type="button"
-                class="link-btn"
-                id="save-mood-btn"
-                onClick={openSaveMoodModal}
-              >
-                + Save Current Mood
-              </button>
+              <div class="section-label-actions">
+                {moodsCount > 0 ? (
+                  <button
+                    type="button"
+                    class={
+                      editingMoods
+                        ? "link-btn mood-edit-toggle is-active"
+                        : "link-btn mood-edit-toggle"
+                    }
+                    id="edit-moods-btn"
+                    aria-pressed={editingMoods ? "true" : "false"}
+                    onClick={() => setEditingMoods((value) => !value)}
+                  >
+                    {editingMoods ? "Done" : "Edit"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  class="link-btn"
+                  id="save-mood-btn"
+                  onClick={openSaveMoodModal}
+                >
+                  + Save Current Mood
+                </button>
+              </div>
             </div>
             <div id="saved-moods-list" class="mood-chips">
               {savedMoods.value.length === 0 ? (
@@ -996,32 +1142,42 @@ export function DiscoverView() {
                   create one.
                 </span>
               ) : (
-                savedMoods.value.map((mood) => (
-                  <span key={mood.id} class="mood-pill-wrap">
-                    <button
-                      type="button"
-                      class="mood-pill-btn"
-                      data-mood-id={mood.id}
-                      onClick={() => {
-                        applyMoodToDiscover(mood);
-                        showToast(`Loaded mood: ${mood.name}`);
-                      }}
-                    >
-                      {mood.name}
-                    </button>
-                    <button
-                      type="button"
-                      class="mood-pill-del"
-                      data-del-mood={mood.id}
-                      title="Delete mood"
-                      onClick={() => {
-                        void deleteSavedMood(mood.id);
-                      }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))
+                savedMoods.value.map((mood) => {
+                  const isActive = activeMoodId === mood.id;
+                  const wrapClasses = ["mood-pill-wrap"];
+                  if (isActive) wrapClasses.push("is-active");
+                  if (editingMoods) wrapClasses.push("is-editing");
+                  return (
+                    <span key={mood.id} class={wrapClasses.join(" ")}>
+                      <button
+                        type="button"
+                        class="mood-pill-btn"
+                        data-mood-id={mood.id}
+                        aria-pressed={isActive ? "true" : "false"}
+                        onClick={() => {
+                          applyMoodToDiscover(mood);
+                          showToast(`Loaded mood: ${mood.name}`);
+                        }}
+                      >
+                        {mood.name}
+                      </button>
+                      {editingMoods ? (
+                        <button
+                          type="button"
+                          class="mood-pill-del"
+                          data-del-mood={mood.id}
+                          title={`Delete "${mood.name}"`}
+                          aria-label={`Delete saved mood ${mood.name}`}
+                          onClick={() => {
+                            void deleteSavedMood(mood.id, mood.name);
+                          }}
+                        >
+                          ×
+                        </button>
+                      ) : null}
+                    </span>
+                  );
+                })
               )}
             </div>
           </div>
@@ -1040,9 +1196,11 @@ export function DiscoverView() {
                 Clear all
               </button>
             </div>
-            <p class="small muted trope-count-note">
-              (n) = books in your library tagged with that trope
-            </p>
+            {hasAnyTropeCount ? (
+              <p class="small muted trope-count-note">
+                (n) = books in your library tagged with that trope
+              </p>
+            ) : null}
 
             <div
               class="trope-tabs"
@@ -1079,9 +1237,7 @@ export function DiscoverView() {
               <div class="trope-group-row" role="tabpanel">
                 {activeGroup.items.map((trope) => {
                   const isSelected = selectedTropes.value.has(trope);
-                  const count = countsLoaded
-                    ? (counts[trope.toLowerCase()] ?? 0)
-                    : null;
+                  const count = counts[trope.toLowerCase()] ?? 0;
                   return (
                     <button
                       key={trope}
@@ -1090,24 +1246,18 @@ export function DiscoverView() {
                       aria-pressed={isSelected ? "true" : "false"}
                       data-trope={trope}
                       title={
-                        count === null
-                          ? undefined
-                          : `${count} book${count === 1 ? "" : "s"} in your library tagged with this trope`
+                        count > 0
+                          ? `${count} book${count === 1 ? "" : "s"} in your library tagged with this trope`
+                          : undefined
                       }
                       onClick={() => {
                         toggleTrope(trope);
                       }}
                     >
                       {trope}
-                      {count === null ? null : (
-                        <span
-                          class={
-                            count ? "chip-count" : "chip-count is-zero"
-                          }
-                        >
-                          ({count})
-                        </span>
-                      )}
+                      {count > 0 ? (
+                        <span class="chip-count">({count})</span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -1210,6 +1360,7 @@ export function DiscoverView() {
               value={moodText.value}
               onInput={(event) => {
                 moodText.value = event.currentTarget.value;
+                clearActiveSavedMood();
               }}
             />
           </div>
@@ -1229,7 +1380,11 @@ export function DiscoverView() {
                   <label class="field-label">Hard no's</label>
                   <button
                     type="button"
-                    class="link-btn"
+                    class={
+                      selectedWarnings.value.size === 0
+                        ? "link-btn hidden"
+                        : "link-btn"
+                    }
                     id="clear-warnings-btn"
                     onClick={clearWarnings}
                   >
@@ -1265,6 +1420,7 @@ export function DiscoverView() {
                     value={spicePref.value}
                     onChange={(event) => {
                       spicePref.value = event.currentTarget.value;
+                      clearActiveSavedMood();
                     }}
                   >
                     {SPICE_OPTIONS.map((option) => (
@@ -1281,6 +1437,7 @@ export function DiscoverView() {
                     value={lengthPref.value}
                     onChange={(event) => {
                       lengthPref.value = event.currentTarget.value;
+                      clearActiveSavedMood();
                     }}
                   >
                     {LENGTH_OPTIONS.map((option) => (
@@ -1371,6 +1528,7 @@ export function DiscoverView() {
                     value={similarTo.value}
                     onInput={(event) => {
                       similarTo.value = event.currentTarget.value;
+                      clearActiveSavedMood();
                     }}
                   />
                   <div id="quick-loved-books" class="quick-picks">
@@ -1380,9 +1538,10 @@ export function DiscoverView() {
                         type="button"
                         class="quick-pick"
                         data-book={book.title}
+                        title={book.title}
                         onClick={() => addSimilarBook(book.title)}
                       >
-                        + {book.title}
+                        + {shortBookTitle(book.title)}
                       </button>
                     ))}
                   </div>
@@ -1398,6 +1557,7 @@ export function DiscoverView() {
                     value={similarAuthors.value}
                     onInput={(event) => {
                       similarAuthors.value = event.currentTarget.value;
+                      clearActiveSavedMood();
                     }}
                   />
                   <div id="quick-fav-authors" class="quick-picks">
@@ -1435,28 +1595,25 @@ export function DiscoverView() {
                 type="button"
                 class="btn btn-secondary btn-lg"
                 id="tbr-mood-btn"
-                title="Pick from books already on your To Be Read shelf matching tonight's mood"
+                title="Match books already on your To Be Read shelf to your selected mood & tropes"
                 onClick={() => {
                   void handleTbrPick("mood");
                 }}
               >
-                § Pick From My TBR
+                § Match From My TBR
               </button>
               <button
                 type="button"
                 class="btn btn-ghost btn-lg"
                 id="tbr-spin-btn"
-                title="Pure random serendipity pick from your TBR shelf"
+                title="Pick a random surprise book from your To Be Read shelf"
                 onClick={() => {
                   void handleTbrPick("random");
                 }}
               >
-                ↻ Spin TBR Roulette
+                ↻ TBR Roulette
               </button>
             </div>
-            <span class="provider-pill" id="provider-indicator">
-              {providerLabel()}
-            </span>
           </div>
         </div>
       </div>
@@ -1522,24 +1679,29 @@ export function DiscoverView() {
             <span id="history-count">{history.length}</span>)
           </summary>
           <div id="history-list" class="history-list">
-            {history.map((item, index) => (
-              <button
-                key={`${item.id}:${index}`}
-                type="button"
-                class="history-item"
-                data-hist-idx={index}
-                onClick={() => handleRestoreHistory(item)}
-              >
-                <span>
-                  <strong>{historyItemLabel(item)}</strong>
-                </span>
-                <span class="small muted" style={{ whiteSpace: "nowrap" }}>
-                  {`${historyItemRecs(item).length} books · ${(
-                    item.created_at || ""
-                  ).slice(0, 10)}`}
-                </span>
-              </button>
-            ))}
+            {history.map((item, index) => {
+              const count = historyItemRecs(item).length;
+              const dateTime = formatHistoryDateTime(item.created_at);
+              const isRestored = restoredHistory?.id === item.id;
+              return (
+                <button
+                  key={`${item.id}:${index}`}
+                  type="button"
+                  class={isRestored ? "history-item is-active" : "history-item"}
+                  data-hist-idx={index}
+                  onClick={() => handleRestoreHistory(item)}
+                >
+                  <span class="history-item-title">
+                    <strong>{historyItemLabel(item)}</strong>
+                  </span>
+                  <span class="small muted history-item-meta">
+                    {`${count} ${count === 1 ? "book" : "books"}${
+                      dateTime ? ` · ${dateTime}` : ""
+                    }`}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </details>
 
@@ -1581,6 +1743,36 @@ export function DiscoverView() {
           <span class="rec-enrich-dot" aria-hidden="true" />
           <span id="rec-enrich-text">{enrichText}</span>
         </div>
+
+        {restoredHistory && recs.length > 0 && !tbrPick ? (
+          <div
+            class="history-restore-banner"
+            role="status"
+            ref={restoreBannerRef}
+          >
+            <div class="history-restore-info">
+              <span class="history-restore-eyebrow">
+                {[
+                  "Past Search",
+                  formatHistoryShortDate(restoredHistory.created_at),
+                  `${recs.length} ${recs.length === 1 ? "book" : "books"}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <span class="history-restore-label">
+                {historyItemLabel(restoredHistory)}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="link-btn history-restore-dismiss"
+              onClick={dismissRestoredHistory}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
 
         <div id="rec-results" class="book-grid" ref={recResultsRef}>
           {tbrPick

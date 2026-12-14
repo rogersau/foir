@@ -382,17 +382,16 @@ export function EpubGrabPanel({
   };
 
   const heading = grabbed
-    ? [grabbed.epubTitle, grabbed.epubCreator].filter(Boolean).join(" — ") ||
-      grabbed.filename
+    ? [grabbed.epubTitle, grabbed.epubCreator].filter(Boolean).join(" — ")
     : "";
+  const statusLabel = grabbed?.saved
+    ? "✓ Saved to your library"
+    : "✓ EPUB ready";
+  const sizeLabel = grabbed ? formatFileSize(grabbed.blob.size) : "";
   const metaBits = grabbed
     ? [
-        grabbed.filename,
-        formatFileSize(grabbed.blob.size),
-        grabbed.sourceName ? `via ${grabbed.sourceName}` : "",
-        grabbed.details,
+        sizeLabel ? `${sizeLabel} EPUB` : "EPUB",
         tries > 1 ? `grab #${tries}` : "",
-        grabbed.saved && grabbed.savedFilename ? grabbed.savedFilename : "",
       ].filter(Boolean)
     : [];
 
@@ -446,12 +445,19 @@ export function EpubGrabPanel({
       </div>
 
       <div class={panelVisible ? "epub-grab-panel" : "epub-grab-panel hidden"}>
-        <p class={grabbed ? "epub-grabbed-mark" : "epub-grabbed-mark hidden"}>
+        <p
+          class={grabbed ? "epub-grabbed-mark" : "epub-grabbed-mark hidden"}
+          title={heading || undefined}
+        >
           {grabbed ? (
             <>
-              {grabbed.saved ? "✓ Saved to your library:" : "✓ Grabbed:"}{" "}
-              <strong>{heading}</strong>{" "}
-              <span class="muted">({metaBits.join(" · ")})</span>
+              <strong>{statusLabel}</strong>
+              {metaBits.length > 0 ? (
+                <span class="muted">
+                  {" · "}
+                  {metaBits.join(" · ")}
+                </span>
+              ) : null}
             </>
           ) : null}
         </p>

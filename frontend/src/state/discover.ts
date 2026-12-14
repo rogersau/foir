@@ -116,6 +116,7 @@ export const discoverMode = signal<DiscoverMode>("mood");
 
 /* Saved moods & trope picks */
 export const savedMoods = signal<SavedMood[]>([]);
+export const activeSavedMoodId = signal<number | null>(null);
 export const tropeCounts = signal<TropeCounts>({});
 export const activeTropeTab = signal<string>(TROPE_GROUPS[0]?.label ?? "Romance");
 
@@ -142,6 +143,7 @@ export const recsCount = signal<number>(6);
 
 /* Recommendation job / results */
 export const recommendationHistory = signal<RecommendationHistoryItem[]>([]);
+export const restoredHistoryItem = signal<RecommendationHistoryItem | null>(null);
 export const activeRecJob = signal<RecommendationJob | null>(null);
 export const recommendations = signal<Recommendation[]>([]);
 export const recLoading = signal<boolean>(false);
@@ -214,22 +216,32 @@ function syncSeriesPref(): void {
   }
 }
 
+/** Clear the highlighted saved mood pill once the reader tweaks inputs. */
+export function clearActiveSavedMood(): void {
+  if (activeSavedMoodId.value !== null) {
+    activeSavedMoodId.value = null;
+  }
+}
+
 /** Set the series preference and mirror it into the two legacy checkboxes. */
 export function setSeriesPreference(pref: SeriesPreference): void {
   standaloneOnly.value = pref === "standalone" || pref === "both";
   completedSeriesOnly.value = pref === "completed" || pref === "both";
   seriesPref.value = pref;
+  clearActiveSavedMood();
 }
 
 export function toggleStandaloneOnly(): boolean {
   standaloneOnly.value = !standaloneOnly.value;
   syncSeriesPref();
+  clearActiveSavedMood();
   return standaloneOnly.value;
 }
 
 export function toggleCompletedSeriesOnly(): boolean {
   completedSeriesOnly.value = !completedSeriesOnly.value;
   syncSeriesPref();
+  clearActiveSavedMood();
   return completedSeriesOnly.value;
 }
 
@@ -244,11 +256,13 @@ function appendCsv(current: string, value: string): string {
 /** Quick-pick helper: add a loved book to the "similar books" field. */
 export function addSimilarBook(title: string): void {
   similarTo.value = appendCsv(similarTo.value, title);
+  clearActiveSavedMood();
 }
 
 /** Quick-pick helper: add a favourite author to the "similar authors" field. */
 export function addSimilarAuthor(author: string): void {
   similarAuthors.value = appendCsv(similarAuthors.value, author);
+  clearActiveSavedMood();
 }
 
 /** Keep `quickPicks` in sync when Wave 4 loads the Taste Profile. */
@@ -291,11 +305,30 @@ export function applyMoodToDiscover(mood: SavedMood): void {
   standaloneOnly.value = Boolean(mood.standalone_only);
   completedSeriesOnly.value = Boolean(mood.completed_series_only);
   syncSeriesPref();
+  activeSavedMoodId.value = mood.id;
 }
 
-export async function deleteSavedMood(moodId: number): Promise<boolean> {
+export async function deleteSavedMood(
+  moodId: number,
+  moodName?: string,
+): Promise<boolean> {
+  const resolvedName =
+    moodName?.trim() ||
+    savedMoods.value.find((mood) => mood.id === moodId)?.name ||
+    "this mood";
+
+  if (
+    typeof window !== "undefined" &&
+    !window.confirm(`Delete saved mood "${resolvedName}"?`)
+  ) {
+    return false;
+  }
+
   try {
     await apiClient.moods.remove(moodId);
+    if (activeSavedMoodId.value === moodId) {
+      activeSavedMoodId.value = null;
+    }
     showToast("Mood preset removed.");
     await loadSavedMoods();
     return true;
@@ -330,6 +363,7 @@ export async function saveCurrentMood(name: string): Promise<SavedMood | null> {
   try {
     const saved = await apiClient.moods.create(payload);
     saveMoodModalOpen.value = false;
+    activeSavedMoodId.value = saved.id;
     showToast(`Saved mood "${saved.name}"!`);
     await loadSavedMoods();
     return saved;
@@ -345,8 +379,28 @@ export async function saveCurrentMood(name: string): Promise<SavedMood | null> {
 
 export async function loadTropeCounts(): Promise<TropeCounts | null> {
   try {
-    const counts = await apiClient.tropes.counts();
-    tropeCounts.value = counts && typeof counts === "object" ? counts : {};
+    const raw = (await apiClient.tropes.counts()) as unknown;
+    let source: Record<string, unknown> = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const envelope = raw as { counts?: unknown };
+      if (
+        envelope.counts &&
+        typeof envelope.counts === "object" &&
+        !Array.isArray(envelope.counts)
+      ) {
+        source = envelope.counts as Record<string, unknown>;
+      } else {
+        source = raw as Record<string, unknown>;
+      }
+    }
+
+    const normalized: TropeCounts = {};
+    for (const [key, value] of Object.entries(source)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        normalized[key.toLowerCase()] = value;
+      }
+    }
+    tropeCounts.value = normalized;
     return tropeCounts.value;
   } catch {
     // Counts are a nicety on the chips; leave them off if unavailable.
@@ -364,6 +418,7 @@ export function toggleTrope(trope: string): boolean {
     next.delete(trope);
   }
   selectedTropes.value = next;
+  clearActiveSavedMood();
   return selected;
 }
 
@@ -377,6 +432,7 @@ export function toggleAvoidTrope(trope: string): boolean {
     next.delete(trope);
   }
   selectedAvoidTropes.value = next;
+  clearActiveSavedMood();
   return selected;
 }
 
@@ -390,6 +446,7 @@ export function toggleWarning(warning: string): boolean {
     next.delete(warning);
   }
   selectedWarnings.value = next;
+  clearActiveSavedMood();
   return selected;
 }
 
@@ -405,6 +462,7 @@ export function addCustomTrope(raw: string): string[] {
   const known = new Set(customTropes.value);
   for (const trope of additions) known.add(trope);
   customTropes.value = Array.from(known);
+  clearActiveSavedMood();
   return additions;
 }
 
@@ -412,10 +470,12 @@ export function addCustomTrope(raw: string): string[] {
 export function clearSelectedTropes(): void {
   selectedTropes.value = new Set();
   selectedAvoidTropes.value = new Set();
+  clearActiveSavedMood();
 }
 
 export function clearWarnings(): void {
   selectedWarnings.value = new Set();
+  clearActiveSavedMood();
 }
 
 /* ------------------------------------------------------------------ */
@@ -444,6 +504,7 @@ export function restoreRecommendationHistoryItem(
   stopRecJobPolling({ clearStored: false, resetButton: true });
 
   const recs = (item.response?.recommendations ?? []).map((rec) => ({ ...rec }));
+  restoredHistoryItem.value = item;
   lastRecommendationId.value = item.id ?? null;
   lastRecPayload.value = item.request
     ? { ...item.request, exclude_titles: [] }
@@ -459,6 +520,22 @@ export function restoreRecommendationHistoryItem(
   tbrPickResult.value = null;
   recommendations.value = recs;
   return recs;
+}
+
+/** Dismiss a restored past recommendation batch and clear its cards. */
+export function dismissRestoredHistory(): void {
+  stopRecJobPolling({ clearStored: false, resetButton: true });
+  restoredHistoryItem.value = null;
+  lastRecommendationId.value = null;
+  lastRecPayload.value = null;
+  doomScrollActive.value = false;
+  doomScrollExhausted.value = false;
+  autoDoomScrollCount.value = 0;
+  recBatchCount.value = 1;
+  recLoadingMore.value = false;
+  recStatusMessage.value = "";
+  recError.value = "";
+  recommendations.value = [];
 }
 
 /* ------------------------------------------------------------------ */
@@ -829,6 +906,7 @@ export async function runRecommendations(): Promise<RecommendationJob | null> {
   recBatchCount.value = 1;
   recAppendJobId = null;
   recAppendAdded = 0;
+  restoredHistoryItem.value = null;
   lastRecPayload.value = { ...payload, exclude_titles: [] };
   doomScrollActive.value = false;
   doomScrollExhausted.value = false;
@@ -949,6 +1027,7 @@ export async function runTbrPick(
     mode === "random"
       ? "Spinning your To Be Read shelf..."
       : "Matching your To Be Read shelf against tonight's vibe...";
+  restoredHistoryItem.value = null;
   recLoading.value = true;
   tbrPickLoading.value = true;
   recError.value = "";

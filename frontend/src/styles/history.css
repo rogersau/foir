@@ -13,12 +13,26 @@
   border-radius: var(--pill);
   overflow: hidden;
   background: var(--euc-tint);
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .mood-pill-wrap:hover {
   background: var(--euc-tint-strong);
   border-color: var(--euc-soft);
+}
+
+.mood-pill-wrap.is-active {
+  background: var(--euc);
+  border-color: var(--euc);
+}
+
+.mood-pill-wrap.is-active:hover {
+  background: var(--euc-deep);
+  border-color: var(--euc-deep);
+}
+
+.mood-pill-wrap.is-editing {
+  border-style: dashed;
 }
 
 .mood-pill-btn {
@@ -28,10 +42,20 @@
   font-family: var(--font-serif);
   font-size: 0.93rem;
   font-style: italic;
-  padding: 0.32rem 0.6rem 0.32rem 0.95rem;
+  padding: 0.34rem 0.92rem;
   display: inline-flex;
   align-items: center;
   cursor: pointer;
+}
+
+.mood-pill-wrap.is-editing .mood-pill-btn {
+  padding: 0.34rem 0.45rem 0.34rem 0.85rem;
+}
+
+.mood-pill-wrap.is-active .mood-pill-btn {
+  color: var(--on-euc);
+  font-style: normal;
+  font-weight: 500;
 }
 
 .mood-pill-btn:hover {
@@ -42,19 +66,33 @@
 
 .mood-pill-del {
   border: none;
+  border-left: 1px solid var(--euc-rule);
   background: transparent;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-family: var(--font-serif);
   font-size: 0.95rem;
-  padding: 0 0.7rem 0 0.25rem;
+  line-height: 1;
+  padding: 0 0.65rem 0 0.45rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 
 .mood-pill-del:hover {
   color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.mood-pill-wrap.is-active .mood-pill-del {
+  border-left-color: color-mix(in srgb, var(--on-euc) 25%, transparent);
+  color: color-mix(in srgb, var(--on-euc) 80%, transparent);
+}
+
+.mood-pill-wrap.is-active .mood-pill-del:hover {
+  color: var(--on-euc);
+  background: color-mix(in srgb, var(--on-euc) 12%, transparent);
 }
 
 .header-actions {
@@ -105,9 +143,9 @@
 .history-item {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   gap: 0.85rem;
-  padding: 0.7rem 0.3rem;
+  padding: 0.72rem 0.45rem;
   border: 0;
   border-bottom: 1px solid var(--rule-soft);
   background: transparent;
@@ -126,6 +164,73 @@
 
 .history-item:hover {
   background: var(--paper);
+}
+
+.history-item.is-active {
+  background: var(--euc-tint);
+}
+
+.history-item-title {
+  min-width: 0;
+}
+
+.history-item-meta {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Restored past search header banner above recommendation cards */
+.history-restore-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  flex-wrap: wrap;
+  margin-top: 1.8rem;
+  padding: 0.85rem 1.15rem;
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  box-shadow: var(--sheet-shadow);
+  scroll-margin-top: 1rem;
+}
+
+.history-restore-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.history-restore-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--euc);
+}
+
+.history-restore-label {
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  font-style: italic;
+  color: var(--ink);
+}
+
+.history-restore-dismiss {
+  flex-shrink: 0;
+}
+
+.history-restore-banner + .book-grid {
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 560px) {
+  .history-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+  }
 }
 
 /* ---------- Year in review ---------- */

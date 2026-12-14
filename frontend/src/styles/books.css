@@ -130,13 +130,27 @@
 .rec-submeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  align-items: center;
+  gap: 0.2rem 0.42rem;
   margin-top: 0.55rem;
   font-family: var(--font-mono);
   font-size: 0.64rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--ink-muted);
+}
+
+.rec-submeta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  max-width: 100%;
+}
+
+.rec-submeta-item + .rec-submeta-item::before {
+  content: "·";
+  flex-shrink: 0;
+  color: var(--ink-faint);
 }
 
 .verified-tag {
@@ -167,7 +181,8 @@
   line-height: 1.6;
   margin: 0;
   white-space: pre-line;
-  hyphens: auto;
+  hyphens: none;
+  overflow-wrap: break-word;
 }
 
 .rec-desc.clamped {
@@ -175,6 +190,7 @@
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  hyphens: none;
 }
 
 .blurb-toggle-btn {
@@ -282,13 +298,42 @@
 
 .shelf-actions {
   margin-top: auto;
-  padding-top: 1rem;
+  padding-top: 0.9rem;
   border-top: 1px solid var(--rule-soft);
 }
 
 .rec-card .source-actions + .shelf-actions,
 .rec-card .rec-sources-slot:not(:empty) + .shelf-actions {
   margin-top: 0;
+}
+
+/* Pin the sources + shelf action footer to the bottom so 3-column grid rows align */
+.rec-card-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-top: 0.15rem;
+}
+
+.rec-card .rec-card-footer > .rec-sources-slot,
+.rec-card .rec-card-footer > .shelf-actions,
+.rec-card .rec-card-footer .source-actions,
+.rec-card .rec-card-footer .epub-grab {
+  margin-top: 0;
+}
+
+/* Keep store/library link buttons clearly secondary outline at rest */
+.rec-card .source-actions a.btn-secondary {
+  background: transparent;
+  border-color: var(--euc-rule);
+  color: var(--euc-deep);
+}
+
+.rec-card .source-actions a.btn-secondary:hover {
+  background: var(--euc-tint);
+  border-color: var(--euc);
+  color: var(--euc-deep);
 }
 
 /* ---------- EPUB grab (grab one -> marked -> send/download/try another) ---------- */

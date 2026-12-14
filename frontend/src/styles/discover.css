@@ -1,5 +1,14 @@
 /* ---------- Discover: sections inside the hero page ---------- */
 
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
 .moods-bar,
 .trope-section,
 .avoid-section {
@@ -26,8 +35,32 @@
   order: 0;
 }
 
-.section-label-row > .link-btn {
+.section-label-row > .link-btn,
+.section-label-row > .section-label-actions {
   order: 2;
+}
+
+.section-label-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-shrink: 0;
+}
+
+.mood-edit-toggle {
+  color: var(--ink-muted);
+  text-decoration-color: var(--rule);
+}
+
+.mood-edit-toggle:hover {
+  color: var(--ink);
+}
+
+.mood-edit-toggle.is-active {
+  color: var(--euc-deep);
+  font-style: normal;
+  font-weight: 600;
+  text-decoration-color: var(--euc);
 }
 
 /* Category tabs: one shelf of tropes at a time */
@@ -157,17 +190,13 @@
   color: var(--on-euc);
 }
 
-/* "(n)" — library books tagged with this trope */
+/* "(n)" — library books tagged with this trope (only shown when > 0) */
 .chip-count {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   white-space: nowrap;
   margin-left: 0.3rem;
   opacity: 0.72;
-}
-
-.chip-count.is-zero {
-  opacity: 0.42;
 }
 
 .trope-count-note {
@@ -444,21 +473,68 @@
   align-items: center;
 }
 
-.provider-pill {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
+/* Warm E-Ink monochrome clear button on search inputs (replaces cobalt-blue default) */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  margin-left: 0.35rem;
+  cursor: pointer;
+  background-color: var(--ink-muted);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: 0.85rem 0.85rem;
+  mask-size: 0.85rem 0.85rem;
+  transition: background-color 0.12s ease;
 }
 
-.provider-pill::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--euc-soft);
+input[type="search"]::-webkit-search-cancel-button:hover {
+  background-color: var(--ink);
+}
+
+/* Mobile Discover polish: hero breathing room & right-edge scroll fade masks.
+   ID-scoped so these rules cleanly win over generic responsive.css overrides. */
+@media (max-width: 720px) {
+  #tab-discover .hero-top-row {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    margin-bottom: 1.2rem;
+  }
+
+  #tab-discover .hero-head h2 {
+    margin-top: 0.35rem;
+  }
+
+  #tab-discover .section-label-row {
+    gap: 0.55rem;
+  }
+
+  #tab-discover .section-label-actions {
+    gap: 0.65rem;
+  }
+
+  #tab-discover .mood-chips,
+  #tab-discover .trope-tabs {
+    padding-right: 2.5rem;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - 2.3rem),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - 2.3rem),
+      transparent 100%
+    );
+  }
 }
 
