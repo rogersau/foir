@@ -74,12 +74,32 @@ def _normalize_length(raw: str | None) -> str:
     return "any"
 
 
-def _short_blurb(text: str, max_chars: int = 260) -> str:
+SWIPE_BLURB_MAX_CHARS = 550
+
+
+def _short_blurb(text: str, max_chars: int = SWIPE_BLURB_MAX_CHARS) -> str:
     clean = " ".join((text or "").split()).strip()
     if len(clean) <= max_chars:
         return clean
-    cut = clean[:max_chars].rsplit(" ", 1)[0].rstrip(",;:-")
+    cut = clean[:max_chars].rsplit(" ", 1)[0].rstrip(".,;:-–—")
     return f"{cut}…"
+
+
+def _pick_richer_blurb(
+    current: str,
+    candidate: str,
+    *,
+    max_chars: int = SWIPE_BLURB_MAX_CHARS,
+) -> str:
+    """Keep the fuller jacket blurb when catalog metadata offers a richer synopsis."""
+    cand = _short_blurb(candidate, max_chars=max_chars)
+    if not cand:
+        return current
+    if not current:
+        return cand
+    if len(cand) >= max(len(current) + 60, 180):
+        return cand
+    return current
 
 
 def _clean_quote(text: str, max_chars: int = 240) -> str:
@@ -191,7 +211,7 @@ async def _generate_live_swipe_deck(
             '"quote" (a real, iconic, widely-quoted spoiler-free line from this book — 1-2 sentences, '
             'the kind of memorable line BookTok readers highlight and fall in love with; '
             'leave as "" if you are not confident of an accurate quote from the book rather than making one up), '
-            '"blurb" (punchy 1-2 sentence hook, max 210 chars, no spoilers), '
+            '"blurb" (engaging 2-4 sentence back-cover jacket blurb, 220-500 chars, no spoilers), '
             '"tropes" (array of 3-4 crisp trope tags), '
             '"vibe" (2-4 word vibe tag, e.g. "Witty slow-burn", "Dark gothic intrigue", "Cozy rainy-day"), '
             '"spice_level" (one of: "none / closed door", "mild / fade to black", "medium / open door", "high / spicy").'
@@ -312,8 +332,8 @@ async def _generate_live_swipe_deck(
                 pub_year = pub_year or meta.get("published_year")
                 pages = pages or meta.get("page_count")
                 verified = verified or bool(meta.get("verified"))
-                if not blurb and meta.get("description"):
-                    blurb = _short_blurb(meta["description"])
+                if meta.get("description"):
+                    blurb = _pick_richer_blurb(blurb, str(meta["description"]))
             except Exception:
                 pass
 
@@ -333,8 +353,8 @@ async def _generate_live_swipe_deck(
                         pub_year = pub_year or hit.get("published_year")
                         pages = pages or hit.get("page_count")
                         verified = True
-                        if not blurb and hit.get("blurb"):
-                            blurb = _short_blurb(str(hit["blurb"]))
+                        if hit.get("blurb"):
+                            blurb = _pick_richer_blurb(blurb, str(hit["blurb"]))
                         break
             except Exception:
                 pass

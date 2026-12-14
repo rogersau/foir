@@ -398,3 +398,127 @@ def test_search_catalog_goodreads_url_parses_page_and_falls_back_on_202() -> Non
     assert len(hits_fb) == 1
     assert hits_fb[0]["author"] == "Zoe Shae"
     assert hits_fb[0]["cover_url"].endswith("/243001530.jpg")
+
+
+def test_search_catalog_filters_merchandise_split_audio_box_sets_and_cleans_genres() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "openlibrary.org" and request.url.path == "/search.json":
+            return httpx.Response(
+                200,
+                json={
+                    "docs": [
+                        {
+                            "key": "/works/OL10W",
+                            "title": "Fourth Wing",
+                            "author_name": ["Rebecca Yarros"],
+                            "subject": [
+                                "Fantasy",
+                                "fantasy",
+                                "Fantasía",
+                                "ficciones",
+                                "Anarquismo",
+                                "Ciencia-ficción",
+                                "book_set",
+                                "Romantasy",
+                            ],
+                            "cover_i": 100,
+                        },
+                        {
+                            "key": "/works/OL11W",
+                            "title": "Fourth Wing (Part 1 of 2) (Dramatized Adaptation)",
+                            "author_name": ["Rebecca Yarros"],
+                            "subject": ["Fantasy"],
+                        },
+                        {
+                            "key": "/works/OL12W",
+                            "title": "The Empyrean 3 Books Collection Set",
+                            "author_name": ["Rebecca Yarros"],
+                            "subject": ["book_set", "Fantasy"],
+                        },
+                        {
+                            "key": "/works/OL13W",
+                            "title": "Fourth Wing Tarot Deck and Guidebook",
+                            "author_name": ["Merch Co"],
+                        },
+                        {
+                            "key": "/works/OL14W",
+                            "title": "Fourth Wing Coloring Book",
+                            "author_name": ["Merch Co"],
+                        },
+                        {
+                            "key": "/works/OL15W",
+                            "title": "Summary of Fourth Wing: Study Guide",
+                            "author_name": ["SuperSummary"],
+                        },
+                        {
+                            "key": "/works/OL16W",
+                            "title": "Fourth Wing Lined Journal",
+                            "author_name": ["Notebook Press"],
+                        },
+                    ]
+                },
+            )
+        if request.url.host == "openlibrary.org" and request.url.path.startswith("/works/"):
+            return httpx.Response(200, json={"description": "Dragons and war college."})
+        if request.url.host == "www.googleapis.com":
+            return httpx.Response(200, json={"items": []})
+        if request.url.host == "www.goodreads.com":
+            return httpx.Response(200, json=[])
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    # Default search hides merchandise, split GraphicAudio, guides, journals, and box sets
+    async def run_clean() -> list[dict]:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await metadata.search_catalog("Fourth Wing", limit=8, client=client)
+
+    hits = asyncio.run(run_clean())
+    assert [h["title"] for h in hits] == ["Fourth Wing"]
+    # Genres cleaned: stripped book_set, foreign tags, and case-insensitive duplicates
+    assert hits[0]["genres"] == ["Fantasy", "Romantasy"]
+
+    # Explicit opt-in query ("box set") allows box sets through
+    async def run_boxset() -> list[dict]:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await metadata.search_catalog("Fourth Wing box set", limit=8, client=client)
+
+    box_hits = asyncio.run(run_boxset())
+    titles = [h["title"] for h in box_hits]
+    assert "The Empyrean 3 Books Collection Set" in titles
+    assert "Fourth Wing Tarot Deck and Guidebook" not in titles
+
+
+def test_books_search_endpoint_supports_goodreads_url(tmp_path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+
+    test_db = Database(db_path=tmp_path / "books_search.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    monkeypatch.setattr(main_module.settings, "device_auth_enabled", False)
+
+    seen_queries: list[str] = []
+
+    async def fake_search_catalog(query: str, limit: int = 8):
+        seen_queries.append(query)
+        return [
+            {
+                "title": "Howlin' For You",
+                "author": "Zoe Shae",
+                "isbn": "9798987132876",
+                "published_year": 2025,
+                "page_count": 318,
+                "cover_url": "https://i.gr-assets.com/images/S/243001530.jpg",
+                "description": "A cozy shifter romance.",
+                "genres": ["Paranormal Romance"],
+            }
+        ]
+
+    monkeypatch.setattr(main_module, "search_catalog", fake_search_catalog)
+    client = TestClient(main_module.app)
+
+    gr_url = "https://www.goodreads.com/book/show/243001530-howlin-for-you"
+    resp = client.get("/api/books/search", params={"q": gr_url})
+    assert resp.status_code == 200
+    assert seen_queries == [gr_url]
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["title"] == "Howlin' For You"

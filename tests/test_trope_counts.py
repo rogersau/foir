@@ -97,3 +97,81 @@ def test_trope_counts_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert body["total_books"] == 1
     assert body["counts"]["paranormal romance"] == 1
     assert body["counts"]["romantasy"] == 1
+
+
+def test_trope_counts_endpoint_smart_matching_and_custom_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_db = Database(db_path=tmp_path / "api_trope_smart.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    monkeypatch.setattr(main_module.settings, "device_auth_enabled", False)
+    client = TestClient(main_module.app)
+
+    # Book 1: Hockey + Sports + Enemies to Lovers via title/description (no explicit tropes!)
+    test_db.upsert_book(
+        {
+            "title": "Pucking Around: A Hockey Romance",
+            "author": "Emily Rath",
+            "shelf": "read",
+            "genres": ["Romance"],
+            "description": "Sworn enemies on the ice rink find a slow-burn sports romance.",
+            "custom_tags": ["spicy favorites"],
+            "source_origin": "test",
+        }
+    )
+    # Book 2: Fae / Court Intrigue + Dragons + Magic Academy via description/series
+    test_db.upsert_book(
+        {
+            "title": "Fourth Wing",
+            "author": "Rebecca Yarros",
+            "shelf": "read",
+            "series_name": "The Empyrean",
+            "description": "At Basgiath War College, dragon riders survive deadly trials.",
+            "source_origin": "test",
+        }
+    )
+    # Book 3: Fae + Shifters + Dark Romance + Small Town via description/custom_tags
+    test_db.upsert_book(
+        {
+            "title": "A Court of Shadows",
+            "author": "Test Author",
+            "shelf": "read",
+            "description": "High Fae court intrigue meets an alpha wolf shifter in a dark romance.",
+            "custom_tags": ["Small Town", "Fated Mates"],
+            "source_origin": "test",
+        }
+    )
+    # Book 4: Western Romance must NOT inflate Cowboy / Ranch Romance; "Alpha" title alone must NOT trigger Omegaverse
+    test_db.upsert_book(
+        {
+            "title": "Alpha",
+            "author": "Test Author",
+            "shelf": "read",
+            "genres": ["Western Romance"],
+            "source_origin": "test",
+        }
+    )
+
+    res = client.get("/api/tropes/counts")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_books"] == 4
+    counts = body["counts"]
+
+    assert counts["hockey romance"] == 1
+    assert counts["sports romance"] == 1
+    assert counts["enemies to lovers"] == 1
+    assert counts["slow burn"] == 1
+    assert counts["spicy favorites"] == 1
+    assert counts["dragons"] == 1
+    assert counts["magic academy"] == 1
+    assert counts["deadly trials"] == 1
+    assert counts["fae / court intrigue"] == 1
+    assert counts["shifters / wolves"] == 1
+    assert counts["dark romance"] == 1
+    assert counts["small town romance"] == 1
+    assert counts["fated mates"] == 1
+
+    # No false positives
+    assert "cowboy / ranch romance" not in counts
+    assert "omegaverse" not in counts

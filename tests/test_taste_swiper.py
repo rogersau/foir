@@ -304,3 +304,63 @@ def test_swipe_pool_serves_instant_round_one_and_filters_newly_read_books(
     assert titles == {"Fourth Wing", "Book Lovers"}
     assert "The Night Circus" not in titles
 
+
+def test_swipe_card_preserves_richer_back_cover_blurb(
+    tmp_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_db.set_settings_overrides({"llm_provider": "gemini", "gemini_api_key": "test-key"})
+
+    short_hook = "A sharp rival-to-lovers story inside a magical tournament."
+    rich_catalog_blurb = (
+        "When nineteen-year-old Violet Sorrengail is ordered by her commanding-general mother to join "
+        "hundreds of candidates striving to become the elite of Navarre: dragon riders, she expects to "
+        "die on the parapet. Dragons do not bond to fragile humans—they incinerate them. With fewer "
+        "dragons willing to bond than cadets, most riders would kill Violet to better their own chances, "
+        "especially the ruthless wingleader Xaden Riorson."
+    )
+    assert 350 < len(rich_catalog_blurb) < 550
+
+    async def fake_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+        return json.dumps(
+            [
+                {
+                    "title": "Fourth Wing",
+                    "author": "Rebecca Yarros",
+                    "quote": "A dragon without its rider is a tragedy.",
+                    "blurb": short_hook,
+                    "tropes": ["Dragons", "Enemies to Lovers"],
+                    "vibe": "High-stakes fantasy",
+                    "spice_level": "high / spicy",
+                }
+            ]
+        )
+
+    async def fake_verify(client: httpx.AsyncClient, *, title: str, author: str = "", isbn: str = "") -> dict[str, Any]:
+        return {
+            "title": title,
+            "author": author,
+            "isbn": "9781649374042",
+            "published_year": 2023,
+            "page_count": 500,
+            "cover_url": "https://covers.openlibrary.org/b/id/1-M.jpg",
+            "description": rich_catalog_blurb,
+            "genres": ["Romantasy"],
+            "verified": True,
+        }
+
+    monkeypatch.setattr(swiper_mod, "_call_llm", fake_llm)
+    monkeypatch.setattr(swiper_mod, "verify_and_enrich_book", fake_verify)
+    monkeypatch.setattr(swiper_mod, "schedule_swipe_pool_topup", lambda db: None)
+
+    resp = asyncio.run(swiper_mod.generate_swipe_deck(tmp_db, SwipeDeckRequest(count=2)))
+    assert len(resp.cards) == 1
+    assert resp.cards[0].blurb == rich_catalog_blurb
+    assert len(resp.cards[0].blurb) > 350
+
+    # Long blurb (> 550 chars) trims cleanly on a word boundary without trailing double punctuation
+    very_long = ("A sprawling atmospheric fantasy tale of court intrigue and forbidden vows. " * 12).strip()
+    trimmed = swiper_mod._short_blurb(very_long)
+    assert len(trimmed) <= 551
+    assert trimmed.endswith("…")
+    assert not trimmed.endswith(".…")
+

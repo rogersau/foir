@@ -49,6 +49,280 @@ _SERIES_NOISE_SUFFIXES = re.compile(
     re.IGNORECASE,
 )
 
+# Non-Latin scripts (Cyrillic, CJK, Arabic, Hebrew, Greek, Devanagari, Thai, Hangul, etc.)
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0900-\u097f\u0e00-\u0e7f"
+    r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]"
+)
+
+# Non-English diacritics/letters (explicit case, NO re.IGNORECASE so Turkish 'ı' never matches ASCII 'i')
+_FOREIGN_TITLE_DIACRITIC_RE = re.compile(
+    r"[áíóúàèìòùâêîôûäöüñçãõåøæßðþłśćźżńąęščžřůěőűğşıățș"
+    r"ÁÍÓÚÀÈÌÒÙÂÊÎÔÛÄÖÜÑÇÃÕÅØÆÐÞŁŚĆŹŻŃĄĘŠČŽŘŮĚŐŰĞŞİĂȚȘ¡¿«»]"
+)
+
+_ALLOWED_ENGLISH_ACCENTED_WORDS = frozenset({
+    "ménage", "café", "naïve", "fiancé", "fiancée", "façade",
+    "cliché", "soirée", "résumé", "protégé", "née", "chloé", "renée",
+    "encyclopædia", "færie", "dæmon", "dæmons",
+})
+
+# Box sets, omnibuses, audiobooks, coloring books, guides, samplers, journals
+_JUNK_SERIES_ENTRY_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bbox(?:ed)?\s*set\b", re.IGNORECASE),
+    re.compile(r"\bboxset\b", re.IGNORECASE),
+    re.compile(r"\bomnibus\b", re.IGNORECASE),
+    re.compile(r"\b(?:compendium|anthology|treasury|slipcase)\b", re.IGNORECASE),
+    re.compile(r"\bbundle\b", re.IGNORECASE),
+    re.compile(r"\bbooks?\s+\d+\s*(?:[-–—]|to)\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\bvolumes?\s+\d+\s*(?:[-–—]|to)\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\bvol\.?\s*\d+\s*[-–—]\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\b\d+\s*[-–—]?\s*books?\s+(?:collection|set|box|bundle|pack)\b", re.IGNORECASE),
+    re.compile(r"\bcomplete\s+(?:series|trilogy|duology|quartet|saga|collection)\b", re.IGNORECASE),
+    re.compile(r"\b(?:series|trilogy|duology|quartet)\s+(?:box|set|bundle|collection|omnibus)\b", re.IGNORECASE),
+    re.compile(r"\bcollection\s*(?:set|box|edition|vol\.?\s*\d|#\d|$)", re.IGNORECASE),
+    re.compile(r"\bgraphic\s*audio\b", re.IGNORECASE),
+    re.compile(r"\bdramatized\s+adaptation\b", re.IGNORECASE),
+    re.compile(r"\bpart\s+\d+\s+of\s+\d+\b", re.IGNORECASE),
+    re.compile(r"\(\s*(?:audiobook|unabridged|abridged|audio\s+cd)\s*\)", re.IGNORECASE),
+    re.compile(r"\bcolou?ring\s+book\b", re.IGNORECASE),
+    re.compile(r"\b(?:activity|sticker|trivia|quiz)\s+book\b", re.IGNORECASE),
+    re.compile(r"\b(?:study|reading|reader'?s|companion)\s+guide\b", re.IGNORECASE),
+    re.compile(r"\b(?:official|unofficial)\s+(?:companion|guide)\b", re.IGNORECASE),
+    re.compile(r"\bthe\s+world\s+of\s+", re.IGNORECASE),
+    re.compile(r"\b(?:book|chapter)\s+summary\b", re.IGNORECASE),
+    re.compile(r"\bsummary\s+(?:of|&|and)\b", re.IGNORECASE),
+    re.compile(r"\b(?:sampler|sneak\s+peek|preview\s+edition)\b", re.IGNORECASE),
+    re.compile(r"\bbonus\s+(?:scene|chapter|epilogue)s?\s*(?:only|edition)?\b", re.IGNORECASE),
+    re.compile(r"\b(?:tarot\s+deck|oracle\s+deck|(?:lined|blank|reading)\s+(?:journal|notebook))\b", re.IGNORECASE),
+)
+
+# Foreign-language edition markers & distinctive non-English title vocabulary
+_FOREIGN_SERIES_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Explicit volume/edition words in European languages (avoid single-letter Roman "I" collisions)
+    re.compile(
+        r"\b(?:tome|band|teil|bd\.?|tomo|deel|cz[eę][sś][cć]|bog|bok)\s+"
+        r"(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\(\s*(?:tome|band|teil|bd\.?|tomo|vol\.?)\s*\d+\s*\)", re.IGNORECASE),
+    re.compile(r"\b(?:[eé]dition\s+(?:fran[cç]aise|allemande|espagnole|italienne)|edici[oó]n|edizione|edi[cç][aã]o)\b", re.IGNORECASE),
+    re.compile(r"\b(?:trilogie|trilog[ií]a|s[eé]rie|b[uü]cher|romane|liebesromane?|novela)\b", re.IGNORECASE),
+    re.compile(r"\b(?:libro|buch)\s*(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x|:|$)", re.IGNORECASE),
+    re.compile(
+        r"\(\s*(?:french|german|spanish|italian|portuguese|danish|swedish|norwegian|dutch|polish|russian|"
+        r"turkish|czech|hungarian|romanian|finnish|greek|japanese|chinese|korean|"
+        r"fran[cç]ais|deutsch|espa[nñ]ol|italiano|portugu[eê]s|dansk|svenska|norsk|nederlands|polski)"
+        r"(?:\s+edition)?\s*\)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:edici[oó]n\s+en\s+espa[nñ]ol|(?:french|german|spanish|italian|portuguese|danish|swedish|dutch|polish)\s+edition)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bvol\.?\s*\d+\s*[:\-–]\s*(?:le|la|les|der|die|das|el|il)\b", re.IGNORECASE),
+    # Danish / Norwegian / Swedish
+    re.compile(r"\b(?:tårn(?:et)?|håbets?|køb|kongerige|dronning|glastronen|skygger|skygge|sværd|mørke|kronen|och|eller|från|för)\b", re.IGNORECASE),
+    # French
+    re.compile(r"\b(?:couronne|royaume|épée|ombres|cendres|minuit|trône|épines|cœur)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:le|la|les|du|des|une?)\s+(?:cour|tr[oô]ne|couronne|royaume|reine|roi|feu|verre|sang|nuit|"
+        r"aube|ombres?|[eé]p[eé]e|flamme|secret|destin|monde|prince|princesse|empire|tour|ch[aâ]teau|lame|serment|chant|baiser)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:de|du|des)\s+(?:minuit|verre|feu|sang|cendres|ombres|[eé]pines|glace|nuit|cristal)\b", re.IGNORECASE),
+    # German
+    re.compile(
+        r"\b(?:k[oö]nigreich|k[oö]nigin|schatten|flammen|asche|klinge|erw[aä]hlte|erbin|turm|"
+        r"d[aä]mmerung|dornen|finsternis|kriegerin|herrscherin|schwert|feuer|gl[aä]serne)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:der|die|das)\s+(?:krone|thron|schatten|flammen|klinge|erw[aä]hlte|erbin|sturm|turm|"
+        r"d[aä]mmerung|dornen|finsternis|kriegerin|herrscherin|schwert|nacht|feuer|glas|k[oö]nigin|k[oö]nigreich|assassinin)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:im\s+reich\s+der|reich\s+der\s+sieben)\b", re.IGNORECASE),
+    # Spanish
+    re.compile(
+        r"\b(?:trono|reino|reina|sombras|cenizas|fuego|espada|torre|amanecer|imperio|tormentas|"
+        r"espinas|sangre|noche|hechizo|coraz[oó]n|heredera|asesina|huesos)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:el|la|los|las|una?)\s+(?:trono|corona|reino|reina|corte|espada|torre|sombras?|noche|sangre|llama|asesina|heredera)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:de|del)\s+(?:cristal|fuego|sombras|cenizas?|espinas|medianoche|alba|hielo|vidrio|sangre|huesos?)\b", re.IGNORECASE),
+    # Italian (avoid English words like 'spine', 'ombre', 'regina' standalone)
+    re.compile(r"\b(?:regno|ceneri|fuoco|spada|tempeste|vetro|sangue|notte|erede|ghiaccio)\b", re.IGNORECASE),
+    re.compile(r"\b(?:il|la|le|lo|gli)\s+(?:trono|corona|regno|regina|corte|spada|torre|ombre?|notte|sangue|lama|erede|impero)\b", re.IGNORECASE),
+    re.compile(r"\b(?:di|delle|della|dell')\s*(?:ghiaccio|vetro|fuoco|cener[ei]|mezzanotte|ombre|tempesta|alba|spine|rose|sangue)\b", re.IGNORECASE),
+    # Portuguese
+    re.compile(r"\b(?:coroa|rainha|cinzas|alvorecer|imp[eé]rio|tempestades|vidro|espinhos|lâmina)\b", re.IGNORECASE),
+    re.compile(r"\b(?:de|da|das|do|dos)\s+(?:vidro|fogo|cinzas|meia-noite|sombras|alvorecer|espinhos|sangue|gelo)\b", re.IGNORECASE),
+    # Dutch
+    re.compile(r"\b(?:glazen|kroon|koningin|schaduwen|vuur|toren|dageraad|koninkrijk|zwaard|doorns|rozen|bloed)\b", re.IGNORECASE),
+    re.compile(r"\bvan\s+(?:glas|vuur|as|schaduw(?:en)?|middernacht|bloed|ijs)\b", re.IGNORECASE),
+    # Polish
+    re.compile(r"\b(?:szklany|korona|kr[oó]lowa|dziedziczka|wieża|kr[oó]lestwo|cień|cienie|ogień|popiół|ostrze|dwór|cierni|róż)\b", re.IGNORECASE),
+)
+
+
+def _has_foreign_title_diacritics(title: str) -> bool:
+    if not _FOREIGN_TITLE_DIACRITIC_RE.search(title):
+        return False
+    words = re.findall(r"[^\s/&,():\"'-]+", title.lower())
+    for w in words:
+        if _FOREIGN_TITLE_DIACRITIC_RE.search(w) and w not in _ALLOWED_ENGLISH_ACCENTED_WORDS:
+            return True
+    return False
+
+
+def _is_non_english_or_junk_series_entry(
+    entry: dict[str, Any] | str,
+    *,
+    prefer_english: bool = True,
+) -> bool:
+    """Return True if a series catalog entry is a foreign edition, box set, audiobook split, or companion junk."""
+    title = str(entry.get("title") or "") if isinstance(entry, dict) else str(entry or "")
+    title = " ".join(title.split()).strip()
+    if not title:
+        return True
+
+    for pat in _JUNK_SERIES_ENTRY_PATTERNS:
+        if pat.search(title):
+            return True
+
+    if prefer_english:
+        if _NON_LATIN_SCRIPT_RE.search(title):
+            return True
+        if _has_foreign_title_diacritics(title):
+            return True
+        for pat in _FOREIGN_SERIES_PATTERNS:
+            if pat.search(title):
+                return True
+
+    return False
+
+
+def _prefer_english_for_series(owned_books: list[dict[str, Any]]) -> bool:
+    """Infer whether the reader's owned books in this series are English/Latin."""
+    titles = [str(b.get("title") or "").strip() for b in owned_books if str(b.get("title") or "").strip()]
+    if not titles:
+        return True
+    non_english_owned = 0
+    for t in titles:
+        if _NON_LATIN_SCRIPT_RE.search(t) or _has_foreign_title_diacritics(t):
+            non_english_owned += 1
+        elif any(p.search(t) for p in _FOREIGN_SERIES_PATTERNS):
+            non_english_owned += 1
+    return non_english_owned < (len(titles) / 2.0)
+
+
+def filter_series_catalog_books(
+    catalog_books: list[dict[str, Any]],
+    owned_books: list[dict[str, Any]] | None = None,
+    *,
+    series_total: int | None = None,
+) -> list[dict[str, Any]]:
+    """Filter foreign editions, box sets, companions, duplicates, and stray post-gap entries from a series catalog."""
+    if not catalog_books:
+        return []
+    owned = owned_books or []
+    prefer_english = _prefer_english_for_series(owned)
+    today_str = date.today().isoformat()
+
+    # 1. Strip foreign & junk entries, and deduplicate by position and clean title
+    by_pos: dict[float, dict[str, Any]] = {}
+    no_pos: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+
+    for cb in catalog_books:
+        if not isinstance(cb, dict):
+            continue
+        if _is_non_english_or_junk_series_entry(cb, prefer_english=prefer_english):
+            continue
+        title = str(cb.get("title") or "").strip()
+        clean_t = normalize_text(clean_search_title(title))
+        raw_pos = cb.get("position")
+        pos: float | None = None
+        if raw_pos is not None:
+            try:
+                pos = round(float(raw_pos), 2)
+            except (TypeError, ValueError):
+                pos = None
+        if pos is not None:
+            existing = by_pos.get(pos)
+            if existing is None:
+                if clean_t and clean_t in seen_titles:
+                    continue
+                by_pos[pos] = cb
+                if clean_t:
+                    seen_titles.add(clean_t)
+            else:
+                if int(cb.get("users_count") or 0) > int(existing.get("users_count") or 0):
+                    by_pos[pos] = cb
+        else:
+            if clean_t and clean_t in seen_titles:
+                continue
+            no_pos.append(cb)
+            if clean_t:
+                seen_titles.add(clean_t)
+
+    cleaned = [by_pos[p] for p in sorted(by_pos.keys())] + no_pos
+    if not cleaned:
+        return []
+
+    # 2. Drop stray post-gap / bogus high-numbered entries beyond a completed series total
+    owned_int_positions = {
+        int(round(float(b["series_position"])))
+        for b in owned
+        if b.get("series_position") is not None
+        and abs(float(b["series_position"]) - round(float(b["series_position"]))) < 0.01
+        and float(b["series_position"]) >= 1.0
+    }
+    known_total = series_total if (series_total and series_total > 0) else None
+    if known_total is None and owned_int_positions:
+        max_owned_int = max(owned_int_positions)
+        # If reader owns contiguous #1..#N (N >= 2), treat N as baseline for gap detection
+        if max_owned_int >= 2 and all(i in owned_int_positions for i in range(1, max_owned_int + 1)):
+            known_total = max_owned_int
+
+    if known_total is not None:
+        all_int_positions = set(owned_int_positions)
+        for cb in cleaned:
+            raw_pos = cb.get("position")
+            if raw_pos is not None:
+                pf = float(raw_pos)
+                if abs(pf - round(pf)) < 0.01 and pf >= 1.0:
+                    all_int_positions.add(int(round(pf)))
+        max_users = max((int(cb.get("users_count") or 0) for cb in cleaned), default=0)
+
+        pruned: list[dict[str, Any]] = []
+        for cb in cleaned:
+            raw_pos = cb.get("position")
+            if raw_pos is not None:
+                pf = float(raw_pos)
+                if pf > float(known_total):
+                    rel = str(cb.get("release_date") or "").strip()
+                    upcoming = bool(rel and len(rel) >= 10 and rel > today_str)
+                    users = int(cb.get("users_count") or 0)
+                    # Gap above known_total (e.g. #9 when #8 doesn't exist in a 7-book series)
+                    has_gap = any(
+                        i not in all_int_positions
+                        for i in range(known_total + 1, int(pf))
+                    )
+                    if has_gap and not upcoming:
+                        continue
+                    # Low-signal catalog noise above known_total compared to main series books
+                    if max_users >= 100 and users < 10 and not upcoming:
+                        continue
+            pruned.append(cb)
+        cleaned = pruned
+
+    return cleaned
+
 
 def _parse_number(raw: str) -> float | None:
     s = (raw or "").strip().lower().lstrip("#")
@@ -562,12 +836,17 @@ async def detect_library_series(
                 async with sem:
                     info = await fetch_hardcover_series_books(db, sid, client=client)
                     if info and info.get("books"):
-                        db.upsert_series_cache(
-                            key,
-                            info["series_name"],
+                        clean_books = filter_series_catalog_books(
                             info["books"],
-                            series_id=sid,
+                            series_total=info.get("primary_books_count"),
                         )
+                        if clean_books:
+                            db.upsert_series_cache(
+                                key,
+                                info["series_name"],
+                                clean_books,
+                                series_id=sid,
+                            )
 
             await asyncio.gather(*(cache_one(sid) for sid in list(series_ids_to_cache)[:10]))
 
@@ -594,6 +873,8 @@ async def get_or_fetch_series_catalog(
     cache_key = f"hc:{series_id}" if series_id else f"name:{_series_canonical_key(series_name)}"
     cached = db.get_series_cache(cache_key)
     if cached and cached.get("books"):
+        cached = dict(cached)
+        cached["books"] = filter_series_catalog_books(cached["books"])
         return cached
 
     if not is_hardcover_configured(db):
@@ -618,18 +899,22 @@ async def get_or_fetch_series_catalog(
         if resolved_id:
             info = await fetch_hardcover_series_books(db, resolved_id, client=client)
             if info and info.get("books"):
+                clean_books = filter_series_catalog_books(
+                    info["books"],
+                    series_total=info.get("primary_books_count"),
+                )
                 hc_key = f"hc:{resolved_id}"
                 db.upsert_series_cache(
                     hc_key,
                     info["series_name"],
-                    info["books"],
+                    clean_books,
                     series_id=resolved_id,
                 )
                 return {
                     "series_key": hc_key,
                     "series_id": resolved_id,
                     "series_name": info["series_name"],
-                    "books": info["books"],
+                    "books": clean_books,
                 }
 
     return {"series_key": cache_key, "series_id": series_id, "series_name": series_name, "books": []}
@@ -638,9 +923,16 @@ async def get_or_fetch_series_catalog(
 def compute_missing_and_next(
     owned_books: list[dict[str, Any]],
     catalog_books: list[dict[str, Any]],
+    *,
+    series_total: int | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """Compare owned books against canonical series catalog to find missing books and the next book to read."""
-    if not catalog_books:
+    filtered_catalog = filter_series_catalog_books(
+        catalog_books,
+        owned_books=owned_books,
+        series_total=series_total,
+    )
+    if not filtered_catalog:
         # Even without external catalog, see if there's an unread TBR book in the owned list
         unread = [b for b in owned_books if b.get("shelf") in ("to-read", "currently-reading")]
         if unread:
@@ -666,18 +958,31 @@ def compute_missing_and_next(
         owned_clean_titles.append(clean_search_title(b.get("title") or ""))
 
     missing: list[dict[str, Any]] = []
-    for cb in catalog_books:
+    seen_missing_keys: set[str] = set()
+    for cb in filtered_catalog:
         c_pos = round(float(cb["position"]), 2) if cb.get("position") is not None else None
-        c_title = cb.get("title") or ""
+        c_title = str(cb.get("title") or "").strip()
+        c_clean = clean_search_title(c_title)
+        c_main = c_clean.split(":")[0].strip()
         is_owned = False
         if c_pos is not None and c_pos in owned_positions:
             is_owned = True
         else:
             for ot in owned_clean_titles:
-                if text_score(ot, c_title) >= 0.78:
+                ot_main = ot.split(":")[0].strip()
+                if (
+                    text_score(ot, c_title) >= 0.78
+                    or text_score(ot, c_clean) >= 0.78
+                    or (ot_main and c_main and text_score(ot_main, c_main) >= 0.85)
+                ):
                     is_owned = True
                     break
         if not is_owned:
+            mkey = normalize_text(c_clean)
+            if mkey and mkey in seen_missing_keys:
+                continue
+            if mkey:
+                seen_missing_keys.add(mkey)
             rel = str(cb.get("release_date") or "").strip()
             upcoming = bool(rel and len(rel) >= 10 and rel > today_str)
             missing.append(
@@ -771,9 +1076,18 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
             cache_entry = caches.get(f"hc:{series_id}")
         if not cache_entry:
             cache_entry = caches.get(f"name:{_series_canonical_key(display_name)}")
-        catalog_books = cache_entry["books"] if cache_entry else []
+        raw_catalog_books = cache_entry["books"] if cache_entry else []
+        catalog_books = filter_series_catalog_books(
+            raw_catalog_books,
+            owned_books=books,
+            series_total=series_total,
+        )
 
-        missing, next_book = compute_missing_and_next(books, catalog_books)
+        missing, next_book = compute_missing_and_next(
+            books,
+            catalog_books,
+            series_total=series_total,
+        )
 
         # If filtering by a specific shelf, only include series that have at least one book on that shelf
         if shelf == "downloaded":

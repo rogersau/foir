@@ -90,6 +90,7 @@ from app.services.artwork import (
     revert_book_cover,
 )
 from app.services.book_code import code_matches_identifiers, detect_book_code
+from app.services.cover_cache import CoverCacheError, get_or_fetch_cached_cover
 from app.services.release_radar import check_release_radar, release_radar_scheduler_loop
 from app.services.ebook_library import (
     delete_library_file_for_book,
@@ -115,7 +116,7 @@ from app.services.hardcover import (
 from app.services.kindle_delivery import _sanitize_filename, send_epub_to_kindle
 from app.services.matching import match_score
 from app.services.metadata import search_catalog
-from app.services.profile import build_taste_profile
+from app.services.profile import build_taste_profile, compute_trope_counts
 from app.services.recommender import (
     enrich_library_books,
     generate_taste_summary,
@@ -138,6 +139,7 @@ from app.services.series import (
     build_series_overview,
     compute_missing_and_next,
     detect_library_series,
+    filter_series_catalog_books,
     get_or_fetch_series_catalog,
     normalize_author,
     parse_series_from_title,
@@ -463,6 +465,15 @@ async def list_book_tags() -> list[dict[str, Any]]:
     return db.list_custom_tags()
 
 
+@app.get("/api/books/search")
+async def search_books(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=8, ge=1, le=20),
+) -> list[dict[str, Any]]:
+    """Search external book catalogs (title, author, ISBN, or Goodreads book URL)."""
+    return await catalog_search(q=q, limit=limit)
+
+
 @app.get("/api/books/{book_id}/clippings")
 async def get_book_clippings(book_id: int) -> list[dict[str, Any]]:
     """Return Kindle highlights imported for this specific book."""
@@ -475,7 +486,7 @@ async def get_book_clippings(book_id: int) -> list[dict[str, Any]]:
 @app.get("/api/tropes/counts")
 async def get_trope_counts() -> dict[str, Any]:
     """Per-tag counts of library books, for the "(n)" on each trope chip."""
-    return db.trope_counts()
+    return compute_trope_counts(db)
 
 
 @app.post("/api/books", response_model=BookOut)
@@ -741,6 +752,22 @@ async def get_epub_cover_image(book_id: int) -> FileResponse:
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/api/cover-cache")
+async def get_cached_cover(
+    url: str = Query(..., min_length=1),
+) -> FileResponse:
+    """Proxy and cache allowlisted external book cover images locally on disk."""
+    try:
+        path, media_type = await get_or_fetch_cached_cover(url)
+    except CoverCacheError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
+    )
+
+
 @app.post("/api/books/{book_id}/generate-cover")
 async def create_book_cover(
     book_id: int,
@@ -785,12 +812,22 @@ async def series_catalog(
             x["series_position"] if x["series_position"] is not None else 9999.0,
         )
     )
-    missing, next_book = compute_missing_and_next(owned, catalog.get("books") or [])
+    series_total = max((b.get("series_total") or 0 for b in owned), default=0) or None
+    catalog_books = filter_series_catalog_books(
+        catalog.get("books") or [],
+        owned_books=owned,
+        series_total=series_total,
+    )
+    missing, next_book = compute_missing_and_next(
+        owned,
+        catalog_books,
+        series_total=series_total,
+    )
     return {
         "series_name": catalog.get("series_name") or name,
         "series_id": catalog.get("series_id") or series_id,
-        "total_books": len(catalog.get("books") or []),
-        "books": catalog.get("books") or [],
+        "total_books": len(catalog_books),
+        "books": catalog_books,
         "missing_books": missing,
         "next_book": next_book,
     }

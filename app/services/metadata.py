@@ -7,6 +7,7 @@ import difflib
 import html
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,9 +22,259 @@ BROWSER_USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
 GOODREADS_BOOK_URL_RE = re.compile(
-    r"https?://(?:www\.)?goodreads\.com/(?:[a-z]{2}/)?book/show/(\d+[^\s?#]*)",
+    r"(?:https?://)?(?:(?:www|m)\.)?goodreads\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?book/show/(\d+[^\s?#]*)",
     re.IGNORECASE,
 )
+
+# Non-Latin scripts (Cyrillic, CJK, Arabic, Hebrew, Greek, Devanagari, Thai, Hangul, etc.)
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0900-\u097f\u0e00-\u0e7f"
+    r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]"
+)
+
+# Diacritics/characters that signal non-English tags (explicit case, NO re.IGNORECASE so Turkish 'ı' never matches ASCII 'i')
+_FOREIGN_DIACRITIC_RE = re.compile(
+    r"[áíóúàèìòùâêîôûäöüñçãõåøæßðþłśćźżńąęščžřůěőűğşıățș"
+    r"ÁÍÓÚÀÈÌÒÙÂÊÎÔÛÄÖÜÑÇÃÕÅØÆÐÞŁŚĆŹŻŃĄĘŠČŽŘŮĚŐŰĞŞİĂȚȘ¡¿«»]"
+)
+
+_ALLOWED_ACCENTED_WORDS = frozenset({
+    "ménage", "café", "naïve", "fiancé", "fiancée", "façade",
+    "cliché", "soirée", "résumé", "protégé", "née", "chloé", "renée",
+    "encyclopædia", "færie",
+})
+
+# ASCII-folded lowercased exact blocklist for junk Open Library / metadata / non-English tags
+_JUNK_GENRE_ASCII_EXACT = frozenset({
+    "book_set", "book set", "box set", "box_set", "boxed set", "omnibus",
+    "accessible book", "protected daisy", "in library", "lending library",
+    "overdrive", "large type books", "large print", "large print books",
+    "internet archive wishlist", "open library staff picks",
+    "open_syllabus_project", "long now manual for civilization",
+    "new york times bestseller", "new york times reviewed",
+    "bestseller", "bestsellers", "staff picks",
+    "to-read", "to read", "currently-reading", "currently reading",
+    "owned", "owned-books", "books i own", "my library", "wishlist",
+    "default", "favorites", "favourites", "dnf", "did not finish",
+    "read", "unread", "library", "borrowed", "ebook", "ebooks",
+    "kindle", "audiobook", "audiobooks", "audio", "paperback", "hardcover",
+    "english", "english language", "translations into english",
+    "translated into english", "non-classifiable", "uncategorized", "unknown",
+    # Non-English genre / subject terms
+    "anarquismo", "ciencia-ficcion", "ciencia ficcion",
+    "ficcion", "ficciones", "fantasia", "novela", "novelas",
+    "romantica", "romance juvenil", "literatura", "cuentos",
+    "historia", "misterio", "suspenso", "terror", "aventura", "aventuras",
+    "juvenil", "infantil", "politica", "distopia", "magia", "amor", "guerra",
+    "espanol", "en espanol",
+    "roman", "romans", "litterature", "fantastique", "bande dessinee",
+    "jeunesse", "policier", "nouvelles", "francais", "en francais",
+    "recit", "contes", "poesie", "histoires",
+    "romane", "belletristik", "erzahlung", "erzahlungen", "geschichte",
+    "geschichten", "jugendbuch", "kinderbuch", "krimi", "liebesroman",
+    "liebesromane", "fantasyroman", "wissenschaft", "deutsch", "marchen",
+    "sachbuch",
+    "romanzo", "romanzi", "fantascienza", "narrativa", "giallo", "italiano",
+    "ficcao", "ficcao cientifica", "literatura brasileira", "portugues",
+    "nederlands", "dansk", "svenska", "norsk", "polski", "powiesc",
+    "karlek", "skonlitteratur", "boger", "bocker", "romaner",
+})
+
+# Raw lowercased blocklist for accented words whose unaccented form is English (e.g. utopía vs utopia)
+_JUNK_GENRE_RAW_EXACT = frozenset({
+    "utopía", "distopía", "série", "édition", "edición", "poésie", "récit",
+})
+
+_FOREIGN_GENRE_WORDS_RE = re.compile(
+    r"\b(?:anarquismo|ciencia|ficci[oó]n|ficciones|fantas[ií]a|novelas?|rom[aá]ntica|"
+    r"juvenil|espa[nñ]ol|fran[cç]ais|deutsch|italiano|portugu[eê]s|romane|"
+    r"liebesromane?|litt[eé]rature|fantascienza|sk[oöø]nlitteratur|belletristik|"
+    r"erz[aä]hlung(?:en)?|kinderbuch|jugendbuch|m[aä]rchen|romanzo|romanzi|"
+    r"fic[cç][aã]o|powie[sś][cć]|nederlands|svenska|dansk|polski)\b",
+    re.IGNORECASE,
+)
+
+_GENERIC_GENRE_TAGS = frozenset({
+    "fiction", "general", "fiction / general", "fiction, general",
+    "juvenile fiction", "children's fiction", "childrens fiction",
+    "literature & fiction", "literature and fiction",
+    "books", "novel", "novels", "stories", "literature",
+})
+
+# Non-book merchandise, split audiobooks, and multi-book box-set patterns for catalog search
+_NOISE_PATTERNS: dict[str, list[re.Pattern[str]]] = {
+    "audio": [
+        re.compile(r"\bgraphic\s*audio\b", re.IGNORECASE),
+        re.compile(r"\bdramatized\s+adaptation\b", re.IGNORECASE),
+        re.compile(r"\bpart\s+\d+\s+of\s+\d+\b", re.IGNORECASE),
+        re.compile(r"\(\s*(?:audiobook|audio\s+cd|unabridged\s+audio)\s*\)", re.IGNORECASE),
+    ],
+    "tarot": [
+        re.compile(r"\btarot\b", re.IGNORECASE),
+        re.compile(r"\boracle\s+deck\b", re.IGNORECASE),
+        re.compile(r"\b(?:card\s+deck|playing\s+cards|sticker\s+book|wall\s+calendar|jigsaw\s+puzzle)\b", re.IGNORECASE),
+    ],
+    "coloring": [
+        re.compile(r"\bcolou?ring\s+book\b", re.IGNORECASE),
+        re.compile(r"\b(?:activity|trivia|quiz)\s+book\b", re.IGNORECASE),
+        re.compile(r"\b(?:word\s+search|crossword)\s+(?:book|puzzles?)\b", re.IGNORECASE),
+    ],
+    "journal": [
+        re.compile(
+            r"\b(?:lined|blank|guided|bullet|dot\s+grid|reading|writing|daily|gratitude)\s+(?:journal|notebook|diary)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\b(?:notebook|planner|sketchbook|composition\s+book)\b", re.IGNORECASE),
+        re.compile(r"\bjournal\b.*\b(?:lined|blank|pages|gift|notebook|diary)\b", re.IGNORECASE),
+    ],
+    "guide": [
+        re.compile(r"\b(?:study|reading|reader'?s|companion)\s+guide\b", re.IGNORECASE),
+        re.compile(r"\b(?:book|chapter)\s+summary\b", re.IGNORECASE),
+        re.compile(r"\bsummary\s+(?:of|&|and)\b", re.IGNORECASE),
+        re.compile(r"^\s*summary\s*:", re.IGNORECASE),
+        re.compile(r"\bunofficial\s+(?:guide|companion)\b", re.IGNORECASE),
+        re.compile(r"\bworkbook\s+(?:for|to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:cliffs?\s*notes|sparknotes|supersummary|bookrags|instaread)\b", re.IGNORECASE),
+    ],
+    "boxset": [
+        re.compile(r"\bbox(?:ed)?\s*set\b", re.IGNORECASE),
+        re.compile(r"\bboxset\b", re.IGNORECASE),
+        re.compile(r"\bomnibus\b", re.IGNORECASE),
+        re.compile(r"\b\d+\s*[-–—]?\s*books?\s+(?:collection|set|box|bundle|pack)\b", re.IGNORECASE),
+        re.compile(r"\bbooks?\s+\d+\s*(?:[-–—]|to)\s*\d+\b", re.IGNORECASE),
+        re.compile(r"\bcollection\s+set\b", re.IGNORECASE),
+        re.compile(r"\bcomplete\s+(?:series|trilogy|duology|quartet|saga)\b", re.IGNORECASE),
+        re.compile(r"\b(?:series|trilogy|duology)\s+(?:bundle|collection|box|set)\b", re.IGNORECASE),
+        re.compile(r"\b\d+\s*[-–—]?\s*book\s+bundle\b", re.IGNORECASE),
+    ],
+}
+
+_GUIDE_AUTHORS_RE = re.compile(
+    r"\b(?:supersummary|bookrags|instaread|sparknotes|cliffs?\s*notes|bright\s+summaries|worth\s+books|quickread|shortform)\b",
+    re.IGNORECASE,
+)
+
+_NOISE_QUERY_OPT_IN: dict[str, tuple[str, ...]] = {
+    "audio": ("audio", "graphicaudio", "graphic audio", "dramatized", "part 1", "part 2", "cd"),
+    "tarot": ("tarot", "oracle", "deck", "sticker", "calendar", "puzzle"),
+    "coloring": ("coloring", "colouring", "activity", "trivia", "quiz", "crossword"),
+    "journal": ("journal", "notebook", "planner", "sketchbook"),
+    "guide": ("summary", "study guide", "reading guide", "guide", "workbook", "sparknotes", "companion", "analysis"),
+    "boxset": ("box set", "boxed set", "boxset", "omnibus", "collection", "bundle", "complete series", "books 1"),
+}
+
+
+def _strip_accents(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def is_junk_genre_tag(raw: str) -> bool:
+    """Return True if a genre/subject tag is Open Library technical noise or non-English."""
+    tag = " ".join((raw or "").split()).strip()
+    if len(tag) < 2 or len(tag) > 48:
+        return True
+    low = tag.lower()
+    if low in _JUNK_GENRE_RAW_EXACT:
+        return True
+    if _NON_LATIN_SCRIPT_RE.search(tag):
+        return True
+    # Technical catalog / Open Library prefixes & headings
+    if ":" in tag or "_" in tag or " -- " in tag:
+        return True
+    if low.startswith(("reading level", "large type", "large print", "accessible ", "protected ", "nyt ")):
+        return True
+    folded = _strip_accents(low)
+    if folded in _JUNK_GENRE_ASCII_EXACT:
+        return True
+    if _FOREIGN_GENRE_WORDS_RE.search(tag):
+        return True
+    # Check foreign diacritics unless every accented word is an English loanword
+    if _FOREIGN_DIACRITIC_RE.search(tag):
+        words = re.findall(r"[^\s/&,()-]+", low)
+        for w in words:
+            if _FOREIGN_DIACRITIC_RE.search(w) and w not in _ALLOWED_ACCENTED_WORDS:
+                return True
+    return False
+
+
+def is_generic_genre_tag(raw: str) -> bool:
+    """Return True for overly broad catch-all subjects like 'Fiction' or 'General'."""
+    low = " ".join((raw or "").split()).strip().lower()
+    return low in _GENERIC_GENRE_TAGS
+
+
+def _pick_better_tag_casing(existing: str, candidate: str) -> str:
+    """Prefer mixed/Title casing over all-lowercase or all-UPPERCASE."""
+    def _score(s: str) -> int:
+        if s.islower() or s.isupper():
+            return 0
+        return 1
+    return candidate if _score(candidate) > _score(existing) else existing
+
+
+def clean_genres(
+    raw_genres: list[str] | None,
+    *,
+    limit: int = 6,
+    allow_generic_fallback: bool = True,
+) -> list[str]:
+    """Strip junk/non-English tags, deduplicate case-insensitively, and suppress generics when specifics exist."""
+    specific: dict[str, str] = {}
+    generic: dict[str, str] = {}
+    for item in raw_genres or []:
+        tag = " ".join(str(item or "").split()).strip()
+        if not tag or is_junk_genre_tag(tag):
+            continue
+        key = tag.lower()
+        target = generic if is_generic_genre_tag(tag) else specific
+        if key in target:
+            target[key] = _pick_better_tag_casing(target[key], tag)
+        else:
+            target[key] = tag
+    if specific:
+        return list(specific.values())[:limit]
+    if allow_generic_fallback:
+        return list(generic.values())[:limit]
+    return []
+
+
+def _classify_search_noise(hit: dict[str, Any], raw_genres: list[str] | None = None) -> set[str]:
+    """Identify non-book merchandise, split audiobooks, guides, and multi-book box sets."""
+    title = str(hit.get("title") or "")
+    author = str(hit.get("author") or "")
+    cats: set[str] = set()
+    for category, patterns in _NOISE_PATTERNS.items():
+        if any(p.search(title) for p in patterns):
+            cats.add(category)
+    if _GUIDE_AUTHORS_RE.search(author):
+        cats.add("guide")
+    raw_tags = raw_genres if raw_genres is not None else (hit.get("_raw_genres") or hit.get("genres") or [])
+    has_book_set_tag = any(
+        str(g or "").strip().lower() in {"book_set", "box_set", "box set", "boxed set", "omnibus"}
+        for g in raw_tags
+    )
+    # Open Library occasionally attaches "book_set" onto a single novel's work record;
+    # only treat a raw book_set tag as a box-set listing when the title also hints at a multi-book set.
+    if has_book_set_tag and re.search(
+        r"\b(?:set|collection|series|trilogy|duology|quartet|books|pack|bundle|volumes?|omnibus)\b",
+        title,
+        re.IGNORECASE,
+    ):
+        cats.add("boxset")
+    return cats
+
+
+def _query_allows_noise(query: str, noise_categories: set[str]) -> bool:
+    """Return True if the user's query explicitly asked for every noise category on this hit."""
+    if not noise_categories:
+        return True
+    ql = (query or "").lower()
+    for cat in noise_categories:
+        opt_ins = _NOISE_QUERY_OPT_IN.get(cat, ())
+        if not any(term in ql for term in opt_ins):
+            return False
+    return True
 
 
 def _extract_year(raw: Any) -> int | None:
@@ -273,7 +524,7 @@ async def lookup_google_books(
             "page_count": info.get("pageCount"),
             "cover_url": cover,
             "description": clean_blurb(info.get("description")),
-            "genres": (info.get("categories") or [])[:5],
+            "genres": clean_genres(info.get("categories") or [], limit=5),
             "verified": True,
         }
     except Exception:
@@ -341,7 +592,10 @@ async def lookup_open_library(
         isbns = doc.get("isbn") or []
         isbn13 = next((i for i in isbns if len(i) == 13), isbns[0] if isbns else cleaned_isbn)
         authors = doc.get("author_name") or []
-        subjects = [s for s in (doc.get("subject") or [])[:8] if len(s) < 40][:5]
+        subjects = clean_genres(
+            [s for s in (doc.get("subject") or [])[:20] if isinstance(s, str)],
+            limit=5,
+        )
 
         blurb = ""
         work_key = doc.get("key") or ""
@@ -405,7 +659,10 @@ async def verify_and_enrich_book(
         if not merged["description"] and src.get("description"):
             merged["description"] = src["description"]
         if src.get("genres"):
-            merged["genres"] = sorted(set(merged["genres"]) | set(src["genres"]))[:6]
+            merged["genres"] = clean_genres(
+                list(merged["genres"]) + list(src["genres"]),
+                limit=6,
+            )
 
     # Prefer the longer / richer blurb between Google Books and Open Library
     ol_desc = (ol or {}).get("description") or ""
@@ -437,14 +694,14 @@ def _parse_goodreads_url(query: str) -> tuple[str, str, str]:
     m = GOODREADS_BOOK_URL_RE.search((query or "").strip())
     if not m:
         return "", "", ""
-    raw_slug = m.group(1).rstrip("/")
+    raw_slug = m.group(1).rstrip("/.,;:!?)")
     canonical = f"https://www.goodreads.com/book/show/{raw_slug}"
     m_parts = re.match(r"^(\d+)(?:[.\-_](.*))?$", raw_slug)
     if not m_parts:
         return canonical, "", ""
     book_id = m_parts.group(1)
     slug_raw = m_parts.group(2) or ""
-    slug_title = re.sub(r"[-_]+", " ", slug_raw).strip()
+    slug_title = re.sub(r"[-_.]+", " ", slug_raw).strip()
     return canonical, book_id, slug_title
 
 
@@ -586,7 +843,7 @@ def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
         "page_count": page_count,
         "cover_url": cover_url,
         "description": description,
-        "genres": genres[:4],
+        "genres": clean_genres(genres, limit=4),
     }
 
 
@@ -650,6 +907,7 @@ async def _search_open_library_catalog(
             isbn13 = next((i for i in isbns if len(i) == 13), isbns[0] if isbns else "")
             if doc.get("key"):
                 work_keys.append((len(results), doc["key"]))
+            raw_subjects = [str(s) for s in (doc.get("subject") or [])[:20] if s]
             results.append(
                 {
                     "title": title,
@@ -663,9 +921,8 @@ async def _search_open_library_catalog(
                         else ""
                     ),
                     "description": clean_blurb(doc.get("first_sentence"), max_len=350),
-                    "genres": [
-                        s for s in (doc.get("subject") or [])[:8] if len(s) < 40
-                    ][:4],
+                    "genres": clean_genres(raw_subjects, limit=4),
+                    "_raw_genres": raw_subjects,
                 }
             )
     except Exception:
@@ -710,6 +967,7 @@ async def _search_google_books_catalog(
                     break
                 if ident.get("type") == "ISBN_10" and not isbn13:
                     isbn13 = ident.get("identifier", "")
+            raw_cats = [str(c) for c in (info.get("categories") or []) if c]
             results.append(
                 {
                     "title": title,
@@ -719,7 +977,8 @@ async def _search_google_books_catalog(
                     "page_count": info.get("pageCount"),
                     "cover_url": cover,
                     "description": clean_blurb(info.get("description"), max_len=600),
-                    "genres": (info.get("categories") or [])[:4],
+                    "genres": clean_genres(raw_cats, limit=4),
+                    "_raw_genres": raw_cats,
                 }
             )
     except Exception:
@@ -786,10 +1045,13 @@ def _catalog_relevance_score(
     hit: dict[str, Any],
     query: str,
     isbn_query: str,
-) -> tuple[int, float, int]:
+) -> tuple[int, int, float, int]:
     """Higher tuple = better match for the user's catalog search query."""
     cleaned_hit_isbn = _clean_isbn(hit.get("isbn") or "")
     isbn_exact = 1 if (isbn_query and cleaned_hit_isbn == isbn_query) else 0
+
+    noise_cats = _classify_search_noise(hit)
+    clean_book_rank = 1 if (isbn_exact or _query_allows_noise(query, noise_cats)) else 0
 
     title = hit.get("title") or ""
     author = hit.get("author") or ""
@@ -813,7 +1075,7 @@ def _catalog_relevance_score(
         + (1 if hit.get("cover_url") else 0)
         + (1 if hit.get("description") else 0)
     )
-    return (isbn_exact, round(token_overlap, 3), richness)
+    return (isbn_exact, clean_book_rank, round(token_overlap, 3), richness)
 
 
 def _merge_hit(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
@@ -825,12 +1087,15 @@ def _merge_hit(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
         existing.get("description") or ""
     ):
         existing["description"] = incoming["description"]
+    if incoming.get("_raw_genres"):
+        merged_raw = list(existing.get("_raw_genres") or [])
+        merged_raw.extend(incoming["_raw_genres"])
+        existing["_raw_genres"] = merged_raw
     if incoming.get("genres"):
-        merged_genres = list(existing.get("genres") or [])
-        for g in incoming["genres"]:
-            if g not in merged_genres:
-                merged_genres.append(g)
-        existing["genres"] = merged_genres[:4]
+        existing["genres"] = clean_genres(
+            list(existing.get("genres") or []) + list(incoming["genres"]),
+            limit=4,
+        )
     if not existing.get("_goodreads_url") and incoming.get("_goodreads_url"):
         existing["_goodreads_url"] = incoming["_goodreads_url"]
 
@@ -854,11 +1119,13 @@ async def search_catalog(
         if gr_url:
             hit = await lookup_goodreads_url(active_client, gr_url)
             if hit:
+                hit["genres"] = clean_genres(hit.get("genres"), limit=4)
                 return [hit]
-            # Graceful fallback to Goodreads autocomplete using the URL slug + book ID
-            if gr_slug_title:
+            # Graceful fallback to Goodreads autocomplete using the URL slug or book ID
+            fallback_query = gr_slug_title or gr_book_id
+            if fallback_query:
                 gr_candidates = await _search_goodreads_catalog(
-                    active_client, gr_slug_title, limit=10
+                    active_client, fallback_query, limit=10
                 )
                 chosen = next(
                     (
@@ -871,21 +1138,24 @@ async def search_catalog(
                 if chosen:
                     chosen.pop("_goodreads_url", None)
                     chosen.pop("_goodreads_id", None)
+                    chosen.pop("_raw_genres", None)
+                    chosen["genres"] = clean_genres(chosen.get("genres"), limit=4)
                     return [chosen]
             return []
 
         isbn_query = _extract_query_isbn(q)
+        fetch_limit = limit if isbn_query else min(20, max(limit + 6, 12))
 
         # 2. Query Open Library, Google Books, and Goodreads concurrently
         (ol_hits, ol_work_keys), gb_hits, gr_hits = await asyncio.gather(
             _search_open_library_catalog(
-                active_client, q, isbn_query=isbn_query, limit=limit
+                active_client, q, isbn_query=isbn_query, limit=fetch_limit
             ),
             _search_google_books_catalog(
-                active_client, q, isbn_query=isbn_query, limit=limit
+                active_client, q, isbn_query=isbn_query, limit=fetch_limit
             ),
             _search_goodreads_catalog(
-                active_client, q, isbn_query=isbn_query, limit=limit
+                active_client, q, isbn_query=isbn_query, limit=fetch_limit
             ),
         )
 
@@ -894,10 +1164,10 @@ async def search_catalog(
             blurbs = await asyncio.gather(
                 *(
                     _fetch_open_library_work_blurb(active_client, wk)
-                    for _, wk in ol_work_keys[:limit]
+                    for _, wk in ol_work_keys[:fetch_limit]
                 )
             )
-            for (idx, _), blurb in zip(ol_work_keys[:limit], blurbs):
+            for (idx, _), blurb in zip(ol_work_keys[:fetch_limit], blurbs):
                 if blurb:
                     ol_hits[idx]["description"] = blurb
 
@@ -926,7 +1196,15 @@ async def search_catalog(
                 by_isbn[cleaned_isbn] = hit
             merged.append(hit)
 
-        # 4. Rank by relevance to the query and trim to limit
+        # 4. Filter out merchandise, split audiobooks, study guides & box sets unless requested
+        if not isbn_query:
+            clean_hits = [
+                h for h in merged if _query_allows_noise(q, _classify_search_noise(h))
+            ]
+            if clean_hits:
+                merged = clean_hits
+
+        # 5. Rank by relevance to the query and trim to limit
         merged.sort(
             key=lambda h: _catalog_relevance_score(h, q, isbn_query),
             reverse=True,
@@ -934,8 +1212,10 @@ async def search_catalog(
         top_hits = merged[:limit]
 
         for hit in top_hits:
+            hit["genres"] = clean_genres(hit.get("genres"), limit=4)
             hit.pop("_goodreads_url", None)
             hit.pop("_goodreads_id", None)
+            hit.pop("_raw_genres", None)
 
         return top_hits
     finally:

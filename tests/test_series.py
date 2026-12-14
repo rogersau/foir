@@ -298,3 +298,98 @@ def test_training_feedback_and_jsonl_export(tmp_path: Path, monkeypatch):
     dpo = next(row for row in lines if row["type"] == "dpo_preference_pair")
     assert dpo["chosen"]["title"] == "Book A"
     assert dpo["rejected"]["title"] == "Book B"
+
+
+def test_series_filters_foreign_editions_box_sets_and_bogus_next_in_series(tmp_path: Path):
+    from app.services.series import _is_non_english_or_junk_series_entry
+
+    # Foreign editions and non-book junk are rejected
+    for bad in (
+        "Håbets tårn",
+        "La Couronne de minuit (Tome 2)",
+        "Die Erwählte (Band 1)",
+        "Trono de cristal",
+        "Il trono di ghiaccio",
+        "Szklany tron",
+        "Трон из стекла",
+        "王座の剣",
+        "Throne of Glass Box Set (Books 1-7)",
+        "Throne of Glass Collection",
+        "Throne of Glass Coloring Book",
+        "Tower of Dawn (GraphicAudio Part 1 of 2)",
+        "The World of Throne of Glass",
+    ):
+        assert _is_non_english_or_junk_series_entry(bad) is True, f"Should filter {bad}"
+
+    # Real English titles must NOT be falsely filtered
+    for good in (
+        "Throne of Glass",
+        "Crown of Midnight",
+        "Heir of Fire",
+        "Queen of Shadows",
+        "Empire of Storms",
+        "Tower of Dawn",
+        "Kingdom of Ash",
+        "The Assassin's Blade",
+        "Waiting for You",
+        "The Band I Loved",
+        "The Spine of the World",
+        "Regina's Crown",
+    ):
+        assert _is_non_english_or_junk_series_entry(good) is False, f"False positive on {good}"
+
+    # Completed 7-book English series with cached Danish #9 + box set + GraphicAudio + stray gap #9
+    owned = [
+        {"id": i, "title": t, "author": "Sarah J. Maas", "shelf": "read", "series_position": float(i)}
+        for i, t in enumerate(
+            [
+                "Throne of Glass",
+                "Crown of Midnight",
+                "Heir of Fire",
+                "Queen of Shadows",
+                "Empire of Storms",
+                "Tower of Dawn",
+                "Kingdom of Ash",
+            ],
+            start=1,
+        )
+    ]
+    catalog = [
+        {"position": 1.0, "title": "Throne of Glass", "author": "Sarah J. Maas", "users_count": 12000},
+        {"position": 2.0, "title": "Crown of Midnight", "author": "Sarah J. Maas", "users_count": 11000},
+        {"position": 3.0, "title": "Heir of Fire", "author": "Sarah J. Maas", "users_count": 10500},
+        {"position": 4.0, "title": "Queen of Shadows", "author": "Sarah J. Maas", "users_count": 10200},
+        {"position": 5.0, "title": "Empire of Storms", "author": "Sarah J. Maas", "users_count": 9800},
+        {"position": 6.0, "title": "Tower of Dawn", "author": "Sarah J. Maas", "users_count": 9500},
+        {"position": 7.0, "title": "Kingdom of Ash", "author": "Sarah J. Maas", "users_count": 9400},
+        {"position": 8.0, "title": "Throne of Glass Box Set", "author": "Sarah J. Maas", "users_count": 200},
+        {"position": 9.0, "title": "Håbets tårn", "author": "Sarah J. Maas", "users_count": 3},
+        {"position": 10.0, "title": "Bonus Stray Reprint", "author": "Sarah J. Maas", "users_count": 2},
+    ]
+
+    missing, next_book = compute_missing_and_next(owned, catalog, series_total=7)
+    assert missing == []
+    assert next_book is None
+
+    # End-to-end build_series_overview filters already-cached dirty series_cache rows
+    db = Database(tmp_path / "tog.db")
+    for b in owned:
+        db.upsert_book(
+            {
+                "title": b["title"],
+                "author": b["author"],
+                "shelf": "read",
+                "series_name": "Throne of Glass",
+                "series_position": b["series_position"],
+                "series_id": 777,
+                "series_total": 7,
+            }
+        )
+    db.upsert_series_cache("hc:777", "Throne of Glass", catalog, series_id=777)
+
+    overview = build_series_overview(db)
+    assert len(overview) == 1
+    tog = overview[0]
+    assert tog["series_name"] == "Throne of Glass"
+    assert tog["missing_books"] == []
+    assert tog["next_book"] is None
