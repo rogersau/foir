@@ -18,8 +18,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import apiClient from "../api/client";
 import type {
+  Book,
+  HallOfFameBook,
   TasteProfilePreferences,
   TasteProfileResponse,
+  TasteProfileStats,
   YearInReview,
 } from "../api/types";
 import { CONTENT_WARNINGS } from "../lib/constants";
@@ -28,6 +31,7 @@ import {
   activeTab,
   latestProfile,
   navCount,
+  openBookDetail,
   readerSettings,
   restoreGiftCard,
   showToast,
@@ -37,6 +41,10 @@ import {
   selectedWarnings,
   setQuickPicksFromProfile,
 } from "../state/discover";
+import {
+  books as shelvesBooks,
+  currentlyReadingBooks,
+} from "../state/shelves";
 
 /* ------------------------------------------------------------------ */
 /* Constants & helpers                                                  */
@@ -74,16 +82,50 @@ function errorMessage(err: unknown, fallback = "Something went wrong."): string 
   return fallback;
 }
 
+/** Route external http(s) cover URLs through the local disk cover cache. */
+function coverCacheUrl(url: string | null | undefined): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) {
+    return `/api/cover-cache?url=${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
+}
+
+/** Format a whole or half-star rating for compact lists. */
+function formatCompactStars(rating: number | null | undefined): string {
+  if (rating === null || rating === undefined || rating <= 0) return "";
+  if (Number.isInteger(rating)) return "★".repeat(rating);
+  return `${rating}★`;
+}
+
+/** Append trimmed tags to an existing list without case-insensitive duplicates. */
+function mergeUniqueTags(existing: readonly string[], incoming: readonly string[]): string[] {
+  const seen = new Set(existing.map((item) => item.trim().toLowerCase()));
+  const next = [...existing];
+  for (const raw of incoming) {
+    const cleaned = raw.trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    next.push(cleaned);
+  }
+  return next;
+}
+
 /**
- * Raw text drafts for the comma-separated fields, so typing (and trailing
- * commas) is never rewritten until Save — exactly like the uncontrolled legacy
- * form.
+ * Form state for Reader Preferences: pill arrays plus any live in-progress
+ * typed draft so submitting the form always commits pending text.
  */
 interface PreferencesFormState {
-  favoriteTropes: string;
-  avoidTropes: string;
+  favoriteTropes: string[];
+  favoriteTropesDraft: string;
+  avoidTropes: string[];
+  avoidTropesDraft: string;
   avoidWarnings: string[];
-  favoriteAuthors: string;
+  favoriteAuthors: string[];
+  favoriteAuthorsDraft: string;
   preferredSpice: string;
   preferredPacing: string;
   preferredLength: string;
@@ -92,10 +134,13 @@ interface PreferencesFormState {
 
 function emptyPreferencesForm(): PreferencesFormState {
   return {
-    favoriteTropes: "",
-    avoidTropes: "",
+    favoriteTropes: [],
+    favoriteTropesDraft: "",
+    avoidTropes: [],
+    avoidTropesDraft: "",
     avoidWarnings: [],
-    favoriteAuthors: "",
+    favoriteAuthors: [],
+    favoriteAuthorsDraft: "",
     preferredSpice: "any",
     preferredPacing: "any",
     preferredLength: "any",
@@ -130,10 +175,13 @@ function preferencesToForm(
 ): PreferencesFormState {
   const normalized = normalizePreferences(prefs);
   return {
-    favoriteTropes: normalized.favorite_tropes.join(", "),
-    avoidTropes: normalized.avoid_tropes.join(", "),
+    favoriteTropes: normalized.favorite_tropes,
+    favoriteTropesDraft: "",
+    avoidTropes: normalized.avoid_tropes,
+    avoidTropesDraft: "",
     avoidWarnings: normalized.avoid_warnings,
-    favoriteAuthors: normalized.favorite_authors.join(", "),
+    favoriteAuthors: normalized.favorite_authors,
+    favoriteAuthorsDraft: "",
     preferredSpice: normalized.preferred_spice,
     preferredPacing: normalized.preferred_pacing,
     preferredLength: normalized.preferred_length,
@@ -143,10 +191,10 @@ function preferencesToForm(
 
 function formToPreferences(form: PreferencesFormState): TasteProfilePreferences {
   return {
-    favorite_tropes: splitCsv(form.favoriteTropes),
-    avoid_tropes: splitCsv(form.avoidTropes),
+    favorite_tropes: mergeUniqueTags(form.favoriteTropes, splitCsv(form.favoriteTropesDraft)),
+    avoid_tropes: mergeUniqueTags(form.avoidTropes, splitCsv(form.avoidTropesDraft)),
     avoid_warnings: form.avoidWarnings,
-    favorite_authors: splitCsv(form.favoriteAuthors),
+    favorite_authors: mergeUniqueTags(form.favoriteAuthors, splitCsv(form.favoriteAuthorsDraft)),
     preferred_spice: form.preferredSpice || "any",
     preferred_pacing: form.preferredPacing || "any",
     preferred_length: form.preferredLength || "any",
@@ -154,20 +202,234 @@ function formToPreferences(form: PreferencesFormState): TasteProfilePreferences 
   };
 }
 
+interface HeroStatTile {
+  value: string;
+  label: string;
+  compact?: boolean;
+}
+
+/**
+ * Choose 4 hero stat tiles that celebrate the reader's existing library
+ * instead of showing a row of empty zeros/dashes on Day 1.
+ */
+function buildHeroStats(stats: TasteProfileStats): HeroStatTile[] {
+  const tiles: HeroStatTile[] = [
+    { value: stats.read.toLocaleString(), label: "Books Read" },
+  ];
+
+  // Tile 2: Series count when available (celebrates multi-book series); otherwise Reading Now
+  if (stats.series_count > 0) {
+    tiles.push({ value: stats.series_count.toLocaleString(), label: "Series" });
+  } else {
+    tiles.push({
+      value: stats.currently_reading.toLocaleString(),
+      label: "Reading Now",
+    });
+  }
+
+  // Tile 3: Reading Now if active and not already shown, else To Be Read
+  const hasReadingTile = tiles.some((tile) => tile.label === "Reading Now");
+  if (!hasReadingTile && stats.currently_reading > 0 && stats.to_read === 0) {
+    tiles.push({
+      value: stats.currently_reading.toLocaleString(),
+      label: "Reading Now",
+    });
+  } else {
+    tiles.push({ value: stats.to_read.toLocaleString(), label: "To Be Read" });
+  }
+
+  // Tile 4: Avg Star Rating when rated; otherwise Pages Read when logged
+  if (stats.avg_rating !== null && stats.avg_rating !== undefined) {
+    tiles.push({ value: `${stats.avg_rating}★`, label: "Avg Star Rating" });
+  } else if (stats.total_pages_read > 0) {
+    const formattedPages = stats.total_pages_read.toLocaleString();
+    tiles.push({
+      value: formattedPages,
+      label: "Pages Read",
+      compact: formattedPages.length >= 6,
+    });
+  } else {
+    tiles.push({ value: "—", label: "Avg Star Rating" });
+  }
+
+  return tiles;
+}
+
+/* ------------------------------------------------------------------ */
+/* Interactive tag pill input                                           */
+/* ------------------------------------------------------------------ */
+
+interface TagPillInputProps {
+  id: string;
+  tags: string[];
+  draft: string;
+  placeholder: string;
+  variant?: "default" | "avoid";
+  onTagsChange: (nextTags: string[]) => void;
+  onDraftChange: (nextDraft: string) => void;
+}
+
+function TagPillInput({
+  id,
+  tags,
+  draft,
+  placeholder,
+  variant = "default",
+  onTagsChange,
+  onDraftChange,
+}: TagPillInputProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  function commitRaw(raw: string): void {
+    const incoming = splitCsv(raw);
+    if (incoming.length > 0) {
+      onTagsChange(mergeUniqueTags(tags, incoming));
+    }
+    onDraftChange("");
+  }
+
+  function handleInput(event: TargetedEvent<HTMLInputElement>): void {
+    const value = event.currentTarget.value;
+    if (value.includes(",")) {
+      const parts = value.split(",");
+      const remainder = parts.pop() ?? "";
+      const incoming = parts.map((part) => part.trim()).filter(Boolean);
+      if (incoming.length > 0) {
+        onTagsChange(mergeUniqueTags(tags, incoming));
+      }
+      onDraftChange(remainder.trimStart());
+      return;
+    }
+    onDraftChange(value);
+  }
+
+  function handleKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Enter" || event.key === ",") {
+      if (draft.trim()) {
+        event.preventDefault();
+        commitRaw(draft);
+      } else if (event.key === ",") {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.key === "Backspace" && draft === "" && tags.length > 0) {
+      event.preventDefault();
+      onTagsChange(tags.slice(0, -1));
+    }
+  }
+
+  function handlePaste(event: ClipboardEvent): void {
+    const pasted = event.clipboardData?.getData("text") ?? "";
+    if (!pasted || (!pasted.includes(",") && !pasted.includes("\n"))) return;
+    event.preventDefault();
+    const combined = draft ? `${draft},${pasted}` : pasted;
+    const incoming = combined
+      .split(/[,\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (incoming.length > 0) {
+      onTagsChange(mergeUniqueTags(tags, incoming));
+    }
+    onDraftChange("");
+  }
+
+  function handleBlur(): void {
+    if (draft.trim()) {
+      commitRaw(draft);
+    }
+  }
+
+  const pillClass = variant === "avoid" ? "tag-pill tag-pill-avoid" : "tag-pill";
+
+  return (
+    <div
+      class="tag-pill-input"
+      onClick={() => inputRef.current?.focus()}
+    >
+      {tags.map((tag, index) => (
+        <span class={pillClass} key={`${tag.toLowerCase()}-${index}`}>
+          <span class="tag-pill-text">{tag}</span>
+          <button
+            type="button"
+            class="tag-pill-remove"
+            aria-label={`Remove ${tag}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onTagsChange(tags.filter((_, i) => i !== index));
+            }}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      <input
+        ref={inputRef}
+        type="text"
+        id={id}
+        class="tag-pill-field"
+        placeholder={tags.length > 0 ? "Add & press Enter…" : placeholder}
+        value={draft}
+        onInput={handleInput}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        onBlur={handleBlur}
+      />
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Year in Review                                                       */
 /* ------------------------------------------------------------------ */
 
-interface YearInReviewCardProps {
-  yir: YearInReview | null;
-  selectedYear: number | null;
-  onYearChange: (year: number) => void;
+interface HofBookCoverProps {
+  book: HallOfFameBook;
 }
 
-function YearInReviewCard({ yir, selectedYear, onYearChange }: YearInReviewCardProps) {
+function HofBookCover({ book }: HofBookCoverProps) {
+  const [failed, setFailed] = useState(false);
+  const src = coverCacheUrl(book.cover_url);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return <>★</>;
+  }
+  return (
+    <img
+      src={src}
+      alt={book.title}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+interface YearInReviewCardProps {
+  yir: YearInReview | null;
+  stats: TasteProfileStats | null;
+  selectedYear: number | null;
+  onYearChange: (year: number) => void;
+  onOpenBook: (bookId: number, title: string) => void;
+}
+
+function YearInReviewCard({
+  yir,
+  stats,
+  selectedYear,
+  onYearChange,
+  onOpenBook,
+}: YearInReviewCardProps) {
   const years =
     yir && yir.available_years?.length ? yir.available_years : yir ? [yir.year] : [];
   const yearValue = selectedYear ?? yir?.year ?? "";
+
+  const isEmptyYear = Boolean(yir && yir.books_read === 0);
+  const showYearSelector = Boolean(yir) && (!isEmptyYear || years.length > 1);
 
   const topAuthorStr = yir?.top_author
     ? `${yir.top_author.author} (${yir.top_author.count})`
@@ -177,63 +439,133 @@ function YearInReviewCard({ yir, selectedYear, onYearChange }: YearInReviewCardP
   const maxCount = Math.max(1, ...monthly.map((month) => month.count));
   const hallOfFame = yir?.hall_of_fame ?? [];
 
+  if (!yir) {
+    return (
+      <div class="card year-review-card yir-empty-card" id="year-review-card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">Annual Reading Ledger</div>
+            <h3 id="yir-title">Year in Review</h3>
+          </div>
+        </div>
+        <p class="small muted yir-empty-note">Loading your reading ledger…</p>
+      </div>
+    );
+  }
+
+  if (isEmptyYear) {
+    const booksRead = stats?.read ?? 0;
+    const pagesRead = stats?.total_pages_read ?? 0;
+
+    return (
+      <div class="card year-review-card yir-empty-card" id="year-review-card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">Annual Reading Ledger</div>
+            <h3 id="yir-title">{yir.year} Year in Review</h3>
+          </div>
+          {showYearSelector ? (
+            <select
+              id="yir-year-select"
+              style="width: auto;"
+              value={yearValue}
+              aria-label="Year in review"
+              onChange={(event: TargetedEvent<HTMLSelectElement>) => {
+                const next = Number(event.currentTarget.value);
+                if (Number.isFinite(next) && next > 0) onYearChange(next);
+              }}
+            >
+              {years.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
+
+        <div class="yir-empty-body">
+          {booksRead > 0 ? (
+            <p class="yir-empty-library">
+              <span class="yir-empty-ornament" aria-hidden="true">
+                ❦
+              </span>{" "}
+              Your library already holds{" "}
+              <strong>
+                {booksRead.toLocaleString()} {booksRead === 1 ? "book" : "books"} read
+              </strong>
+              {pagesRead > 0 ? (
+                <>
+                  {" "}
+                  and <strong>{pagesRead.toLocaleString()} pages</strong> logged
+                </>
+              ) : null}
+              .
+            </p>
+          ) : null}
+          <p class="small muted yir-empty-note">
+            Log finish dates in Reading Desk as you finish books to watch your{" "}
+            {yir.year} Reading Ledger come to life.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div class="card year-review-card" id="year-review-card">
       <div class="row-between" style="margin-bottom: 1rem;">
         <div>
           <div class="eyebrow">Annual Reading Ledger</div>
-          <h3 id="yir-title">{yir ? `${yir.year} Year in Review` : "Year in Review"}</h3>
+          <h3 id="yir-title">{yir.year} Year in Review</h3>
         </div>
-        <select
-          id="yir-year-select"
-          style="width: auto;"
-          value={yearValue}
-          disabled={!yir}
-          aria-label="Year in review"
-          onChange={(event: TargetedEvent<HTMLSelectElement>) => {
-            const next = Number(event.currentTarget.value);
-            if (Number.isFinite(next) && next > 0) onYearChange(next);
-          }}
-        >
-          {years.map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
-        </select>
+        {showYearSelector ? (
+          <select
+            id="yir-year-select"
+            style="width: auto;"
+            value={yearValue}
+            aria-label="Year in review"
+            onChange={(event: TargetedEvent<HTMLSelectElement>) => {
+              const next = Number(event.currentTarget.value);
+              if (Number.isFinite(next) && next > 0) onYearChange(next);
+            }}
+          >
+            {years.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
 
       <div class="yir-metrics" id="yir-metrics">
-        {yir ? (
-          <>
-            <div class="yir-metric">
-              <div class="yir-metric-val">{yir.books_read}</div>
-              <div class="yir-metric-lbl">Books in {yir.year}</div>
-            </div>
-            <div class="yir-metric">
-              <div class="yir-metric-val">
-                {(yir.pages_read || 0).toLocaleString()}
-              </div>
-              <div class="yir-metric-lbl">Pages Logged</div>
-            </div>
-            <div class="yir-metric">
-              <div class="yir-metric-val">{yir.avg_rating ?? "—"}</div>
-              <div class="yir-metric-lbl">Avg Rating</div>
-            </div>
-            {yir.avg_spice !== null && yir.avg_spice !== undefined ? (
-              <div class="yir-metric">
-                <div class="yir-metric-val">{yir.avg_spice} 🌶️</div>
-                <div class="yir-metric-lbl">Avg Spice</div>
-              </div>
-            ) : null}
-            <div class="yir-metric">
-              <div class="yir-metric-val" style="font-size:1.05rem;">
-                {topAuthorStr}
-              </div>
-              <div class="yir-metric-lbl">Most-Read Author</div>
-            </div>
-          </>
+        <div class="yir-metric">
+          <div class="yir-metric-val">{yir.books_read}</div>
+          <div class="yir-metric-lbl">Books in {yir.year}</div>
+        </div>
+        <div class="yir-metric">
+          <div class="yir-metric-val">
+            {(yir.pages_read || 0).toLocaleString()}
+          </div>
+          <div class="yir-metric-lbl">Pages Logged</div>
+        </div>
+        <div class="yir-metric">
+          <div class="yir-metric-val">{yir.avg_rating ?? "—"}</div>
+          <div class="yir-metric-lbl">Avg Rating</div>
+        </div>
+        {yir.avg_spice !== null && yir.avg_spice !== undefined ? (
+          <div class="yir-metric">
+            <div class="yir-metric-val">{yir.avg_spice} 🌶️</div>
+            <div class="yir-metric-lbl">Avg Spice</div>
+          </div>
         ) : null}
+        <div class="yir-metric">
+          <div class="yir-metric-val" style="font-size:1.05rem;">
+            {topAuthorStr}
+          </div>
+          <div class="yir-metric-lbl">Most-Read Author</div>
+        </div>
       </div>
 
       <div class="yir-chart-wrap">
@@ -269,15 +601,16 @@ function YearInReviewCard({ yir, selectedYear, onYearChange }: YearInReviewCardP
           5-Star Hall of Fame
         </div>
         <div class="yir-hof" id="yir-hof">
-          {!yir ? null : hallOfFame.length > 0 ? (
+          {hallOfFame.length > 0 ? (
             hallOfFame.map((book) => (
-              <div class="hof-item" key={book.id}>
+              <button
+                type="button"
+                class="hof-item hof-item-btn"
+                key={book.id}
+                onClick={() => onOpenBook(book.id, book.title)}
+              >
                 <div class="hof-mini-cover">
-                  {book.cover_url ? (
-                    <img src={book.cover_url} alt={book.title} loading="lazy" />
-                  ) : (
-                    "★"
-                  )}
+                  <HofBookCover book={book} />
                 </div>
                 <div style="min-width:0;">
                   <div style="font-weight:600; font-size:0.9rem; line-height:1.2;">
@@ -285,7 +618,7 @@ function YearInReviewCard({ yir, selectedYear, onYearChange }: YearInReviewCardP
                   </div>
                   <div class="small muted">{book.author || ""}</div>
                 </div>
-              </div>
+              </button>
             ))
           ) : (
             <span class="small muted">
@@ -314,6 +647,7 @@ export function ProfileView() {
   const [summaryOverride, setSummaryOverride] = useState<string | null>(null);
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [openingBookId, setOpeningBookId] = useState<number | null>(null);
 
   const requestRef = useRef(0);
   const mountedRef = useRef(false);
@@ -336,7 +670,8 @@ export function ProfileView() {
   /* Adopt the boot/refreshed profile snapshot from `refreshHeaderStats()`
      without firing a duplicate `/api/profile` build on initial page load. */
   useEffect(() => {
-    if (!sharedProfile || year !== null) return;
+    if (!sharedProfile) return;
+    if (year !== null && sharedProfile.year_in_review?.year !== year) return;
     setSummaryOverride(null);
     applyProfile(sharedProfile);
   }, [sharedProfile, year]);
@@ -391,19 +726,66 @@ export function ProfileView() {
     if (saveBusy) return;
 
     const payload = formToPreferences(prefs);
+    setPrefs((current) => ({
+      ...current,
+      favoriteTropes: payload.favorite_tropes,
+      favoriteTropesDraft: "",
+      avoidTropes: payload.avoid_tropes,
+      avoidTropesDraft: "",
+      favoriteAuthors: payload.favorite_authors,
+      favoriteAuthorsDraft: "",
+      extraNotes: payload.extra_notes,
+    }));
+
     requestRef.current += 1;
     setLoading(false);
     setSaveBusy(true);
     try {
       const updated = await apiClient.profile.savePreferences(payload);
       applyProfile(updated);
-      setYear(updated.year_in_review?.year ?? null);
       selectedWarnings.value = new Set(payload.avoid_warnings);
       showToast("Taste preferences saved!");
     } catch (err) {
       showToast(errorMessage(err), true);
     } finally {
       setSaveBusy(false);
+    }
+  }
+
+  async function handleOpenBook(bookId: number, title: string): Promise<void> {
+    if (openingBookId !== null) return;
+
+    const cached =
+      shelvesBooks.value.find((item) => item.id === bookId) ||
+      currentlyReadingBooks.value.find((item) => item.id === bookId);
+    if (cached) {
+      openBookDetail(cached);
+      return;
+    }
+
+    setOpeningBookId(bookId);
+    try {
+      let found: Book | undefined;
+      if (title.trim()) {
+        const matches = await apiClient.books.list({
+          shelf: "all",
+          search: title.trim(),
+        });
+        found = matches.find((item) => item.id === bookId);
+      }
+      if (!found) {
+        const allBooks = await apiClient.books.list({ shelf: "all" });
+        found = allBooks.find((item) => item.id === bookId);
+      }
+      if (found) {
+        openBookDetail(found);
+      } else {
+        showToast("Couldn't find that book on your shelves.", true);
+      }
+    } catch (err) {
+      showToast(errorMessage(err, "Couldn't open that book."), true);
+    } finally {
+      setOpeningBookId(null);
     }
   }
 
@@ -442,9 +824,8 @@ export function ProfileView() {
   const lovedBooks = profile?.loved_books ?? [];
 
   const readerName = (profile?.reader_name || settings?.reader_name || "").trim();
-  const dnaLabel = readerName
-    ? `Ex Libris · ${readerName}'s Reading DNA`
-    : "Ex Libris · Your Reading DNA";
+  const heroStats = stats ? buildHeroStats(stats) : [];
+  const hasRatedLovedBooks = lovedBooks.some((book) => (book.rating ?? 0) >= 4);
 
   const dnaSummary =
     summaryOverride ||
@@ -467,18 +848,28 @@ export function ProfileView() {
             tropes and hard no's.
           </p>
         </div>
-        <div class="header-actions">
+      </div>
+
+      <div class="dna-card">
+        <div class="dna-label" id="dna-label">
+          {readerName ? (
+            <>
+              Ex Libris · {readerName}&rsquo;s{" "}
+              <span class="dna-label-nowrap">Reading DNA</span>
+            </>
+          ) : (
+            <>
+              Ex Libris · Your <span class="dna-label-nowrap">Reading DNA</span>
+            </>
+          )}
+        </div>
+        <p id="dna-summary" class="dna-text">
+          {dnaSummary}
+        </p>
+        <div class="dna-actions">
           <button
             type="button"
-            class={giftVisible ? "btn btn-ghost" : "btn btn-ghost hidden"}
-            id="show-gift-again-btn"
-            onClick={handleShowGiftNote}
-          >
-            Read Dedication Note
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
+            class="btn btn-ghost btn-sm dna-action-btn"
             id="refresh-dna-btn"
             aria-label="Refresh AI Taste Summary"
             disabled={summaryBusy}
@@ -486,42 +877,41 @@ export function ProfileView() {
           >
             {summaryBusy ? "Generating..." : "✦ Refresh Reading DNA"}
           </button>
+          <button
+            type="button"
+            class={
+              giftVisible
+                ? "btn btn-ghost btn-sm dna-action-btn"
+                : "btn btn-ghost btn-sm dna-action-btn hidden"
+            }
+            id="show-gift-again-btn"
+            onClick={handleShowGiftNote}
+          >
+            Read Dedication Note
+          </button>
         </div>
-      </div>
-
-      <div class="dna-card">
-        <div class="dna-label" id="dna-label">
-          {dnaLabel}
-        </div>
-        <p id="dna-summary" class="dna-text">
-          {dnaSummary}
-        </p>
       </div>
 
       <div class="stats-grid" id="profile-stats">
-        {stats ? (
-          <>
-            <div class="stat-tile">
-              <div class="stat-value">{stats.read}</div>
-              <div class="stat-label">Books Read</div>
+        {heroStats.map((tile) => (
+          <div class="stat-tile" key={tile.label}>
+            <div
+              class={tile.compact ? "stat-value stat-value-compact" : "stat-value"}
+            >
+              {tile.value}
             </div>
-            <div class="stat-tile">
-              <div class="stat-value">{stats.to_read}</div>
-              <div class="stat-label">To Be Read</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-value">{stats.currently_reading}</div>
-              <div class="stat-label">Reading Now</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-value">{stats.avg_rating ?? "—"}</div>
-              <div class="stat-label">Avg Star Rating</div>
-            </div>
-          </>
-        ) : null}
+            <div class="stat-label">{tile.label}</div>
+          </div>
+        ))}
       </div>
 
-      <YearInReviewCard yir={yir} selectedYear={year} onYearChange={setYear} />
+      <YearInReviewCard
+        yir={yir}
+        stats={stats}
+        selectedYear={year}
+        onYearChange={setYear}
+        onOpenBook={(bookId, title) => void handleOpenBook(bookId, title)}
+      />
 
       <div class="profile-layout">
         <div class="card">
@@ -532,36 +922,37 @@ export function ProfileView() {
             onSubmit={(event) => void handleSavePreferences(event)}
           >
             <div class="field-group">
-              <label class="field-label">
-                All-Time Favorite Tropes (comma-separated)
+              <label class="field-label" for="pref-fav-tropes">
+                All-Time Favorite Tropes
               </label>
-              <input
-                type="text"
+              <TagPillInput
                 id="pref-fav-tropes"
+                tags={prefs.favoriteTropes}
+                draft={prefs.favoriteTropesDraft}
                 placeholder="enemies to lovers, slow burn, found family, grumpy x sunshine"
-                value={prefs.favoriteTropes}
-                onInput={(event) =>
-                  setPrefs((current) => ({
-                    ...current,
-                    favoriteTropes: event.currentTarget.value,
-                  }))
+                onTagsChange={(nextTags) =>
+                  setPrefs((current) => ({ ...current, favoriteTropes: nextTags }))
+                }
+                onDraftChange={(nextDraft) =>
+                  setPrefs((current) => ({ ...current, favoriteTropesDraft: nextDraft }))
                 }
               />
             </div>
             <div class="field-group">
-              <label class="field-label">
-                Hard NOs / Avoid Tropes (comma-separated)
+              <label class="field-label" for="pref-avoid-tropes">
+                Hard NOs / Avoid Tropes
               </label>
-              <input
-                type="text"
+              <TagPillInput
                 id="pref-avoid-tropes"
+                variant="avoid"
+                tags={prefs.avoidTropes}
+                draft={prefs.avoidTropesDraft}
                 placeholder="cheating, love triangle, cliffhanger ending, miscommunication"
-                value={prefs.avoidTropes}
-                onInput={(event) =>
-                  setPrefs((current) => ({
-                    ...current,
-                    avoidTropes: event.currentTarget.value,
-                  }))
+                onTagsChange={(nextTags) =>
+                  setPrefs((current) => ({ ...current, avoidTropes: nextTags }))
+                }
+                onDraftChange={(nextDraft) =>
+                  setPrefs((current) => ({ ...current, avoidTropesDraft: nextDraft }))
                 }
               />
             </div>
@@ -582,25 +973,27 @@ export function ProfileView() {
               </div>
             </div>
             <div class="field-group">
-              <label class="field-label">
-                Auto-Buy / Favorite Authors (comma-separated)
+              <label class="field-label" for="pref-fav-authors">
+                Auto-Buy / Favorite Authors
               </label>
-              <input
-                type="text"
+              <TagPillInput
                 id="pref-fav-authors"
+                tags={prefs.favoriteAuthors}
+                draft={prefs.favoriteAuthorsDraft}
                 placeholder="Emily Henry, Taylor Jenkins Reid, Brandon Sanderson"
-                value={prefs.favoriteAuthors}
-                onInput={(event) =>
-                  setPrefs((current) => ({
-                    ...current,
-                    favoriteAuthors: event.currentTarget.value,
-                  }))
+                onTagsChange={(nextTags) =>
+                  setPrefs((current) => ({ ...current, favoriteAuthors: nextTags }))
+                }
+                onDraftChange={(nextDraft) =>
+                  setPrefs((current) => ({ ...current, favoriteAuthorsDraft: nextDraft }))
                 }
               />
             </div>
             <div class="two-col">
               <div class="field-group">
-                <label class="field-label">Default Spice Preference</label>
+                <label class="field-label" for="pref-spice">
+                  Default Spice Preference
+                </label>
                 <select
                   id="pref-spice"
                   value={prefs.preferredSpice}
@@ -619,7 +1012,9 @@ export function ProfileView() {
                 </select>
               </div>
               <div class="field-group">
-                <label class="field-label">Preferred Length</label>
+                <label class="field-label" for="pref-length">
+                  Preferred Length
+                </label>
                 <select
                   id="pref-length"
                   value={prefs.preferredLength}
@@ -639,7 +1034,9 @@ export function ProfileView() {
               </div>
             </div>
             <div class="field-group">
-              <label class="field-label">Preferred Pacing</label>
+              <label class="field-label" for="pref-pacing">
+                Preferred Pacing
+              </label>
               <select
                 id="pref-pacing"
                 value={prefs.preferredPacing}
@@ -658,10 +1055,13 @@ export function ProfileView() {
               </select>
             </div>
             <div class="field-group">
-              <label class="field-label">Extra Notes for Recommendations</label>
+              <label class="field-label" for="pref-notes">
+                Extra Notes for Recommendations
+              </label>
               <textarea
                 id="pref-notes"
-                rows={3}
+                class="profile-notes-textarea"
+                rows={5}
                 placeholder="e.g. Love witty dialogue, strong female leads, and satisfying endings."
                 value={prefs.extraNotes}
                 onInput={(event) =>
@@ -715,20 +1115,43 @@ export function ProfileView() {
           </div>
 
           <div class="card">
-            <h3>Books You Loved</h3>
+            <h3>{hasRatedLovedBooks ? "Books You Loved" : "Recently Read"}</h3>
+            {!hasRatedLovedBooks && lovedBooks.length > 0 ? (
+              <p class="small muted loved-books-subtitle">
+                Star your favorites 4–5★ to curate your Loved Books
+              </p>
+            ) : null}
             <ul id="profile-loved-books" class="compact-list">
               {lovedBooks.length > 0 ? (
-                lovedBooks.slice(0, 10).map((book) => (
-                  <li key={book.id}>
-                    <span>
-                      <strong>{book.title}</strong>{" "}
-                      <span class="muted">by {book.author || "Unknown"}</span>
-                    </span>
-                    <span>
-                      {book.rating ? "★".repeat(book.rating) : ""}
-                    </span>
-                  </li>
-                ))
+                lovedBooks.slice(0, 10).map((book) => {
+                  const stars = formatCompactStars(book.rating);
+                  const isOpening = openingBookId === book.id;
+                  return (
+                    <li key={book.id} class="compact-list-row">
+                      <button
+                        type="button"
+                        class={
+                          isOpening
+                            ? "compact-list-btn is-loading"
+                            : "compact-list-btn"
+                        }
+                        disabled={openingBookId !== null}
+                        onClick={() => void handleOpenBook(book.id, book.title)}
+                      >
+                        <span class="compact-list-main">
+                          <strong>{book.title}</strong>{" "}
+                          <span class="muted">by {book.author || "Unknown"}</span>
+                        </span>
+                        <span class="compact-list-meta">
+                          {stars ? <span class="compact-list-stars">{stars}</span> : null}
+                          <span class="compact-list-chevron" aria-hidden="true">
+                            ›
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })
               ) : (
                 <li class="muted">No rated or read books yet.</li>
               )}

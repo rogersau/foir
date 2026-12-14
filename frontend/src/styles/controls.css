@@ -350,3 +350,44 @@
   from { opacity: 0; transform: translate(-50%, -8px); }
 }
 
+/* ---------- Custom select dropdowns (Paper + Night contrast & padding) ---------- */
+
+select {
+  padding-right: 2.45rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%236f6b63' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.25 1.5L6 6.25L10.75 1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 11px 7px;
+  text-overflow: ellipsis;
+}
+
+.inline-field select {
+  padding-right: 2.25rem;
+  background-position: right 0.72rem center;
+}
+
+:where([data-theme="dark"]) select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%23c9c4b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.25 1.5L6 6.25L10.75 1.5'/%3E%3C/svg%3E");
+}
+
+/* Preserve the custom caret on focus (layout.css resets background shorthand) */
+select:where(:not(.oc-pill-select)):focus {
+  background-color: var(--page);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%233c6656' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.25 1.5L6 6.25L10.75 1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 11px 7px;
+}
+
+:where([data-theme="dark"]) select:where(:not(.oc-pill-select)):focus {
+  background-color: var(--page);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%239ac0ae' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.25 1.5L6 6.25L10.75 1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 11px 7px;
+}
+
+.inline-field select:focus {
+  background-position: right 0.72rem center;
+}
+
