@@ -3806,6 +3806,64 @@
         "summary": "Enrich Books"
       }
     },
+    "/api/books/search": {
+      "get": {
+        "description": "Search external book catalogs (title, author, ISBN, or Goodreads book URL).",
+        "operationId": "search_books_api_books_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Search Books Api Books Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Books"
+      }
+    },
     "/api/books/tags": {
       "get": {
         "description": "Return all custom shelf tags with book counts.",
@@ -4524,6 +4582,45 @@
           }
         },
         "summary": "Get Random Clipping Endpoint"
+      }
+    },
+    "/api/cover-cache": {
+      "get": {
+        "description": "Proxy and cache allowlisted external book cover images locally on disk.",
+        "operationId": "get_cached_cover_api_cover_cache_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cached Cover"
       }
     },
     "/api/epub-covers/{book_id}": {
