@@ -6,7 +6,7 @@ services:
     # Let an in-flight AI request finish instead of a 502 when redeploying.
     stop_grace_period: 60s
     ports:
-      - "8000:8000"
+      - "${FOIR_BIND_IP:-127.0.0.1}:8000:8000"
     env_file:
       - path: .env
         required: false
@@ -39,3 +39,32 @@ services:
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - foir
+
+  # Optional local HTTPS reverse proxy (Caddy + Cloudflare DNS-01) for split-horizon LAN access.
+  # Start with: docker compose --profile tls up -d --build caddy
+  # Requires TLS_DOMAIN, TLS_BIND_IP, and CLOUDFLARE_API_TOKEN (Zone:DNS:Edit) in .env.
+  caddy:
+    build: ./caddy
+    container_name: foir-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    ports:
+      - "${TLS_BIND_IP:-127.0.0.1}:80:80"
+      - "${TLS_BIND_IP:-127.0.0.1}:443:443"
+      - "${TLS_BIND_IP:-127.0.0.1}:443:443/udp"
+      - "[${TLS_BIND_IPV6:-::1}]:80:80"
+      - "[${TLS_BIND_IPV6:-::1}]:443:443"
+      - "[${TLS_BIND_IPV6:-::1}]:443:443/udp"
+    environment:
+      - TLS_DOMAIN=${TLS_DOMAIN:-}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - foir
+
+volumes:
+  caddy_data:
+  caddy_config:

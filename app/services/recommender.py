@@ -21,6 +21,7 @@ from app.models import (
     RecommendationResponse,
     TbrPickRequest,
 )
+from app.services.epub_covers import ensure_epub_cover
 from app.services.hardcover import discover_hardcover_candidates, is_hardcover_configured
 from app.services.metadata import search_catalog, verify_and_enrich_book
 from app.services.profile import build_taste_profile, format_profile_for_prompt
@@ -930,13 +931,22 @@ async def enrich_library_books(
 
     async def enrich_one(client: httpx.AsyncClient, book: dict[str, Any]) -> bool:
         async with sem:
+            # Prefer the real cover shipped inside the EPUB over any web lookup.
+            local_cover = ""
+            if not (book.get("cover_url") or "").strip():
+                local_cover = await asyncio.to_thread(ensure_epub_cover, db, book)
             meta = await verify_and_enrich_book(
                 client,
                 title=book["title"],
                 author=book["author"],
                 isbn=book.get("isbn") or "",
             )
-            if meta.get("cover_url") or meta.get("genres") or meta.get("page_count"):
+            if (
+                local_cover
+                or meta.get("cover_url")
+                or meta.get("genres")
+                or meta.get("page_count")
+            ):
                 db.apply_book_enrichment(book["id"], meta)
                 return True
             db.mark_book_enrichment_attempted(book["id"])

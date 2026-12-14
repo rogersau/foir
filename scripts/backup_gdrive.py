@@ -68,6 +68,7 @@ def _run_rclone(
     rclone_config: str | None = None,
     dry_run: bool = False,
     quiet: bool = False,
+    allow_exit_codes: Sequence[int] = (0,),
 ) -> None:
     cmd = [rclone_bin]
     if rclone_config:
@@ -80,7 +81,7 @@ def _run_rclone(
         print(f"+ {' '.join(cmd)}", flush=True)
 
     result = subprocess.run(cmd, check=False)
-    if result.returncode != 0:
+    if result.returncode not in allow_exit_codes:
         raise RuntimeError(
             f"rclone failed with exit code {result.returncode}: {' '.join(cmd)}"
         )
@@ -139,7 +140,8 @@ def run_backup(
             quiet=quiet,
         )
 
-        # 2. Prune old dated DB snapshots (never touches foir-latest.db)
+        # 2. Prune old dated DB snapshots (never touches foir-latest.db).
+        # Exit code 3 means the remote db/ directory doesn't exist yet (e.g. first --dry-run).
         if retention_days > 0:
             _run_rclone(
                 rclone_bin,
@@ -154,6 +156,7 @@ def run_backup(
                 rclone_config=rclone_config,
                 dry_run=dry_run,
                 quiet=quiet,
+                allow_exit_codes=(0, 3),
             )
 
     # 3. Back up EPUB library

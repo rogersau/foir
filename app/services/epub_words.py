@@ -166,6 +166,11 @@ _VALID_CATEGORIES = frozenset({"character", "place", "motif", "word"})
 
 # Track in-flight background LLM refinement tasks by book_id.
 _PENDING_TASKS: dict[int, asyncio.Task[Any]] = {}
+# The single in-flight unrefined-batch runner, if any. EPUB import uploads
+# one file at a time from the browser, and each request used to re-scan the
+# whole catalog looking for unrefined books; while a batch is already
+# queued, later calls return immediately instead.
+_UNREFINED_BATCH_TASK: asyncio.Task[Any] | None = None
 
 
 def _now_iso() -> str:
@@ -695,11 +700,15 @@ def schedule_book_word_analysis(db: Database, book_id: int) -> bool:
 
 def schedule_unrefined_epub_word_analyses(db: Database, *, limit: int = 20) -> int:
     """Queue background LLM refinement for EPUBs that only have local fallback stats."""
+    global _UNREFINED_BATCH_TASK
     if resolve_llm_provider(db) == "none":
         return 0
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
+        return 0
+
+    if _UNREFINED_BATCH_TASK is not None and not _UNREFINED_BATCH_TASK.done():
         return 0
 
     targets: list[int] = []
@@ -730,6 +739,7 @@ def schedule_unrefined_epub_word_analyses(db: Database, *, limit: int = 20) -> i
                     _PENDING_TASKS.pop(bid, None)
 
     task = loop.create_task(_batch_runner())
+    _UNREFINED_BATCH_TASK = task
     for bid in targets:
         _PENDING_TASKS[bid] = task
     return len(targets)

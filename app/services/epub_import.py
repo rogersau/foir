@@ -10,6 +10,7 @@ from app.config import settings
 from app.db import Database
 from app.models import ImportResult
 from app.services.ebook_library import save_epub_to_library, saved_epub_path
+from app.services.epub_covers import ensure_epub_cover
 from app.services.epub_validation import EpubValidation, validate_epub
 from app.services.matching import match_score
 from app.services.series import normalize_author
@@ -47,10 +48,10 @@ def _fallback_title_author(filename: str) -> tuple[str, str]:
 
 def _epub_metadata(
     data: bytes, filename: str
-) -> tuple[EpubValidation, str, str, str] | None:
-    validation = validate_epub(data)
+) -> tuple[EpubValidation, str, str, str]:
+    validation = validate_epub(data, strict=False)
     if not validation.valid:
-        return None
+        return validation, "", "", ""
     fallback_title, fallback_author = _fallback_title_author(filename)
     title = (validation.title or fallback_title).strip()
     author = normalize_author(validation.creator or fallback_author).strip()
@@ -125,14 +126,14 @@ def import_epub_payloads(
     notes: list[str] = []
 
     for filename, data in payloads:
-        meta = _epub_metadata(data, filename)
-        if not meta:
+        validation, title, author, isbn = _epub_metadata(data, filename)
+        if not validation.valid:
             skipped += 1
             if len(notes) < 12:
-                notes.append(f"{filename or 'file'}: not a valid EPUB, skipped.")
+                reason = validation.errors[0] if validation.errors else "not a valid EPUB"
+                notes.append(f"{filename or 'file'}: not a valid EPUB ({reason}), skipped.")
             continue
 
-        _, title, author, isbn = meta
         existing = _find_existing_book(db, title=title, author=author, isbn=isbn)
         if existing and _has_usable_epub(existing):
             skipped += 1
@@ -157,6 +158,10 @@ def import_epub_payloads(
                 author=author or book["author"],
                 fallback_filename=filename,
             )
+            try:
+                ensure_epub_cover(db, book, data)
+            except Exception:
+                pass
         except Exception as exc:
             skipped += 1
             if len(notes) < 12:
@@ -236,14 +241,14 @@ def scan_epub_folder(db: Database, *, shelf: str = "to-read") -> ImportResult:
                 notes.append(f"{rel_path}: could not read ({exc}).")
             continue
 
-        meta = _epub_metadata(data, path.name)
-        if not meta:
+        validation, title, author, isbn = _epub_metadata(data, path.name)
+        if not validation.valid:
             skipped += 1
             if len(notes) < 12:
-                notes.append(f"{rel_path}: not a valid EPUB, skipped.")
+                reason = validation.errors[0] if validation.errors else "not a valid EPUB"
+                notes.append(f"{rel_path}: not a valid EPUB ({reason}), skipped.")
             continue
 
-        _, title, author, isbn = meta
         existing = _find_existing_book(db, title=title, author=author, isbn=isbn)
         if existing and _has_usable_epub(existing):
             skipped += 1
@@ -264,6 +269,10 @@ def scan_epub_folder(db: Database, *, shelf: str = "to-read") -> ImportResult:
                 )
                 status = "imported"
             db.set_book_epub(book["id"], rel_path)
+            try:
+                ensure_epub_cover(db, book, data)
+            except Exception:
+                pass
             from app.services.epub_words import generate_initial_word_stats_sync
 
             generate_initial_word_stats_sync(db, book["id"], data)

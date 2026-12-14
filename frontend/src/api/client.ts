@@ -288,6 +288,114 @@ function appendFile(form: FormData, field: string, file: File | Blob, fallbackNa
   }
 }
 
+export interface EpubUploadProgress {
+  /** "uploading" while bytes are in flight; "processing" once sent, while the server works. */
+  phase: "uploading" | "processing";
+  loaded: number;
+  total: number;
+}
+
+export interface EpubUploadOptions {
+  onProgress?: (progress: EpubUploadProgress) => void;
+  signal?: AbortSignal;
+}
+
+function xhrError(xhr: XMLHttpRequest): ApiError {
+  const text = xhr.responseText || "";
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = text;
+  }
+  const detail =
+    parsed && typeof parsed === "object" && "detail" in parsed
+      ? (parsed as { detail: unknown }).detail
+      : null;
+  if (
+    xhr.status === 401 &&
+    shouldRedirectOn401("/api/import/epubs") &&
+    typeof window !== "undefined"
+  ) {
+    window.location.assign("/pair");
+  }
+  return new ApiError(
+    xhr.status,
+    describeDetail(detail) ?? `Request failed (${xhr.status})`,
+    detail,
+    parsed,
+  );
+}
+
+/**
+ * POST a form via XMLHttpRequest so upload progress is observable (fetch
+ * cannot report it). Used for one-EPUB-at-a-time imports so a large batch
+ * shows live progress and a single request never spans the whole batch.
+ */
+function uploadFormWithProgress<T>(
+  url: string,
+  form: FormData,
+  options: EpubUploadOptions = {},
+): Promise<T> {
+  const { onProgress, signal } = options;
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    const cleanup = (): void => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const succeed = (value: T): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAbort = (): void => {
+      xhr.abort();
+    };
+
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress) return;
+      const total = event.total || 0;
+      const loaded = event.loaded || 0;
+      const phase = total > 0 && loaded >= total ? "processing" : "uploading";
+      onProgress({ phase, loaded, total });
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const text = xhr.responseText || "";
+        if (!text) {
+          succeed({} as T);
+          return;
+        }
+        try {
+          succeed(JSON.parse(text) as T);
+        } catch {
+          succeed({} as T);
+        }
+      } else {
+        fail(xhrError(xhr));
+      }
+    };
+    xhr.onerror = () =>
+      fail(new Error("Network error while uploading. Check your connection and try again."));
+    xhr.onabort = () => fail(new DOMException("Aborted", "AbortError"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    xhr.send(form);
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Endpoint groups                                                      */
 /* ------------------------------------------------------------------ */
@@ -649,6 +757,18 @@ export const apiClient = {
       });
       form.append("shelf", shelf);
       return api<ImportResult>("/api/import/epubs", { method: "POST", body: form });
+    },
+
+    /** Upload a single EPUB with progress/cancellation (see uploadFormWithProgress). */
+    epub(
+      file: File | Blob,
+      shelf = "to-read",
+      options: EpubUploadOptions = {},
+    ): Promise<ImportResult> {
+      const form = new FormData();
+      appendFile(form, "files", file, "book.epub");
+      form.append("shelf", shelf);
+      return uploadFormWithProgress<ImportResult>("/api/import/epubs", form, options);
     },
 
     scanEpubs(shelf = "to-read"): Promise<ImportResult> {

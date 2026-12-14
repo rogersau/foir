@@ -248,3 +248,153 @@ def test_opencode_prompt_forbids_tools_and_web_search(
     prompt = str(captured["args"][-1])
     assert "Do not call tools" in prompt
     assert "web search" not in prompt.lower()
+
+
+def test_search_catalog_finds_isbn_on_goodreads_when_ol_empty_and_gb_429() -> None:
+    seen_params: dict[str, dict[str, str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "openlibrary.org":
+            seen_params["ol"] = dict(request.url.params)
+            return httpx.Response(200, json={"docs": []})
+        if request.url.host == "www.googleapis.com":
+            seen_params["gb"] = dict(request.url.params)
+            return httpx.Response(429, json={})
+        if request.url.host == "www.goodreads.com":
+            seen_params["gr"] = dict(request.url.params)
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "bookId": "243001530",
+                        "bookTitleBare": "Howlin' For You",
+                        "author": {"name": "Zoe Shae"},
+                        "bookUrl": "/book/show/243001530-howlin-for-you",
+                        "imageUrl": "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1768203028i/243001530._SY75_.jpg",
+                    }
+                ],
+            )
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    async def run() -> list[dict]:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await metadata.search_catalog("979-8987132876", limit=5, client=client)
+
+    hits = asyncio.run(run())
+    assert len(hits) == 1
+    assert hits[0]["title"] == "Howlin' For You"
+    assert hits[0]["author"] == "Zoe Shae"
+    assert hits[0]["isbn"] == "9798987132876"
+    assert hits[0]["cover_url"].endswith("/243001530.jpg")
+    assert seen_params["ol"].get("isbn") == "9798987132876"
+    assert seen_params["gb"].get("q") == "isbn:9798987132876"
+    assert seen_params["gr"].get("q") == "9798987132876"
+
+
+def test_search_catalog_runs_all_sources_even_when_ol_has_many_unrelated_hits() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "openlibrary.org" and request.url.path == "/search.json":
+            return httpx.Response(
+                200,
+                json={
+                    "docs": [
+                        {"title": f"Unrelated Album {i}", "author_name": ["Howlin' Wolf"]}
+                        for i in range(6)
+                    ]
+                },
+            )
+        if request.url.host == "www.googleapis.com":
+            return httpx.Response(429, json={})
+        if request.url.host == "www.goodreads.com":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "bookId": "243001530",
+                        "bookTitleBare": "Howlin' For You",
+                        "author": {"name": "Zoe Shae"},
+                        "bookUrl": "/book/show/243001530-howlin-for-you",
+                        "imageUrl": "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1768203028i/243001530._SY75_.jpg",
+                    }
+                ],
+            )
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    async def run() -> list[dict]:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await metadata.search_catalog("Howlin' For You", limit=5, client=client)
+
+    hits = asyncio.run(run())
+    assert hits
+    assert hits[0]["title"] == "Howlin' For You"
+    assert hits[0]["author"] == "Zoe Shae"
+
+
+def test_search_catalog_goodreads_url_parses_page_and_falls_back_on_202() -> None:
+    html_page = """
+    <html><body>
+    <script type="application/ld+json">
+    {
+      "@type": "Book",
+      "name": "Howlin&apos; For You (Lunamois, #1)",
+      "image": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1768203028i/243001530.jpg",
+      "numberOfPages": 318,
+      "isbn": "9798987132876",
+      "author": [{"@type": "Person", "name": "Zoe Shae"}]
+    }
+    </script>
+    </body></html>
+    """
+
+    def handler_ok(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/book/show/243001530-howlin-for-you"
+        return httpx.Response(200, text=html_page)
+
+    async def run_ok() -> list[dict]:
+        async with _client(httpx.MockTransport(handler_ok)) as client:
+            return await metadata.search_catalog(
+                "https://www.goodreads.com/en/book/show/243001530-howlin-for-you",
+                client=client,
+            )
+
+    hits = asyncio.run(run_ok())
+    assert len(hits) == 1
+    assert hits[0]["title"] == "Howlin' For You"
+    assert hits[0]["author"] == "Zoe Shae"
+    assert hits[0]["isbn"] == "9798987132876"
+    assert hits[0]["page_count"] == 318
+
+    def handler_202(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/book/show/"):
+            return httpx.Response(202, text="")
+        if request.url.path == "/book/auto_complete":
+            assert request.url.params.get("q") == "howlin for you"
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "bookId": "17152048",
+                        "bookTitleBare": "Howlin' For You",
+                        "author": {"name": "Someone Else"},
+                    },
+                    {
+                        "bookId": "243001530",
+                        "bookTitleBare": "Howlin' For You",
+                        "author": {"name": "Zoe Shae"},
+                        "imageUrl": "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1768203028i/243001530._SY75_.jpg",
+                    },
+                ],
+            )
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    async def run_fallback() -> list[dict]:
+        async with _client(httpx.MockTransport(handler_202)) as client:
+            return await metadata.search_catalog(
+                "https://www.goodreads.com/en/book/show/243001530-howlin-for-you",
+                client=client,
+            )
+
+    hits_fb = asyncio.run(run_fallback())
+    assert len(hits_fb) == 1
+    assert hits_fb[0]["author"] == "Zoe Shae"
+    assert hits_fb[0]["cover_url"].endswith("/243001530.jpg")

@@ -251,3 +251,37 @@ def test_word_stats_api_get_and_refresh(env, monkeypatch: pytest.MonkeyPatch):
     assert body2["stats"]["llm_refined"] is True
     assert body2["stats"]["summary"] == "Dark corridor tension."
     assert body2["stats"]["words"][0]["count"] == 5
+
+
+def test_schedule_unrefined_skips_catalog_scan_while_batch_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One-at-a-time EPUB imports must not re-scan the catalog per file."""
+    import asyncio
+
+    db = Database(db_path=tmp_path / "words.db")
+    monkeypatch.setattr(epub_words, "resolve_llm_provider", lambda _db: "gemini")
+    scans: list[int] = []
+    real_list_books = db.list_books
+
+    def counting_list_books(*args, **kwargs):
+        scans.append(1)
+        return real_list_books(*args, **kwargs)
+
+    monkeypatch.setattr(db, "list_books", counting_list_books)
+
+    async def scenario() -> int:
+        task = asyncio.create_task(asyncio.sleep(60))
+        epub_words._UNREFINED_BATCH_TASK = task
+        try:
+            return epub_words.schedule_unrefined_epub_word_analyses(db)
+        finally:
+            task.cancel()
+            epub_words._UNREFINED_BATCH_TASK = None
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    assert asyncio.run(scenario()) == 0
+    assert scans == []

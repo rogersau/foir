@@ -13,6 +13,7 @@
  * `books.css` styles the panel identically.
  */
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import apiClient, { ApiError } from "../api/client";
@@ -62,6 +63,14 @@ export interface EpubGrabPanelProps {
   compact?: boolean;
   /** Optional override for the primary grab button label (e.g. "↻ Replace EPUB"). */
   buttonLabel?: string;
+  /** Visual weight of the grab button ("accent" solid pill or quieter "outline"). */
+  buttonVariant?: "accent" | "outline";
+  /** Optional buttons rendered inline beside the grab button in the same row. */
+  leadingActions?: ComponentChildren;
+  /** Automatically trigger a grab on mount (e.g. when launched from an overflow menu). */
+  autoGrab?: boolean;
+  /** Optional callback to dismiss the panel (renders a subtle close button). */
+  onClose?: () => void;
   /** Link-only sources (Kindle Store, Libby…) rendered beside the grab button. */
   sources?: readonly SourceOption[];
 }
@@ -184,6 +193,10 @@ export function EpubGrabPanel({
   context = {},
   compact = false,
   buttonLabel,
+  buttonVariant = "accent",
+  leadingActions,
+  autoGrab = false,
+  onClose,
   sources = [],
 }: EpubGrabPanelProps) {
   const [grabbed, setGrabbed] = useState<GrabbedEpub | null>(null);
@@ -199,6 +212,7 @@ export function EpubGrabPanel({
   const objectUrlRef = useRef<string | null>(null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
+  const didAutoGrabRef = useRef(false);
 
   const grabLabel = buttonLabel || (compact ? "↓ Grab Book" : "Grab EPUB");
   const bookKey = `${book.book_id ?? book.id ?? ""}:${book.title}:${book.author}`;
@@ -223,6 +237,10 @@ export function EpubGrabPanel({
 
   useEffect(() => {
     mountedRef.current = true;
+    if (autoGrab && !didAutoGrabRef.current) {
+      didAutoGrabRef.current = true;
+      void grabNext();
+    }
     return () => {
       mountedRef.current = false;
       if (objectUrlRef.current) {
@@ -382,13 +400,19 @@ export function EpubGrabPanel({
     ? "btn btn-secondary btn-sm epub-download-btn epub-download-fallback"
     : "btn btn-secondary btn-sm epub-download-btn";
 
+  const grabButtonClass =
+    buttonVariant === "outline"
+      ? "btn btn-secondary btn-sm grab-epub-btn epub-grab-outline"
+      : "btn btn-accent btn-sm grab-epub-btn";
+
   return (
     <div class="epub-grab">
       <div class="source-actions">
+        {leadingActions}
         {grabbed ? null : (
           <button
             type="button"
-            class="btn btn-accent btn-sm grab-epub-btn"
+            class={grabButtonClass}
             disabled={busy !== null}
             aria-busy={busy !== null ? "true" : "false"}
             onClick={() => {
@@ -398,6 +422,16 @@ export function EpubGrabPanel({
             {busy === "grab" ? "Grabbing…" : grabLabel}
           </button>
         )}
+        {!grabbed && onClose ? (
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            disabled={busy !== null}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+        ) : null}
         {sources.map((source) => (
           <a
             key={`${source.source_id}:${source.file_id}:${source.url}`}
@@ -453,6 +487,16 @@ export function EpubGrabPanel({
           >
             {busy === "grab" ? "Grabbing…" : "↻ Try another"}
           </button>
+          {onClose ? (
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              disabled={busy !== null}
+              onClick={onClose}
+            >
+              Done
+            </button>
+          ) : null}
         </div>
 
         <p class={error ? "epub-grab-error" : "epub-grab-error hidden"}>

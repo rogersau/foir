@@ -20,7 +20,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import apiClient, { ApiError } from "../api/client";
+import apiClient, { ApiError, isGatewayBlip } from "../api/client";
 import type {
   ImportResult,
   PairCodeResponse,
@@ -156,10 +156,25 @@ function formatZlibStatus(status: ZlibCliStatus | null, error: string): string {
 /* ------------------------------------------------------------------ */
 
 interface ImportBannerState {
-  kind: "success" | "error";
+  kind: "success" | "info" | "error";
   title?: string;
   message: string;
   notes?: string[];
+}
+
+/** Live one-at-a-time EPUB import progress (files upload sequentially). */
+interface EpubBatchProgress {
+  total: number;
+  completed: number;
+  currentName: string;
+  currentPhase: "uploading" | "processing";
+  currentLoaded: number;
+  currentTotal: number;
+  totalBytes: number;
+  completedBytes: number;
+  imported: number;
+  linked: number;
+  skipped: number;
 }
 
 interface PageBannerState {
@@ -272,8 +287,10 @@ export function SettingsView() {
 
   const [epubShelf, setEpubShelf] = useState("to-read");
   const [epubBusy, setEpubBusy] = useState(false);
-  const [epubCount, setEpubCount] = useState(0);
+  const [epubProgress, setEpubProgress] = useState<EpubBatchProgress | null>(null);
+  const epubAbortRef = useRef<AbortController | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  const [epubBanner, setEpubBanner] = useState<ImportBannerState | null>(null);
   const epubFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [kindleBusy, setKindleBusy] = useState(false);
@@ -284,6 +301,18 @@ export function SettingsView() {
   const [generatedPair, setGeneratedPair] = useState<PairCodeResponse | null>(null);
 
   const zlibText = formatZlibStatus(zlibStatus, zlibError);
+  const epubPercent = epubProgress
+    ? epubProgress.totalBytes > 0
+      ? Math.min(
+          100,
+          Math.round(
+            ((epubProgress.completedBytes + epubProgress.currentLoaded) /
+              epubProgress.totalBytes) *
+              100,
+          ),
+        )
+      : Math.round((epubProgress.completed / Math.max(1, epubProgress.total)) * 100)
+    : 0;
   const deviceInfo = pairedDevicesInfo.value;
   const deviceError = pairedDevicesError.value;
   const devices = pairedDevices.value;
@@ -380,18 +409,51 @@ export function SettingsView() {
   }
 
   function reportEpubImport(result: ImportResult, label: string): void {
+    const imported = result.imported || 0;
     const linked = result.linked || 0;
-    setImportBanner({
-      kind: "success",
+    const skipped = result.skipped || 0;
+    const notes = result.notes || [];
+    const nothingAdded = imported === 0 && linked === 0;
+    const hasValidationFailure =
+      nothingAdded &&
+      skipped > 0 &&
+      notes.some(
+        (note) =>
+          !note.includes("already in your library") &&
+          !note.includes("already linked"),
+      );
+    const kind: ImportBannerState["kind"] = hasValidationFailure
+      ? "error"
+      : nothingAdded
+        ? "info"
+        : "success";
+    const message = `${imported} new ${
+      imported === 1 ? "book" : "books"
+    } added, ${linked} linked to existing ${
+      linked === 1 ? "book" : "books"
+    }, ${skipped} skipped`;
+    const bannerState: ImportBannerState = {
+      kind,
       title: `${label}:`,
-      message: `${result.imported} new ${
-        result.imported === 1 ? "book" : "books"
-      } added, ${linked} linked to existing ${
-        linked === 1 ? "book" : "books"
-      }, ${result.skipped} skipped`,
-      notes: result.notes,
-    });
+      message,
+      notes,
+    };
+    setImportBanner(bannerState);
+    setEpubBanner(bannerState);
+    if (hasValidationFailure) {
+      showToast(notes[0] || `${label}: ${message}`, true);
+    } else {
+      showToast(`${label}: ${message}`);
+    }
     afterImportRefresh();
+  }
+
+  function reportEpubError(err: unknown): void {
+    const message = errorMessage(err);
+    const bannerState: ImportBannerState = { kind: "error", message };
+    setImportBanner(bannerState);
+    setEpubBanner(bannerState);
+    showToast(message, true);
   }
 
   function reportImportError(err: unknown): void {
@@ -469,30 +531,169 @@ export function SettingsView() {
 
     const input = epubFileInputRef.current;
     const files = input?.files ? Array.from(input.files) : [];
-    if (!files.length) return;
+    if (!files.length) {
+      showToast("Choose one or more .epub files first.", true);
+      return;
+    }
+
+    // Upload one file at a time: a single giant request for dozens of books
+    // gives no feedback until everything is done (and can hit size/time
+    // limits at a proxy). One-by-one shows live progress, isolates a bad
+    // file, and can be cancelled keeping whatever already imported.
+    const controller = new AbortController();
+    epubAbortRef.current = controller;
+    const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0);
+    const aggregate: ImportResult = {
+      source: "epub-upload",
+      imported: 0,
+      updated: 0,
+      skipped: 0,
+      total_seen: 0,
+      linked: 0,
+      sample_titles: [],
+      notes: [],
+    };
+    let omittedNotes = 0;
+    const addNote = (note: string): void => {
+      if (aggregate.notes.length < 12) {
+        aggregate.notes.push(note);
+      } else {
+        omittedNotes += 1;
+      }
+    };
+    const progress: EpubBatchProgress = {
+      total: files.length,
+      completed: 0,
+      currentName: "",
+      currentPhase: "uploading",
+      currentLoaded: 0,
+      currentTotal: 0,
+      totalBytes,
+      completedBytes: 0,
+      imported: 0,
+      linked: 0,
+      skipped: 0,
+    };
 
     setEpubBusy(true);
-    setEpubCount(files.length);
+    setEpubProgress({ ...progress });
+    setEpubBanner(null);
+    let cancelled = false;
     try {
-      const result = await apiClient.imports.epubs(files, epubShelf);
-      reportEpubImport(result, "EPUB import complete");
+      for (const file of files) {
+        if (controller.signal.aborted) {
+          cancelled = true;
+          break;
+        }
+        progress.currentName = file.name;
+        progress.currentPhase = "uploading";
+        progress.currentLoaded = 0;
+        progress.currentTotal = file.size || 0;
+        setEpubProgress({ ...progress });
+
+        let result: ImportResult | null = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            result = await apiClient.imports.epub(file, epubShelf, {
+              signal: controller.signal,
+              onProgress: (upload) => {
+                progress.currentPhase = upload.phase;
+                progress.currentLoaded = upload.loaded;
+                progress.currentTotal = upload.total || file.size || 0;
+                setEpubProgress({ ...progress });
+              },
+            });
+            break;
+          } catch (err) {
+            if (controller.signal.aborted) {
+              cancelled = true;
+              break;
+            }
+            const retryable = isGatewayBlip(err) || !(err instanceof ApiError);
+            if (attempt === 0 && retryable) {
+              progress.currentPhase = "uploading";
+              progress.currentLoaded = 0;
+              setEpubProgress({ ...progress });
+              await new Promise<void>((resolve) => {
+                setTimeout(resolve, 1500);
+              });
+              continue;
+            }
+            aggregate.skipped += 1;
+            aggregate.total_seen += 1;
+            addNote(`${file.name || "file"}: ${errorMessage(err)}`);
+            result = null;
+            break;
+          }
+        }
+        if (cancelled) break;
+
+        if (result) {
+          aggregate.imported += result.imported || 0;
+          aggregate.updated += result.updated || 0;
+          aggregate.linked += result.linked || 0;
+          aggregate.skipped += result.skipped || 0;
+          aggregate.total_seen += result.total_seen || 1;
+          for (const title of result.sample_titles || []) {
+            if (aggregate.sample_titles.length < 8) aggregate.sample_titles.push(title);
+          }
+          for (const note of result.notes || []) addNote(note);
+        }
+        progress.completed += 1;
+        progress.completedBytes += file.size || 0;
+        progress.currentLoaded = 0;
+        progress.imported = aggregate.imported;
+        progress.linked = aggregate.linked;
+        progress.skipped = aggregate.skipped;
+        setEpubProgress({ ...progress });
+      }
+
+      if (omittedNotes > 0) {
+        aggregate.notes.push(`…and ${omittedNotes} more skipped files.`);
+      }
+      if (cancelled) {
+        if (aggregate.total_seen > 0 || progress.completed > 0) {
+          aggregate.notes.push(
+            `Stopped after ${progress.completed} of ${files.length} files. ` +
+              "Books already imported were kept — choose the rest again to continue.",
+          );
+          reportEpubImport(aggregate, "EPUB import stopped");
+        } else {
+          const bannerState: ImportBannerState = {
+            kind: "info",
+            message: "Import cancelled — no files were imported.",
+          };
+          setImportBanner(bannerState);
+          setEpubBanner(bannerState);
+          showToast("EPUB import cancelled — no files were imported.");
+        }
+      } else {
+        reportEpubImport(aggregate, "EPUB import complete");
+      }
       if (input) input.value = "";
     } catch (err) {
-      reportImportError(err);
+      if (aggregate.total_seen > 0 || progress.completed > 0) {
+        addNote(errorMessage(err));
+        reportEpubImport(aggregate, "EPUB import stopped");
+      } else {
+        reportEpubError(err);
+      }
     } finally {
+      epubAbortRef.current = null;
       setEpubBusy(false);
-      setEpubCount(0);
+      setEpubProgress(null);
     }
   }
 
   async function handleScanEpubs(): Promise<void> {
     if (scanBusy) return;
     setScanBusy(true);
+    setEpubBanner(null);
     try {
       const result = await apiClient.imports.scanEpubs(epubShelf);
       reportEpubImport(result, "Books folder scanned");
     } catch (err) {
-      reportImportError(err);
+      reportEpubError(err);
     } finally {
       setScanBusy(false);
     }
@@ -1107,10 +1308,11 @@ export function SettingsView() {
               <div class="card-badge">EPUB Library · Files Kept</div>
               <h3>Import Your EPUBs</h3>
               <p class="muted">
-                Select all your DRM-free EPUBs at once. FOIR reads each book's
-                title, author, and ISBN: known books are linked to their existing
-                shelf entry, new books are added automatically, and every valid
-                file is kept in <code>./books</code>.
+                Select all your DRM-free EPUBs at once — they're uploaded one at a
+                time so you can watch progress and stop partway. FOIR reads each
+                book's title, author, and ISBN: known books are linked to their
+                existing shelf entry, new books are added automatically, and every
+                valid file is kept in <code>./books</code>.
               </p>
               <form
                 id="epub-library-import-form"
@@ -1139,10 +1341,57 @@ export function SettingsView() {
                 </select>
                 <button type="submit" class="btn btn-primary" disabled={epubBusy}>
                   {epubBusy
-                    ? `Importing ${epubCount} EPUB${epubCount === 1 ? "" : "s"}…`
+                    ? epubProgress
+                      ? `Importing ${epubProgress.completed} of ${epubProgress.total}…`
+                      : "Importing…"
                     : "Import EPUBs"}
                 </button>
               </form>
+              {epubBusy && epubProgress ? (
+                <div class="epub-import-progress" aria-live="polite">
+                  <progress
+                    class="epub-progress-bar"
+                    value={epubPercent}
+                    max={100}
+                    aria-label={`Importing ${epubProgress.completed} of ${epubProgress.total} EPUBs (${epubPercent}%)`}
+                  />
+                  <div class="epub-progress-status">
+                    {epubProgress.currentPhase === "processing"
+                      ? "Reading"
+                      : "Uploading"}{" "}
+                    {epubProgress.completed + 1} of {epubProgress.total}
+                    {epubProgress.currentName ? (
+                      <>
+                        {" "}
+                        — <strong>{epubProgress.currentName}</strong>
+                      </>
+                    ) : null}
+                    {epubProgress.currentPhase === "processing"
+                      ? " (uploaded — FOIR is reading it now)"
+                      : epubPercent > 0
+                        ? ` · ${epubPercent}%`
+                        : ""}
+                    {(epubProgress.imported > 0 ||
+                      epubProgress.linked > 0 ||
+                      epubProgress.skipped > 0) && (
+                      <>
+                        {" "}
+                        · {epubProgress.imported} added, {epubProgress.linked} linked,{" "}
+                        {epubProgress.skipped} skipped so far
+                      </>
+                    )}
+                  </div>
+                  <div class="epub-progress-actions">
+                    <button
+                      type="button"
+                      class="btn btn-secondary"
+                      onClick={() => epubAbortRef.current?.abort()}
+                    >
+                      Stop here (keep books imported so far)
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               <p class="small muted">
                 Already copied them into the <code>./books</code> folder?{" "}
                 <button
@@ -1156,6 +1405,23 @@ export function SettingsView() {
                 </button>{" "}
                 (files stay where they are).
               </p>
+              {epubBanner ? (
+                <div
+                  id="epub-import-banner"
+                  class={`banner banner-${epubBanner.kind}`}
+                  aria-live="polite"
+                >
+                  {epubBanner.title ? <strong>{epubBanner.title}</strong> : null}
+                  {epubBanner.title ? " " : null}
+                  {epubBanner.message}
+                  {epubBanner.notes && epubBanner.notes.length > 0 ? (
+                    <>
+                      <br />
+                      <span class="small">{epubBanner.notes.join(" ")}</span>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <div class="card import-card">
@@ -1173,7 +1439,6 @@ export function SettingsView() {
                   ref={kindleFileInputRef}
                   type="file"
                   name="file"
-                  accept=".epub"
                   required
                 />
                 <button type="submit" class="btn btn-accent" disabled={kindleBusy}>

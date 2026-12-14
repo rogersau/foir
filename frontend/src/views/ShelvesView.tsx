@@ -236,6 +236,8 @@ interface ShelfBookCardProps {
 }
 
 function ShelfBookCard({ book }: ShelfBookCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [replaceEpubOpen, setReplaceEpubOpen] = useState(false);
   const [seriesEditOpen, setSeriesEditOpen] = useState(false);
   const [coverEditOpen, setCoverEditOpen] = useState(false);
   const [seriesNameDraft, setSeriesNameDraft] = useState(book.series_name || "");
@@ -258,7 +260,25 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
   const [revertBusy, setRevertBusy] = useState(false);
   const [seriesSaving, setSeriesSaving] = useState(false);
 
-  const shelfOnScreen = currentShelf.value;
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (event: MouseEvent): void => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
 
   /* Re-sync the inline series editor after a reload replaces the book row. */
   useEffect(() => {
@@ -550,16 +570,33 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
     </span>
   ));
 
-  const detailBadgeClass = hasNotesOrBespoke ? "series-badge" : "series-badge series-badge-empty";
-  const seriesBadgeClass = book.series_name
-    ? "series-badge edit-series-trigger"
-    : "series-badge series-badge-empty edit-series-trigger";
-  const coverBadgeClass = hasCustomCover
-    ? "series-badge custom-cover-trigger"
-    : "series-badge series-badge-empty custom-cover-trigger";
+  const epubGrabBook = {
+    title: book.title,
+    author: book.author,
+    isbn: book.isbn,
+    published_year: book.published_year,
+    page_count: book.page_count,
+    cover_url: book.cover_url,
+    series_name: book.series_name,
+    series_position: book.series_position,
+    series_id: book.series_id,
+    book_id: book.id,
+  };
+
+  const epubGrabContext = {
+    bookId: book.id,
+    onSaved: ({ filename }: { filename: string }) => {
+      updateBookInState({
+        ...book,
+        has_epub: true,
+        epub_filename: filename || book.epub_filename,
+      });
+      void refreshHeaderStats();
+    },
+  };
 
   return (
-    <div class="shelf-card" data-book-id={book.id}>
+    <div class={menuOpen ? "shelf-card menu-open" : "shelf-card"} data-book-id={book.id}>
       <div class="shelf-card-main">
         <BookCover
           title={book.title}
@@ -576,351 +613,405 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
 
         <div class="shelf-card-info">
           <div class="shelf-card-head">
-            <div>
+            <div class="shelf-card-title-block">
+              {book.series_name ? (
+                <button
+                  type="button"
+                  class="shelf-series-eyebrow edit-series-trigger"
+                  title="Edit series"
+                  onClick={() => {
+                    setCoverEditOpen(false);
+                    setSeriesEditOpen((open) => !open);
+                  }}
+                >
+                  {book.series_name}
+                  {posText ? ` · ${posText}` : ""}
+                </button>
+              ) : null}
               <h3
                 class="shelf-title-clickable"
-                style={{ fontSize: "1.12rem", lineHeight: "1.25" }}
                 onClick={() => openBookDetail(book)}
               >
                 {book.title}
               </h3>
               <div class="rec-author">{book.author || "Unknown author"}</div>
-              <div class="shelf-card-badges">
-                <button
-                  type="button"
-                  class={detailBadgeClass}
-                  title="Rate (half-stars, chillis, tears) & add personal notes"
-                  onClick={() => openBookDetail(book)}
-                >
-                  ✎ {hasNotesOrBespoke ? "Review & Notes" : "Rate & Notes"}
-                </button>
-                <button
-                  type="button"
-                  class={seriesBadgeClass}
-                  title="Edit series"
-                  onClick={() => setSeriesEditOpen((open) => !open)}
-                >
-                  {book.series_name
-                    ? `${book.series_name}${posText ? ` · ${posText}` : ""}`
-                    : "+ Series"}
-                </button>
-                <button
-                  type="button"
-                  class={coverBadgeClass}
-                  title="Generate custom book cover (updates EPUB too)"
-                  onClick={() => setCoverEditOpen((open) => !open)}
-                >
-                  {hasCustomCover ? "✦ Custom Cover" : "↻ Cover"}
-                </button>
-                {book.has_epub ? (
-                  <a
-                    class="series-badge epub-badge"
-                    href={`/api/books/${book.id}/epub`}
-                    download={book.epub_filename || ""}
-                    title={
-                      book.epub_filename
-                        ? `Download saved EPUB: ${book.epub_filename}`
-                        : "Download saved EPUB"
-                    }
-                  >
-                    ✓ EPUB
-                  </a>
-                ) : null}
-                {book.has_epub ? (
-                  <button
-                    type="button"
-                    class="series-badge open-words-trigger"
-                    title="View most mentioned words in this EPUB"
-                    onClick={() => openBookDetail(book, { scrollTo: "words" })}
-                  >
-                    ✦ Words
-                  </button>
-                ) : null}
-                {book.has_epub && shelfOnScreen === "downloaded" ? (
-                  <button
-                    type="button"
-                    class="series-badge series-badge-empty epub-remove-btn"
-                    title="Remove the saved EPUB file (keeps the book on its shelf)"
-                    disabled={removingEpub}
-                    onClick={() => void handleRemoveEpub()}
-                  >
-                    × File
-                  </button>
-                ) : null}
-              </div>
             </div>
-            <button
-              type="button"
-              class="icon-btn delete-book-btn"
-              title="Remove"
-              disabled={deleting}
-              onClick={() => void handleDelete()}
-            >
-              ×
-            </button>
-          </div>
 
-          {/* Inline series editor (`wireShelfBookCards` .series-edit-row) */}
-          <div
-            class={seriesEditOpen ? "series-edit-row" : "series-edit-row hidden"}
-            data-edit-for={book.id}
-          >
-            <input
-              type="text"
-              class="series-edit-name"
-              value={seriesNameDraft}
-              placeholder="Series name"
-              onInput={(event) => setSeriesNameDraft(event.currentTarget.value)}
-            />
-            <input
-              type="number"
-              step="0.5"
-              min="0"
-              class="series-edit-pos"
-              value={seriesPosDraft}
-              placeholder="#"
-              onInput={(event) => setSeriesPosDraft(event.currentTarget.value)}
-            />
-            <button
-              type="button"
-              class="btn btn-primary btn-sm series-edit-save"
-              data-id={book.id}
-              disabled={seriesSaving}
-              onClick={() => void handleSeriesSave()}
-            >
-              {seriesSaving ? "Saving…" : "Save"}
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm series-edit-cancel"
-              data-id={book.id}
-              onClick={() => setSeriesEditOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-
-          {/* Inline custom-cover editor (`wireShelfBookCards` .cover-edit-row) */}
-          <div
-            class={coverEditOpen ? "cover-edit-row" : "cover-edit-row hidden"}
-            data-cover-edit-for={book.id}
-          >
-            <div class="cover-edit-controls">
-              <select
-                class="cover-edit-style"
-                aria-label="Cover style preset"
-                value={coverStyle}
-                onChange={(event) => setCoverStyle(event.currentTarget.value)}
-              >
-                {COVER_STYLE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <div class="cover-ref-wrap">
-                <select
-                  class="cover-edit-ref"
-                  aria-label="Copy style from another book"
-                  value={coverRefId}
-                  onChange={(event) => {
-                    const select = event.currentTarget;
-                    const option = select.selectedOptions[0];
-                    setCoverRefId(select.value);
-                    setCoverRefUrl(option ? option.getAttribute("data-cover") || "" : "");
-                  }}
-                >
-                  <option value="">Copy style from a book…</option>
-                  {coverRefGroups.map((group) => (
-                    <optgroup key={group.label} label={group.label}>
-                      {group.books.map((candidate) => (
-                        <option
-                          key={candidate.id}
-                          value={candidate.id}
-                          data-cover={candidate.cover_url}
-                        >
-                          {candidate.author
-                            ? `${candidate.title} — ${candidate.author}`
-                            : candidate.title}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <img
-                  class={coverRefUrl ? "cover-ref-thumb" : "cover-ref-thumb hidden"}
-                  src={coverRefUrl || undefined}
-                  alt=""
-                />
-              </div>
-              <input
-                type="text"
-                class="cover-edit-hint"
-                placeholder="Optional details (e.g. snowy forest, silver crown)"
-                value={coverHint}
-                onInput={(event) => setCoverHint(event.currentTarget.value)}
-              />
-            </div>
-            <div class="cover-edit-actions">
+            <div class="shelf-menu-wrap" ref={menuWrapRef}>
               <button
                 type="button"
-                class="btn btn-primary btn-sm cover-edit-generate"
-                data-id={book.id}
-                disabled={coverBusy}
-                onClick={() => void handleGenerateCover()}
+                class="icon-btn shelf-menu-trigger"
+                title="More actions"
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen ? "true" : "false"}
+                onClick={() => setMenuOpen((open) => !open)}
               >
-                {coverBusy ? "Generating…" : "✦ Generate Cover"}
+                ⋯
               </button>
-              {hasCustomCover ? (
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm cover-edit-revert"
-                  data-id={book.id}
-                  disabled={revertBusy}
-                  onClick={() => void handleRevertCover()}
-                >
-                  {revertBusy ? "Reverting…" : "Revert"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm cover-edit-cancel"
-                data-id={book.id}
-                onClick={() => setCoverEditOpen(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-
-          <div class="row-between" style={{ marginTop: "0.5rem" }}>
-            <div class="stars">
-              {[1, 2, 3, 4, 5].map((n) => {
-                let starClass = "star-btn";
-                if (ratingVal >= n) starClass += " filled";
-                else if (ratingVal >= n - 0.5) starClass += " half";
-                return (
+              {menuOpen ? (
+                <div class="shelf-menu" role="menu">
                   <button
-                    key={n}
                     type="button"
-                    class={starClass}
-                    data-book-id={book.id}
-                    data-rating={n}
-                    title={`Rate ${n} stars (tap again for half-star)`}
-                    disabled={ratingBusy}
-                    onClick={() => void handleRate(n)}
+                    role="menuitem"
+                    class="shelf-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      openBookDetail(book);
+                    }}
                   >
-                    ★
+                    <span class="shelf-menu-icon" aria-hidden="true">✎</span>
+                    <span>{hasNotesOrBespoke ? "Review & Notes" : "Rate & Notes"}</span>
                   </button>
-                );
-              })}
-              {ratingVal > 0 && !Number.isInteger(ratingVal) ? (
-                <span class="rating-num-badge">{ratingVal}</span>
+                  {book.has_epub ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="shelf-menu-item open-words-trigger"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        openBookDetail(book, { scrollTo: "words" });
+                      }}
+                    >
+                      <span class="shelf-menu-icon" aria-hidden="true">✦</span>
+                      <span>Word Stats</span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="shelf-menu-item custom-cover-trigger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSeriesEditOpen(false);
+                      setCoverEditOpen((open) => !open);
+                    }}
+                  >
+                    <span class="shelf-menu-icon" aria-hidden="true">
+                      {hasCustomCover ? "✦" : "↻"}
+                    </span>
+                    <span>{hasCustomCover ? "Edit Custom Cover" : "Custom Cover"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="shelf-menu-item edit-series-trigger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setCoverEditOpen(false);
+                      setSeriesEditOpen((open) => !open);
+                    }}
+                  >
+                    <span class="shelf-menu-icon" aria-hidden="true">#</span>
+                    <span>{book.series_name ? "Edit Series" : "Add to Series"}</span>
+                  </button>
+
+                  <div class="shelf-menu-sep" role="separator" />
+
+                  {book.has_epub ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="shelf-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setReplaceEpubOpen(true);
+                      }}
+                    >
+                      <span class="shelf-menu-icon" aria-hidden="true">↻</span>
+                      <span>Replace EPUB</span>
+                    </button>
+                  ) : null}
+                  {book.has_epub ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="shelf-menu-item shelf-menu-danger epub-remove-btn"
+                      disabled={removingEpub}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleRemoveEpub();
+                      }}
+                    >
+                      <span class="shelf-menu-icon" aria-hidden="true">×</span>
+                      <span>Remove EPUB File</span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="shelf-menu-item shelf-menu-danger delete-book-btn"
+                    disabled={deleting}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void handleDelete();
+                    }}
+                  >
+                    <span class="shelf-menu-icon" aria-hidden="true">×</span>
+                    <span>Remove from Shelf</span>
+                  </button>
+                </div>
               ) : null}
             </div>
-
-            <select
-              class="shelf-select"
-              data-id={book.id}
-              value={book.shelf}
-              disabled={shelfBusy}
-              onChange={(event) => void handleShelfChange(event.currentTarget.value)}
-            >
-              {SHELF_DROPDOWN_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
           </div>
 
-          {bespokeBits.length || customTagPills.length ? (
-            <div class="shelf-bespoke-row">
-              {bespokeBits}
-              {customTagPills}
-            </div>
-          ) : null}
-
-          {book.notes ? (
-            <div
-              class="shelf-note-preview"
-              title="Click to read or edit notes"
-              onClick={() => openBookDetail(book)}
-            >
-              “{book.notes}”
+          {book.genres && book.genres.length ? (
+            <div class="shelf-genres-inline">
+              {book.genres.slice(0, 3).join(" · ")}
             </div>
           ) : null}
         </div>
       </div>
 
-      {book.genres && book.genres.length ? (
-        <div class="pill-list">
-          {book.genres.slice(0, 4).map((genre, index) => (
-            <span key={`${genre}-${index}`} class="mini-pill">
-              {genre}
-            </span>
-          ))}
+      {/* Inline series editor (full-width) */}
+      {seriesEditOpen ? (
+        <div class="series-edit-row" data-edit-for={book.id}>
+          <input
+            type="text"
+            class="series-edit-name"
+            value={seriesNameDraft}
+            placeholder="Series name"
+            onInput={(event) => setSeriesNameDraft(event.currentTarget.value)}
+          />
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            class="series-edit-pos"
+            value={seriesPosDraft}
+            placeholder="#"
+            onInput={(event) => setSeriesPosDraft(event.currentTarget.value)}
+          />
+          <button
+            type="button"
+            class="btn btn-primary btn-sm series-edit-save"
+            data-id={book.id}
+            disabled={seriesSaving}
+            onClick={() => void handleSeriesSave()}
+          >
+            {seriesSaving ? "Saving…" : "Save"}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm series-edit-cancel"
+            data-id={book.id}
+            onClick={() => setSeriesEditOpen(false)}
+          >
+            Cancel
+          </button>
         </div>
       ) : null}
 
-      {book.description ? (
-        <details class="shelf-blurb">
-          <summary>Blurb</summary>
-          <p>{book.description}</p>
-        </details>
-      ) : null}
-
-      <div class="epub-grab">
-        <div class="row-between">
-          <span class="small muted">{metaBits}</span>
-          {book.has_epub ? (
-            <div class="source-actions">
-              <a
-                class="btn btn-accent btn-sm"
-                href={`/api/books/${book.id}/epub`}
-                download={book.epub_filename || ""}
+      {/* Inline custom-cover editor (full-width) */}
+      {coverEditOpen ? (
+        <div class="cover-edit-row" data-cover-edit-for={book.id}>
+          <div class="cover-edit-controls">
+            <select
+              class="cover-edit-style"
+              aria-label="Cover style preset"
+              value={coverStyle}
+              onChange={(event) => setCoverStyle(event.currentTarget.value)}
+            >
+              {COVER_STYLE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <div class="cover-ref-wrap">
+              <select
+                class="cover-edit-ref"
+                aria-label="Copy style from another book"
+                value={coverRefId}
+                onChange={(event) => {
+                  const select = event.currentTarget;
+                  const option = select.selectedOptions[0];
+                  setCoverRefId(select.value);
+                  setCoverRefUrl(option ? option.getAttribute("data-cover") || "" : "");
+                }}
               >
-                ↓ Download EPUB
-              </a>
+                <option value="">Copy style from a book…</option>
+                {coverRefGroups.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.books.map((candidate) => (
+                      <option
+                        key={candidate.id}
+                        value={candidate.id}
+                        data-cover={candidate.cover_url}
+                      >
+                        {candidate.author
+                          ? `${candidate.title} — ${candidate.author}`
+                          : candidate.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <img
+                class={coverRefUrl ? "cover-ref-thumb" : "cover-ref-thumb hidden"}
+                src={coverRefUrl || undefined}
+                alt=""
+              />
+            </div>
+            <input
+              type="text"
+              class="cover-edit-hint"
+              placeholder="Optional details (e.g. snowy forest, silver crown)"
+              value={coverHint}
+              onInput={(event) => setCoverHint(event.currentTarget.value)}
+            />
+          </div>
+          <div class="cover-edit-actions">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm cover-edit-generate"
+              data-id={book.id}
+              disabled={coverBusy}
+              onClick={() => void handleGenerateCover()}
+            >
+              {coverBusy ? "Generating…" : "✦ Generate Cover"}
+            </button>
+            {hasCustomCover ? (
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn btn-secondary btn-sm cover-edit-revert"
+                data-id={book.id}
+                disabled={revertBusy}
+                onClick={() => void handleRevertCover()}
+              >
+                {revertBusy ? "Reverting…" : "Revert"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm cover-edit-cancel"
+              data-id={book.id}
+              onClick={() => setCoverEditOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div class="shelf-card-controls">
+        <div class="stars">
+          {[1, 2, 3, 4, 5].map((n) => {
+            let starClass = "star-btn";
+            if (ratingVal >= n) starClass += " filled";
+            else if (ratingVal >= n - 0.5) starClass += " half";
+            return (
+              <button
+                key={n}
+                type="button"
+                class={starClass}
+                data-book-id={book.id}
+                data-rating={n}
+                title={`Rate ${n} stars (tap again for half-star)`}
+                disabled={ratingBusy}
+                onClick={() => void handleRate(n)}
+              >
+                ★
+              </button>
+            );
+          })}
+          {ratingVal > 0 && !Number.isInteger(ratingVal) ? (
+            <span class="rating-num-badge">{ratingVal}</span>
+          ) : null}
+        </div>
+
+        <select
+          class="shelf-select"
+          data-id={book.id}
+          value={book.shelf}
+          disabled={shelfBusy}
+          onChange={(event) => void handleShelfChange(event.currentTarget.value)}
+        >
+          {SHELF_DROPDOWN_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {bespokeBits.length || customTagPills.length ? (
+        <div class="shelf-bespoke-row">
+          {bespokeBits}
+          {customTagPills}
+        </div>
+      ) : null}
+
+      {book.notes ? (
+        <div
+          class="shelf-note-preview"
+          title="Click to read or edit notes"
+          onClick={() => openBookDetail(book)}
+        >
+          “{book.notes}”
+        </div>
+      ) : null}
+
+      {book.description || metaBits ? (
+        <div class="shelf-card-meta-row">
+          {book.description ? (
+            <details class="shelf-blurb">
+              <summary>Blurb</summary>
+              <p>{book.description}</p>
+            </details>
+          ) : (
+            <span />
+          )}
+          {metaBits ? <span class="shelf-meta-mono">{metaBits}</span> : null}
+        </div>
+      ) : null}
+
+      <div class="shelf-card-footer">
+        {book.has_epub ? (
+          <>
+            <div class="shelf-footer-actions">
+              <button
+                type="button"
+                class="btn btn-accent btn-sm shelf-footer-primary"
                 disabled={sendingKindle}
                 onClick={() => void handleSendKindle()}
               >
                 {sendingKindle ? "Sending…" : "Send to Kindle →"}
               </button>
+              <a
+                class="btn btn-secondary btn-sm shelf-footer-secondary"
+                href={`/api/books/${book.id}/epub`}
+                download={book.epub_filename || ""}
+                title={
+                  book.epub_filename
+                    ? `Download saved EPUB: ${book.epub_filename}`
+                    : "Download saved EPUB"
+                }
+              >
+                ↓ EPUB
+              </a>
             </div>
-          ) : null}
-        </div>
-
-        <EpubGrabPanel
-          compact
-          buttonLabel={book.has_epub ? "↻ Replace EPUB" : "↓ Grab Book"}
-          book={{
-            title: book.title,
-            author: book.author,
-            isbn: book.isbn,
-            published_year: book.published_year,
-            page_count: book.page_count,
-            cover_url: book.cover_url,
-            series_name: book.series_name,
-            series_position: book.series_position,
-            series_id: book.series_id,
-            book_id: book.id,
-          }}
-          context={{
-            bookId: book.id,
-            onSaved: ({ filename }) => {
-              updateBookInState({
-                ...book,
-                has_epub: true,
-                epub_filename: filename || book.epub_filename,
-              });
-              void refreshHeaderStats();
-            },
-          }}
-        />
+            {replaceEpubOpen ? (
+              <div class="shelf-replace-drawer">
+                <EpubGrabPanel
+                  compact
+                  autoGrab
+                  buttonLabel="↻ Replace EPUB"
+                  onClose={() => setReplaceEpubOpen(false)}
+                  book={epubGrabBook}
+                  context={epubGrabContext}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <EpubGrabPanel
+            compact
+            buttonLabel="↓ Grab Book"
+            book={epubGrabBook}
+            context={epubGrabContext}
+          />
+        )}
       </div>
     </div>
   );
@@ -930,6 +1021,12 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
 /* Missing / next series books                                          */
 /* ------------------------------------------------------------------ */
 
+function isSeriesNovella(book: SeriesMissingBook): boolean {
+  const pos = book.position;
+  if (pos === null || pos === undefined) return false;
+  return !Number.isInteger(pos) || pos < 1;
+}
+
 interface MissingSeriesBookCardProps {
   book: SeriesMissingBook;
   index: number;
@@ -937,7 +1034,7 @@ interface MissingSeriesBookCardProps {
   seriesId: number | null;
 }
 
-function MissingSeriesBookCard({
+function MissingSeriesBookRow({
   book,
   index,
   seriesName,
@@ -946,6 +1043,7 @@ function MissingSeriesBookCard({
   const [adding, setAdding] = useState(false);
 
   const pos = formatSeriesPos(book.position) || "Book";
+  const novella = isSeriesNovella(book);
   const meta = [
     book.published_year || "",
     book.page_count ? `${book.page_count}p` : "",
@@ -964,32 +1062,37 @@ function MissingSeriesBookCard({
     }
   };
 
+  const tbrButton = (
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm shelf-footer-secondary add-missing-tbr-btn"
+      data-missing-idx={index}
+      disabled={adding}
+      onClick={() => void handleAdd()}
+    >
+      {adding ? "Adding…" : "+ TBR"}
+    </button>
+  );
+
   return (
-    <div class="series-missing-card" data-missing-idx={index}>
-      <div class="series-missing-top">
-        <div>
-          <div class="small muted">
-            {pos}
-            {meta ? ` · ${meta}` : ""}
-          </div>
-          <strong>{book.title}</strong>
-        </div>
+    <div
+      class={novella ? "series-ledger-row is-novella" : "series-ledger-row"}
+      data-missing-idx={index}
+    >
+      <span class="series-ledger-pos">{pos}</span>
+      <div class="series-ledger-main">
+        <span class="series-ledger-title">{book.title}</span>
+        {meta ? <span class="series-ledger-meta">{meta}</span> : null}
       </div>
-      <div class="epub-grab">
-        <div class="series-next-actions">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm add-missing-tbr-btn"
-            data-missing-idx={index}
-            disabled={adding}
-            onClick={() => void handleAdd()}
-          >
-            {adding ? "Adding…" : "+ Add to TBR"}
-          </button>
-        </div>
-        {book.upcoming ? null : (
+      <div class="series-ledger-actions">
+        {book.upcoming ? (
+          tbrButton
+        ) : (
           <EpubGrabPanel
             compact
+            buttonVariant="outline"
+            buttonLabel="↓ Grab"
+            leadingActions={tbrButton}
             book={{
               title: book.title,
               author: book.author,
@@ -1012,22 +1115,30 @@ interface MissingBooksListProps {
   missing: readonly SeriesMissingBook[];
   seriesName: string;
   seriesId: number | null;
+  hideNovellas: boolean;
 }
 
-function MissingBooksList({ missing, seriesName, seriesId }: MissingBooksListProps) {
+function MissingBooksList({
+  missing,
+  seriesName,
+  seriesId,
+  hideNovellas,
+}: MissingBooksListProps) {
   if (!missing.length) {
     return (
-      <p class="small muted">
+      <p class="small muted series-ledger-empty">
         You have all known books in this series on your shelves!
       </p>
     );
   }
 
+  const visible = hideNovellas ? missing.filter((book) => !isSeriesNovella(book)) : missing;
+
   return (
-    <div class="series-missing-list">
-      {missing.map((book, index) => (
-        <MissingSeriesBookCard
-          key={`${book.title}-${index}`}
+    <div class="series-ledger">
+      {visible.map((book, index) => (
+        <MissingSeriesBookRow
+          key={`${book.title}-${book.position ?? index}`}
           book={book}
           index={index}
           seriesName={seriesName}
@@ -1083,7 +1194,13 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const [artBusy, setArtBusy] = useState(false);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [addingNext, setAddingNext] = useState(false);
+  const [missingOpen, setMissingOpen] = useState(false);
+  const [hideNovellas, setHideNovellas] = useState(true);
   const autoCatalogRef = useRef(false);
+
+  const novellaCount = missingBooks.filter((book) => isSeriesNovella(book)).length;
+  const mainMissingCount = missingBooks.length - novellaCount;
+  const effectiveHideNovellas = hideNovellas && mainMissingCount > 0 && novellaCount > 0;
 
   /* Lazy-load the Hardcover catalog the first time a group is opened. */
   useEffect(() => {
@@ -1113,6 +1230,7 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const handleFetchCatalog = async (): Promise<void> => {
     if (catalogBusy) return;
     setCatalogBusy(true);
+    setMissingOpen(true);
     try {
       await loadSeriesCatalog(group.series_name, { seriesId, key: group.key });
     } finally {
@@ -1175,10 +1293,10 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const nextPos = nextBook ? formatSeriesPos(nextBook.position) : "";
   const catalogButtonLabel =
     catalogBusy || catalogLoading
-      ? "Checking series…"
+      ? "Checking…"
       : hasCatalog
-        ? "↻ Refresh Series List"
-        : "✦ Check Missing / Next Books";
+        ? "↻ Refresh"
+        : "✦ Check Series";
 
   const seriesHeaderInfo = (
     <>
@@ -1270,26 +1388,27 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
             <span class="series-next-tag">
               {nextBook.in_library ? "Next on TBR" : "Next in Series"}
             </span>
-            <strong>{nextBook.title}</strong>
-            {nextPos ? <span class="small muted">{nextPos}</span> : null}
+            <strong class="series-next-title">{nextBook.title}</strong>
+            {nextPos ? <span class="series-next-pos">{nextPos}</span> : null}
           </div>
-          <div class="epub-grab">
-            <div class="series-next-actions">
-              {nextBook.in_library ? null : (
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm next-add-tbr-btn"
-                  data-series-key={group.key}
-                  disabled={addingNext}
-                  onClick={() => void handleAddNext()}
-                >
-                  {addingNext ? "Adding…" : "+ Add to TBR"}
-                </button>
-              )}
-            </div>
+          <div class="series-next-controls">
             <EpubGrabPanel
               key={`${nextBook.book_id ?? ""}:${nextBook.title}:${nextBook.author ?? ""}`}
               compact
+              buttonLabel="↓ Grab Book"
+              leadingActions={
+                nextBook.in_library ? null : (
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm shelf-footer-secondary next-add-tbr-btn"
+                    data-series-key={group.key}
+                    disabled={addingNext}
+                    onClick={() => void handleAddNext()}
+                  >
+                    {addingNext ? "Adding…" : "+ Add to TBR"}
+                  </button>
+                )
+              }
               book={{
                 title: nextBook.title,
                 author: nextBook.author || "",
@@ -1313,26 +1432,61 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
 
         <div class="series-missing-box">
           <div class="series-missing-head">
-            <span class="small muted">Other books in {group.series_name}</span>
             <button
               type="button"
-              class="btn btn-ghost btn-sm fetch-series-catalog-btn"
-              data-series-key={group.key}
-              disabled={catalogBusy || catalogLoading}
-              onClick={() => void handleFetchCatalog()}
+              class="series-missing-toggle"
+              aria-expanded={missingOpen ? "true" : "false"}
+              onClick={() => {
+                if (!hasCatalog && !catalogLoading && !catalogBusy) {
+                  void handleFetchCatalog();
+                } else {
+                  setMissingOpen((open) => !open);
+                }
+              }}
             >
-              {catalogButtonLabel}
+              <span class="series-missing-chev" aria-hidden="true">›</span>
+              <span>Other books in {group.series_name}</span>
+              {hasCatalog ? (
+                <span class="series-missing-count">{missingBooks.length}</span>
+              ) : null}
             </button>
+            <div class="series-missing-head-right">
+              {hasCatalog && missingOpen && mainMissingCount > 0 && novellaCount > 0 ? (
+                <button
+                  type="button"
+                  class={
+                    effectiveHideNovellas
+                      ? "series-novella-filter active"
+                      : "series-novella-filter"
+                  }
+                  onClick={() => setHideNovellas((hide) => !hide)}
+                >
+                  {effectiveHideNovellas
+                    ? `Hide novellas (${novellaCount})`
+                    : `Showing novellas (${novellaCount})`}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm fetch-series-catalog-btn"
+                data-series-key={group.key}
+                disabled={catalogBusy || catalogLoading}
+                onClick={() => void handleFetchCatalog()}
+              >
+                {catalogButtonLabel}
+              </button>
+            </div>
           </div>
-          <div class="series-missing-container" data-missing-for={group.key}>
-            {hasCatalog ? (
+          {hasCatalog && missingOpen ? (
+            <div class="series-missing-container" data-missing-for={group.key}>
               <MissingBooksList
                 missing={missingBooks}
                 seriesName={group.series_name}
                 seriesId={seriesId}
+                hideNovellas={effectiveHideNovellas}
               />
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

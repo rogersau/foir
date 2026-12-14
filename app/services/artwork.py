@@ -42,18 +42,20 @@ COVER_STYLE_PRESETS: dict[str, str] = {
         "accents, warm textured paper tones, and timeless literary serif typography."
     ),
 }
-_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 _MIME_TO_EXT = {
     "image/jpeg": ".jpg",
     "image/jpg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
+    "image/gif": ".gif",
 }
 _EXT_TO_MIME = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
+    ".gif": "image/gif",
 }
 
 
@@ -129,6 +131,37 @@ def get_book_custom_cover_url(book_id: int) -> str | None:
         return None
     mtime = int(path.stat().st_mtime)
     return f"/api/book-covers/{int(book_id)}?v={mtime}"
+
+
+def get_book_source_cover_path(book_id: int) -> Path | None:
+    """Locate the real cover extracted from this book's EPUB, if any."""
+    base = book_covers_dir()
+    if not base.exists():
+        return None
+    for ext in _IMAGE_EXTS:
+        candidate = base / f"{int(book_id)}-source{ext}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def get_book_source_cover_url(book_id: int) -> str | None:
+    path = get_book_source_cover_path(book_id)
+    if path is None:
+        return None
+    mtime = int(path.stat().st_mtime)
+    return f"/api/epub-covers/{int(book_id)}?v={mtime}"
+
+
+def save_book_source_cover(book_id: int, image_bytes: bytes, mime: str) -> str:
+    """Persist an EPUB's embedded cover and return its local URL."""
+    out_dir = book_covers_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _clear_existing_files(out_dir, f"{int(book_id)}-source")
+    ext = _MIME_TO_EXT.get((mime or "").lower(), ".jpg")
+    out_path = out_dir / f"{int(book_id)}-source{ext}"
+    out_path.write_bytes(image_bytes)
+    return get_book_source_cover_url(int(book_id)) or ""
 
 
 def _clear_existing_files(directory: Path, stem: str) -> None:
@@ -663,7 +696,9 @@ async def _load_reference_cover_image(
     if not ref_book:
         raise ArtworkError("Reference book not found.")
 
-    local_path = get_book_custom_cover_path(ref_book_id)
+    local_path = get_book_custom_cover_path(ref_book_id) or get_book_source_cover_path(
+        ref_book_id
+    )
     if local_path is not None:
         raw = local_path.read_bytes()
         mime = _EXT_TO_MIME.get(local_path.suffix.lower()) or _detect_media_type(raw)

@@ -16,6 +16,7 @@ import io
 import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 EPUB_MIMETYPE = b"application/epub+zip"
 MAX_EPUB_BYTES = 200 * 1024 * 1024  # 200 MiB sanity ceiling
@@ -49,8 +50,40 @@ def _texts(root: ET.Element, local: str) -> list[str]:
     return out
 
 
-def validate_epub(data: bytes) -> EpubValidation:
-    """Validate raw EPUB bytes structurally. Never raises."""
+def _resolve_zip_entry(names: list[str], target: str, *, strict: bool) -> str | None:
+    """Resolve a path inside a ZIP archive, with tolerant fallbacks when strict=False."""
+    if target in names:
+        return target
+    if strict:
+        return None
+    normalized = target.replace("\\", "/").lstrip("/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    candidates = [normalized]
+    unquoted = unquote(normalized)
+    if unquoted != normalized:
+        candidates.append(unquoted)
+    for cand in candidates:
+        if cand in names:
+            return cand
+    lower_map = {name.replace("\\", "/").lstrip("/").lower(): name for name in names}
+    for cand in candidates:
+        found = lower_map.get(cand.lower())
+        if found is not None:
+            return found
+    return None
+
+
+def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
+    """Validate raw EPUB bytes structurally. Never raises.
+
+    When ``strict=True`` (default, used for untrusted external mirrors), the
+    EPUB spec's ``mimetype`` ordering/compression rules are enforced as errors.
+    When ``strict=False`` (used for user-uploaded or local-folder imports),
+    real-world EPUBs repacked by Calibre, Apple Books, or OS zip tools are
+    accepted as long as they are valid ZIP containers with a parseable
+    ``META-INF/container.xml`` and OPF rootfile.
+    """
     errors: list[str] = []
     warnings: list[str] = []
     title = ""
@@ -81,25 +114,47 @@ def validate_epub(data: bytes) -> EpubValidation:
             errors.append("EPUB archive contains no entries.")
             return EpubValidation(valid=False, errors=errors, size_bytes=size, entry_count=0)
 
-        # 1. mimetype must be the first entry, stored, exact content.
-        if names[0] != "mimetype":
-            errors.append("First ZIP entry is not 'mimetype'; this is not a spec-compliant EPUB.")
-        else:
-            info = zf.getinfo("mimetype")
+        # 1. mimetype check (strict requires first entry, uncompressed, exact content;
+        #    non-strict tolerates re-zipped EPUBs where mimetype moved, was compressed,
+        #    or was omitted, while still rejecting a bogus mimetype payload).
+        mime_entry = _resolve_zip_entry(names, "mimetype", strict=strict)
+        if strict:
+            if names[0] != "mimetype":
+                errors.append("First ZIP entry is not 'mimetype'; this is not a spec-compliant EPUB.")
+            else:
+                info = zf.getinfo("mimetype")
+                if info.compress_type != zipfile.ZIP_STORED:
+                    errors.append("'mimetype' entry is compressed; EPUB requires it stored uncompressed.")
+                try:
+                    mime = zf.read("mimetype")
+                except Exception as exc:
+                    errors.append(f"Cannot read 'mimetype' entry: {exc}")
+                    mime = b""
+                if mime.strip() != EPUB_MIMETYPE:
+                    errors.append(f"'mimetype' entry has unexpected content: {mime[:40]!r}.")
+                if b"\n" in mime:
+                    warnings.append("'mimetype' entry contains a newline.")
+        elif mime_entry is not None:
+            if names[0] != mime_entry:
+                warnings.append("First ZIP entry is not 'mimetype'.")
+            info = zf.getinfo(mime_entry)
             if info.compress_type != zipfile.ZIP_STORED:
-                errors.append("'mimetype' entry is compressed; EPUB requires it stored uncompressed.")
+                warnings.append("'mimetype' entry is compressed.")
             try:
-                mime = zf.read("mimetype")
+                mime = zf.read(mime_entry)
             except Exception as exc:
-                errors.append(f"Cannot read 'mimetype' entry: {exc}")
+                warnings.append(f"Cannot read 'mimetype' entry: {exc}")
                 mime = b""
-            if mime.strip() != EPUB_MIMETYPE:
+            if mime and mime.strip() != EPUB_MIMETYPE:
                 errors.append(f"'mimetype' entry has unexpected content: {mime[:40]!r}.")
             if b"\n" in mime:
                 warnings.append("'mimetype' entry contains a newline.")
+        else:
+            warnings.append("'mimetype' entry is missing.")
 
         # 2. container.xml -> OPF rootfile.
-        if "META-INF/container.xml" not in names:
+        container_entry = _resolve_zip_entry(names, "META-INF/container.xml", strict=strict)
+        if container_entry is None:
             errors.append("META-INF/container.xml is missing.")
             return EpubValidation(
                 valid=False, errors=errors, warnings=warnings,
@@ -107,7 +162,7 @@ def validate_epub(data: bytes) -> EpubValidation:
                 entry_count=entry_count, size_bytes=size,
             )
         try:
-            container = ET.fromstring(zf.read("META-INF/container.xml"))
+            container = ET.fromstring(zf.read(container_entry))
         except Exception as exc:
             errors.append(f"META-INF/container.xml does not parse: {exc}")
             return EpubValidation(
@@ -122,14 +177,16 @@ def validate_epub(data: bytes) -> EpubValidation:
                     rootfile = el
                     break
         opf_path = (rootfile.attrib.get("full-path") or "").strip() if rootfile is not None else ""
+        opf_entry = _resolve_zip_entry(names, opf_path, strict=strict) if opf_path else None
         if not opf_path:
             errors.append("container.xml declares no OPF rootfile (full-path).")
-        elif opf_path not in names:
+        elif opf_entry is None:
             errors.append(f"OPF rootfile '{opf_path}' declared in container.xml is missing from the archive.")
             opf_path = opf_path  # keep for diagnostics
         else:
+            opf_path = opf_entry
             try:
-                opf = ET.fromstring(zf.read(opf_path))
+                opf = ET.fromstring(zf.read(opf_entry))
             except Exception as exc:
                 errors.append(f"OPF '{opf_path}' does not parse: {exc}")
                 opf = None

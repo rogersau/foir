@@ -84,6 +84,7 @@ from app.services.artwork import (
     generate_series_banner,
     generate_series_banners_batch,
     get_book_custom_cover_path,
+    get_book_source_cover_path,
     get_series_banner_file_by_slug,
     maybe_patch_epub_for_book,
     revert_book_cover,
@@ -729,6 +730,14 @@ async def get_book_cover_image(book_id: int) -> FileResponse:
     path = get_book_custom_cover_path(book_id)
     if not path:
         raise HTTPException(status_code=404, detail="Custom book cover not found.")
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/epub-covers/{book_id}")
+async def get_epub_cover_image(book_id: int) -> FileResponse:
+    path = get_book_source_cover_path(book_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="EPUB cover not found.")
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 

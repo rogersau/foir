@@ -265,7 +265,7 @@ export function AddBookModal() {
           <input
             type="text"
             id="catalog-search-input"
-            placeholder="Search by title, author, or ISBN..."
+            placeholder="Search by title, author, ISBN, or Goodreads link..."
             value={query}
             ref={searchInputRef}
             onInput={(event) => setQuery(event.currentTarget.value)}
@@ -288,7 +288,7 @@ export function AddBookModal() {
 
         <div id="catalog-results" class="catalog-results">
           {searching ? (
-            <p class="muted">Searching Open Library &amp; Google Books...</p>
+            <p class="muted">Searching catalogs...</p>
           ) : null}
           {!searching && searchError ? <p class="muted">{searchError}</p> : null}
           {!searching && !searchError && hasSearched && results.length === 0 ? (
