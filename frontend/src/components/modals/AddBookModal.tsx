@@ -20,6 +20,7 @@ import type {
   Shelf,
 } from "../../api/types";
 import { splitCsv } from "../../lib/format";
+import { cachedCoverUrl, cleanAuthorDisplay } from "../BookCover";
 import {
   addBookModalOpen,
   closeAddBookModal,
@@ -106,6 +107,51 @@ function useEscapeToClose(open: boolean, onClose: () => void): void {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
+}
+
+function CatalogResultThumb({ coverUrl, title }: { coverUrl: string; title: string }) {
+  const src = cachedCoverUrl(coverUrl);
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(false);
+  }, [src]);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!img || !src || failed || !img.complete) return;
+    if (img.naturalWidth <= 1) {
+      setFailed(true);
+    } else {
+      setLoaded(true);
+    }
+  }, [src, failed]);
+
+  if (!src || failed) return null;
+
+  return (
+    <div class={loaded ? "catalog-thumb" : "catalog-thumb book-cover-loading"}>
+      {!loaded ? <div class="book-cover-shimmer" aria-hidden="true" /> : null}
+      <img
+        ref={imgRef}
+        class={loaded ? "book-cover-img is-loaded" : "book-cover-img"}
+        src={src}
+        alt={title}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        onLoad={(event) => {
+          if (event.currentTarget.naturalWidth <= 1) {
+            setFailed(true);
+          } else {
+            setLoaded(true);
+          }
+        }}
+      />
+    </div>
+  );
 }
 
 export function AddBookModal() {
@@ -308,20 +354,14 @@ export function AddBookModal() {
                   <div class="catalog-item" key={`${key}-${index}`}>
                     <div class="catalog-item-main">
                       {hit.cover_url ? (
-                        <div class="catalog-thumb">
-                          <img
-                            src={hit.cover_url}
-                            alt={hit.title}
-                            loading="lazy"
-                          />
-                        </div>
+                        <CatalogResultThumb coverUrl={hit.cover_url} title={hit.title} />
                       ) : null}
                       <div style="min-width: 0; flex: 1;">
                         <strong>{hit.title}</strong>
                         <div class="small muted">
-                          {hit.author || "Unknown"}
+                          {cleanAuthorDisplay(hit.author) || "Unknown"}
                           {hit.published_year ? ` · ${hit.published_year}` : ""}
-                          {hit.page_count ? ` · ${hit.page_count}p` : ""}
+                          {hit.page_count ? ` · ${hit.page_count.toLocaleString()} pp` : ""}
                         </div>
                         {hit.description ? (
                           <p class="catalog-blurb">{hit.description}</p>
