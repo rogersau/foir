@@ -1,4 +1,4 @@
-"""Taste profile computation and Year-in-Review stats from reading history and preferences."""
+"""Taste profile computation, author/genre cleanup, trope counts, and Year-in-Review stats."""
 
 from __future__ import annotations
 
@@ -7,10 +7,177 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any
 
-from app.db import Database, get_effective_setting
+from app.db import Database, TROPE_COUNT_ALIASES, get_effective_setting
 from app.models import TasteProfileOut, TasteProfilePreferences
+from app.services.metadata import is_generic_genre_tag, is_junk_genre_tag
 
 MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+_AUTHOR_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "phd", "md", "esq"})
+_SURNAME_PARTICLES = frozenset({"le", "la", "de", "del", "di", "da", "van", "von", "st", "st.", "mc", "mac"})
+
+
+def _author_tokens(name: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", (name or "").lower())
+
+
+def _is_same_author_person(a: str, b: str) -> bool:
+    """True when two single-author strings refer to the same person (e.g. 'Julie Saman' vs 'J. Saman')."""
+    ta = _author_tokens(a)
+    tb = _author_tokens(b)
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    if len(ta) < 2 or len(tb) < 2:
+        return False
+    # Must share the exact same surname (last token)
+    if ta[-1] != tb[-1]:
+        return False
+    ga, gb = ta[:-1], tb[:-1]
+    # Exact prefix/subset of given names (e.g. 'Sarah Maas' vs 'Sarah J. Maas')
+    if ga[0] == gb[0] and (set(ga) <= set(gb) or set(gb) <= set(ga)):
+        return True
+    # Initial match on first name (e.g. 'J. Saman' vs 'Julie Saman', or 'S. J. Maas' vs 'Sarah J. Maas')
+    if (len(ga[0]) == 1 and gb[0].startswith(ga[0])) or (
+        len(gb[0]) == 1 and ga[0].startswith(gb[0])
+    ):
+        # If both have middle tokens, verify middle token initials agree too
+        if len(ga) >= 2 and len(gb) >= 2:
+            if not (ga[1][0] == gb[1][0]):
+                return False
+        return True
+    return False
+
+
+def _split_and_clean_authors(raw: str) -> list[str]:
+    """Parse messy author strings into a deduplicated list of clean 'First Last' names."""
+    s = " ".join((raw or "").split()).strip()
+    if not s:
+        return []
+
+    # Strip bracketed duplicates like "Kate Meader [Meader, Kate]"
+    without_brackets = re.sub(r"\s*\[[^\]]*\]", "", s).strip()
+    if without_brackets:
+        s = without_brackets
+    else:
+        s = s.strip("[] ").strip()
+    if not s:
+        return []
+
+    # Split top-level co-author separators: ';' first, then '&' / 'and' (including Oxford comma)
+    raw_chunks: list[str] = []
+    for semi_part in s.split(";"):
+        semi_part = semi_part.strip()
+        if not semi_part:
+            continue
+        for sub in re.split(r"\s*(?:,\s*(?:&|and)\s+|\s+(?:&|and)\s+)", semi_part, flags=re.IGNORECASE):
+            sub = sub.strip(" ,")
+            if sub:
+                raw_chunks.append(sub)
+
+    parsed: list[str] = []
+    for chunk in raw_chunks:
+        if "," not in chunk:
+            parsed.append(chunk)
+            continue
+        parts = [p.strip() for p in chunk.split(",") if p.strip()]
+        if not parts:
+            continue
+        if len(parts) == 1:
+            parsed.append(parts[0])
+            continue
+
+        i = 0
+        while i < len(parts):
+            cur = parts[i]
+            cur_words = cur.split()
+            if i + 1 < len(parts):
+                nxt = parts[i + 1]
+                nxt_words = nxt.split()
+                nxt_first_clean = nxt_words[0].rstrip(".").lower() if nxt_words else ""
+                # Keep name suffixes attached ("Martin Luther King, Jr.")
+                if nxt_first_clean in _AUTHOR_SUFFIXES and len(nxt_words) <= 2:
+                    parsed.append(f"{cur}, {nxt}")
+                    i += 2
+                    continue
+                # Pair "Last, First [Middle]" (including compound surnames like "Le Guin, Ursula K.")
+                is_single_surname = len(cur_words) == 1
+                is_particle_surname = (
+                    len(cur_words) == 2 and cur_words[0].lower() in _SURNAME_PARTICLES
+                )
+                if (is_single_surname or is_particle_surname) and 1 <= len(nxt_words) <= 3:
+                    parsed.append(f"{nxt} {cur}".strip())
+                    i += 2
+                    continue
+            parsed.append(cur)
+            i += 1
+
+    # Deduplicate exact & initial-variant repeats within the same book's author list
+    deduped: list[str] = []
+    for name in parsed:
+        cleaned = re.sub(r"\s+", " ", name).strip(" ,;")
+        if not cleaned:
+            continue
+        matched_idx: int | None = None
+        for idx, existing in enumerate(deduped):
+            if _is_same_author_person(existing, cleaned):
+                matched_idx = idx
+                break
+        if matched_idx is not None:
+            # Prefer the fuller/more complete name (more alphabetic chars)
+            existing = deduped[matched_idx]
+            existing_alpha = sum(c.isalpha() for c in existing)
+            cleaned_alpha = sum(c.isalpha() for c in cleaned)
+            if cleaned_alpha > existing_alpha:
+                deduped[matched_idx] = cleaned
+        else:
+            deduped.append(cleaned)
+
+    return deduped
+
+
+def normalize_author_display(raw: str) -> str:
+    """Return a clean reader-friendly author string with brackets/duplicates/separators normalized."""
+    authors = _split_and_clean_authors(raw)
+    if not authors:
+        return ""
+    if len(authors) == 1:
+        return authors[0]
+    if len(authors) == 2:
+        return f"{authors[0]} & {authors[1]}"
+    return ", ".join(authors[:-1]) + f" & {authors[-1]}"
+
+
+def author_group_key(raw: str) -> str:
+    """Return a canonical grouping key unifying co-author separators and formatting variants."""
+    authors = _split_and_clean_authors(raw)
+    if not authors:
+        return ""
+    keys = sorted(" ".join(_author_tokens(a)) for a in authors if _author_tokens(a))
+    return "|".join(keys)
+
+
+def _pick_display_name(display_counts: Counter[str]) -> str:
+    """Pick the most frequent clean display name (tie-breaking on fuller punctuation/length)."""
+    if not display_counts:
+        return ""
+    return sorted(
+        display_counts.items(),
+        key=lambda kv: (kv[1], "." in kv[0], len(kv[0]), kv[0].lower()),
+        reverse=True,
+    )[0][0]
+
+
+def _pick_genre_display(casing_counts: Counter[str]) -> str:
+    """Pick the nicest display casing for a genre/trope tag."""
+    if not casing_counts:
+        return ""
+    return sorted(
+        casing_counts.items(),
+        key=lambda kv: (not (kv[0].islower() or kv[0].isupper()), kv[1], kv[0]),
+        reverse=True,
+    )[0][0]
 
 
 def _parse_year_month(date_str: str) -> tuple[int | None, int | None]:
@@ -63,10 +230,24 @@ def _build_year_in_review(
         if month is not None:
             monthly[month - 1] += 1
 
-    author_counts = Counter(b["author"] for b in books_in_year if b.get("author"))
-    top_author_pair = author_counts.most_common(1)
+    author_key_counts: Counter[str] = Counter()
+    author_key_displays: dict[str, Counter[str]] = defaultdict(Counter)
+    for b in books_in_year:
+        raw_author = b.get("author") or ""
+        gkey = author_group_key(raw_author)
+        if not gkey:
+            continue
+        author_key_counts[gkey] += 1
+        disp = normalize_author_display(raw_author)
+        if disp:
+            author_key_displays[gkey][disp] += 1
+
+    top_author_pair = author_key_counts.most_common(1)
     top_author = (
-        {"author": top_author_pair[0][0], "count": top_author_pair[0][1]}
+        {
+            "author": _pick_display_name(author_key_displays[top_author_pair[0][0]]),
+            "count": top_author_pair[0][1],
+        }
         if top_author_pair
         else None
     )
@@ -75,7 +256,7 @@ def _build_year_in_review(
         {
             "id": b["id"],
             "title": b["title"],
-            "author": b["author"],
+            "author": normalize_author_display(b.get("author") or ""),
             "rating": b["rating"],
             "spice_rating": b.get("spice_rating"),
             "cover_url": b["cover_url"],
@@ -118,14 +299,21 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
     )
     total_pages_read = sum((b.get("page_count") or 0) for b in read_books)
 
-    # Top authors weighted by count + star ratings
+    # Top authors grouped by canonical key (deduplicating separators, brackets & reversed lists)
     author_books: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    author_displays: dict[str, Counter[str]] = defaultdict(Counter)
     for b in read_books:
-        if b["author"]:
-            author_books[b["author"]].append(b)
+        raw_author = b.get("author") or ""
+        gkey = author_group_key(raw_author)
+        if not gkey:
+            continue
+        author_books[gkey].append(b)
+        disp = normalize_author_display(raw_author)
+        if disp:
+            author_displays[gkey][disp] += 1
 
     author_scores: list[dict[str, Any]] = []
-    for author, blist in author_books.items():
+    for gkey, blist in author_books.items():
         ratings = [b["rating"] for b in blist if b["rating"] is not None]
         avg_a = round(sum(ratings) / len(ratings), 2) if ratings else None
         weight = len(blist) * (avg_a if avg_a is not None else 3.8)
@@ -133,7 +321,7 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             continue
         author_scores.append(
             {
-                "author": author,
+                "author": _pick_display_name(author_displays[gkey]),
                 "count": len(blist),
                 "avg_rating": avg_a,
                 "score": round(weight, 2),
@@ -153,17 +341,58 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
         or (b["rating"] is not None and b["rating"] <= 2)
     ]
 
-    genre_counter: Counter[str] = Counter()
-    for b in loved or read_books:
-        for g in (b["genres"] or []) + (b["tropes"] or []):
-            cleaned = g.strip()
-            if cleaned:
-                genre_counter[cleaned] += 1
+    # Frequent genres across ALL read books (giving 4-5★ books 2x ranking weight, excluding <=2★)
+    genre_source_books = [
+        b for b in read_books if b.get("rating") is None or b["rating"] >= 3
+    ] or read_books
 
-    top_genres = [
-        {"name": name, "count": cnt}
-        for name, cnt in genre_counter.most_common(12)
-    ]
+    specific_counts: Counter[str] = Counter()
+    specific_weights: Counter[str] = Counter()
+    specific_casings: dict[str, Counter[str]] = defaultdict(Counter)
+    generic_counts: Counter[str] = Counter()
+    generic_weights: Counter[str] = Counter()
+    generic_casings: dict[str, Counter[str]] = defaultdict(Counter)
+
+    for b in genre_source_books:
+        weight = 2 if (b.get("rating") or 0) >= 4 else 1
+        seen_specific: dict[str, str] = {}
+        seen_generic: dict[str, str] = {}
+        for g in (b.get("genres") or []) + (b.get("tropes") or []):
+            cleaned = " ".join(str(g or "").split()).strip()
+            if not cleaned or is_junk_genre_tag(cleaned):
+                continue
+            gkey = cleaned.lower()
+            if is_generic_genre_tag(cleaned):
+                seen_generic.setdefault(gkey, cleaned)
+            else:
+                seen_specific.setdefault(gkey, cleaned)
+        for gkey, disp in seen_specific.items():
+            specific_counts[gkey] += 1
+            specific_weights[gkey] += weight
+            specific_casings[gkey][disp] += 1
+        for gkey, disp in seen_generic.items():
+            generic_counts[gkey] += 1
+            generic_weights[gkey] += weight
+            generic_casings[gkey][disp] += 1
+
+    if specific_counts:
+        ranked_keys = sorted(
+            specific_counts.keys(),
+            key=lambda k: (-specific_weights[k], -specific_counts[k], k),
+        )[:12]
+        top_genres = [
+            {"name": _pick_genre_display(specific_casings[k]), "count": specific_counts[k]}
+            for k in ranked_keys
+        ]
+    else:
+        ranked_keys = sorted(
+            generic_counts.keys(),
+            key=lambda k: (-generic_weights[k], -generic_counts[k], k),
+        )[:12]
+        top_genres = [
+            {"name": _pick_genre_display(generic_casings[k]), "count": generic_counts[k]}
+            for k in ranked_keys
+        ]
 
     series_names = {
         (b.get("series_name") or "").strip().lower()
@@ -192,7 +421,7 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             {
                 "id": b["id"],
                 "title": b["title"],
-                "author": b["author"],
+                "author": normalize_author_display(b.get("author") or ""),
                 "rating": b["rating"],
                 "spice_rating": b.get("spice_rating"),
                 "tears_rating": b.get("tears_rating"),
@@ -206,7 +435,7 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             {
                 "id": b["id"],
                 "title": b["title"],
-                "author": b["author"],
+                "author": normalize_author_display(b.get("author") or ""),
                 "rating": b["rating"],
                 "shelf": b["shelf"],
                 "dnf_type": b.get("dnf_type") or "",
@@ -217,6 +446,397 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
         ],
         top_genres=top_genres,
     )
+
+
+# Curated trope matching rules for /api/tropes/counts:
+# canonical lowercased trope -> (matching raw tags, high-precision keyword regex on title/series/description)
+_CURATED_TROPE_RULES: dict[str, tuple[frozenset[str], re.Pattern[str] | None]] = {
+    # Romance
+    "enemies to lovers": (
+        frozenset({
+            "enemies to lovers", "enemies-to-lovers", "rivals to lovers",
+            "rivals-to-lovers", "hate to love", "nemesis to lovers",
+        }),
+        re.compile(
+            r"\b(?:enemies[- ]to[- ]lovers|rivals[- ]to[- ]lovers|hate[- ]to[- ]love|"
+            r"mortal\s+enemies|bitter\s+rivals|sworn\s+enemies)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "slow burn": (
+        frozenset({"slow burn", "slow-burn", "slowburn"}),
+        re.compile(r"\bslow[- ]burn\b", re.IGNORECASE),
+    ),
+    "grumpy x sunshine": (
+        frozenset({
+            "grumpy x sunshine", "grumpy sunshine", "grumpy-sunshine",
+            "grumpy/sunshine", "grump x sunshine", "grumpy hero",
+        }),
+        re.compile(r"\bgrump(?:y)?\s*(?:x|/|and|&|-|\s)\s*sunshine\b", re.IGNORECASE),
+    ),
+    "forced proximity": (
+        frozenset({"forced proximity", "forced-proximity", "snowed in", "stuck together", "roommates"}),
+        re.compile(r"\b(?:forced\s+proximity|snowed\s+in\s+together|trapped\s+together)\b", re.IGNORECASE),
+    ),
+    "fake dating": (
+        frozenset({
+            "fake dating", "fake-dating", "fake relationship", "marriage of convenience",
+            "fake fiance", "fake fiancé", "fake marriage", "arranged marriage",
+        }),
+        re.compile(
+            r"\b(?:fake\s+(?:dating|relationship|boyfriend|girlfriend|fianc[eé]e?|marriage|husband|wife)|"
+            r"marriage\s+of\s+convenience|pretend\s+to\s+date)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "friends to lovers": (
+        frozenset({
+            "friends to lovers", "friends-to-lovers", "friends to lover",
+            "best friends to lovers", "childhood friends to lovers",
+        }),
+        re.compile(r"\b(?:best\s+|childhood\s+)?friends[- ]to[- ]lovers\b", re.IGNORECASE),
+    ),
+    "second chance": (
+        frozenset({"second chance", "second-chance", "second chance romance", "exes to lovers"}),
+        re.compile(r"\b(?:second[- ]chance\s+romance|second\s+chance\s+at\s+love|exes[- ]to[- ]lovers)\b", re.IGNORECASE),
+    ),
+    "only one bed": (
+        frozenset({"only one bed", "one bed", "there was only one bed"}),
+        re.compile(r"\bonly\s+one\s+bed\b", re.IGNORECASE),
+    ),
+    "forbidden love": (
+        frozenset({"forbidden love", "forbidden romance", "forbidden", "star-crossed", "star crossed", "taboo romance"}),
+        re.compile(r"\b(?:forbidden\s+(?:love|romance|desire|passion|affair)|star[- ]crossed\s+lovers)\b", re.IGNORECASE),
+    ),
+    "morally grey mmc": (
+        frozenset({
+            "morally grey mmc", "morally grey", "morally gray", "morally grey hero",
+            "antihero", "anti-hero", "villain romance", "villain gets the girl",
+        }),
+        re.compile(r"\b(?:morally\s+gr[ae]y|villain\s+romance|villain\s+gets\s+the\s+girl)\b", re.IGNORECASE),
+    ),
+    "brother's best friend": (
+        frozenset({"brother's best friend", "brothers best friend", "best friend's brother", "sibling's best friend"}),
+        re.compile(r"\b(?:brother'?s\s+best\s+friend|best\s+friend'?s\s+brother)\b", re.IGNORECASE),
+    ),
+    "single dad": (
+        frozenset({"single dad", "single-dad", "single father", "single dad romance", "nanny romance"}),
+        re.compile(r"\b(?:single\s+dad|single\s+father|widowed\s+father)\b", re.IGNORECASE),
+    ),
+    "workplace romance": (
+        frozenset({"workplace romance", "workplace", "office romance", "boss romance", "co-workers", "coworkers"}),
+        re.compile(r"\b(?:workplace\s+romance|office\s+romance|boss\s+romance|billionaire\s+boss)\b", re.IGNORECASE),
+    ),
+    "college / new adult": (
+        frozenset({
+            "college / new adult", "new adult", "college romance", "college",
+            "university", "campus romance", "na romance", "new adult romance",
+        }),
+        re.compile(r"\b(?:new\s+adult|college\s+romance|campus\s+romance|fraternity|sorority|dorm\s+room)\b", re.IGNORECASE),
+    ),
+    "young adult": (
+        frozenset({"young adult", "ya", "young adult fiction", "ya fantasy", "ya romance", "teen", "teen & young adult"}),
+        re.compile(r"\byoung\s+adult\b", re.IGNORECASE),
+    ),
+    "lgbtq+ romance": (
+        frozenset({
+            "lgbtq+ romance", "lgbtq", "lgbtq+", "lgbt", "lgtbi", "queer", "queer romance",
+            "sapphic", "ff romance", "wlw", "mm romance", "m m romance", "m/m", "f/f",
+            "gay romance", "lesbian romance", "bisexual",
+        }),
+        re.compile(r"\b(?:lgbtq\+?|queer\s+romance|sapphic|gay\s+romance|lesbian\s+romance)\b", re.IGNORECASE),
+    ),
+    # Spicy / Smut
+    "hockey romance": (
+        frozenset({"hockey romance", "hockey", "ice hockey", "nhl"}),
+        re.compile(
+            r"\b(?:hockey|pucking|puck\s+(?:drop|boy|shy|wild|yes|around|off|up|me)|ice\s+hockey|nhl)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "sports romance": (
+        frozenset({
+            "sports romance", "sports", "hockey romance", "hockey", "ice hockey",
+            "football romance", "baseball romance", "basketball romance",
+            "soccer romance", "formula 1", "f1 romance", "figure skating",
+        }),
+        re.compile(
+            r"\b(?:sports\s+romance|hockey\s+(?:romance|player|star|captain|team)|"
+            r"football\s+(?:romance|player|star|quarterback)|baseball\s+(?:romance|player|star|pitcher)|"
+            r"basketball\s+(?:romance|player|star)|pro\s+athlete|star\s+quarterback|"
+            r"nba\s+star|nfl\s+star|f1\s+driver|formula\s+1\s+driver|pucking)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "why choose / reverse harem": (
+        frozenset({
+            "why choose / reverse harem", "why choose", "why-choose",
+            "reverse harem", "reverse-harem", "polyamory", "polyamorous", "poly romance", "harem",
+        }),
+        re.compile(r"\b(?:why[- ]choose|reverse[- ]harem|polyamorous\s+romance)\b", re.IGNORECASE),
+    ),
+    "mmf / ménage": (
+        frozenset({"mmf / ménage", "mmf", "mfm", "ménage", "menage", "mmf romance", "mfm romance", "throuple", "mmm", "mmmf"}),
+        re.compile(r"\b(?:mmf|mfm|mmmf|m[eé]nage|throuple)\b", re.IGNORECASE),
+    ),
+    "cowboy / ranch romance": (
+        # Deliberately excludes "western romance" (which also tags Chicago hockey books in live libraries)
+        frozenset({"cowboy / ranch romance", "cowboy", "cowboy romance", "ranch romance", "ranch", "rodeo", "bull rider"}),
+        re.compile(r"\b(?:cowboys?|ranch(?:er|ing)?|rodeo|bull\s+rider|cattle\s+ranch)\b", re.IGNORECASE),
+    ),
+    "small town romance": (
+        frozenset({
+            "small town romance", "small town", "small-town", "small-town romance",
+            "cowboy / ranch romance", "cowboy romance", "ranch romance",
+        }),
+        re.compile(r"\b(?:small[- ]town|cattle\s+ranch|ranch\s+romance|cowboy\s+romance)\b", re.IGNORECASE),
+    ),
+    "possessive / alpha mmc": (
+        frozenset({
+            "possessive / alpha mmc", "alpha male", "alpha hero", "alpha mmc",
+            "possessive hero", "possessive mmc", "possessive", "touch her and die", "overprotective",
+        }),
+        re.compile(
+            r"\b(?:possessive\s+(?:alpha|hero|billionaire|boss|mafia|mate|mmc)|"
+            r"alpha\s+(?:male|hero|wolf|shifter|mate|billionaire)|touch\s+her\s+and\s+die)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "billionaire romance": (
+        frozenset({"billionaire romance", "billionaire", "billionaires", "millionaire romance", "ceo romance"}),
+        re.compile(r"\b(?:billionaires?|brooding\s+ceo|ruthless\s+ceo)\b", re.IGNORECASE),
+    ),
+    "dark romance": (
+        frozenset({
+            "dark romance", "dark-romance", "dark contemporary",
+            "stalker romance", "captive romance", "pitch black romance",
+        }),
+        re.compile(r"\b(?:dark\s+romance|stalker\s+romance|captive\s+romance|masked\s+(?:stalker|stranger))\b", re.IGNORECASE),
+    ),
+    "mafia romance": (
+        frozenset({"mafia romance", "mafia", "cartel", "bratva", "mob romance", "organized crime", "cosa nostra", "syndicate"}),
+        re.compile(r"\b(?:mafia|bratva|cartel\s+boss|mob\s+boss|crime\s+family|cosa\s+nostra|underboss)\b", re.IGNORECASE),
+    ),
+    "bully romance": (
+        frozenset({"bully romance", "bully", "high school bully", "academy bully"}),
+        re.compile(r"\b(?:bully\s+romance|cruel\s+bully|academy\s+bully)\b", re.IGNORECASE),
+    ),
+    "age gap": (
+        frozenset({"age gap", "age-gap", "age gap romance", "older man", "silver fox"}),
+        re.compile(r"\b(?:age[- ]gap|dad'?s\s+best\s+friend|best\s+friend'?s\s+dad)\b", re.IGNORECASE),
+    ),
+    "omegaverse": (
+        frozenset({"omegaverse", "omega", "alpha/omega", "sweetverse", "pack romance"}),
+        re.compile(r"\b(?:omegaverse|omega\s+in\s+heat|sweetverse|alpha[- ]beta[- ]omega)\b", re.IGNORECASE),
+    ),
+    "mm romance": (
+        frozenset({"mm romance", "m m romance", "m/m", "m/m romance", "gay romance", "mlm", "male/male"}),
+        re.compile(r"\b(?:m/m\s+romance|mm\s+romance|gay\s+romance|male/male\s+romance)\b", re.IGNORECASE),
+    ),
+    # Fantasy
+    "romantasy": (
+        frozenset({"romantasy", "romantsy", "fantasy romance", "romantic fantasy", "dark romantasy"}),
+        re.compile(r"\b(?:romantasy|fantasy\s+romance|romantic\s+fantasy)\b", re.IGNORECASE),
+    ),
+    "dark romantasy": (
+        frozenset({"dark romantasy", "dark fantasy romance", "dark fantasy", "gothic fantasy"}),
+        re.compile(r"\b(?:dark\s+romantasy|dark\s+fantasy\s+romance)\b", re.IGNORECASE),
+    ),
+    "paranormal romance": (
+        frozenset({
+            "paranormal romance", "paranormal", "pnr", "urban fantasy romance",
+            "supernatural romance", "monster romance", "shifter romance", "vampire romance",
+        }),
+        re.compile(
+            r"\b(?:paranormal\s+romance|supernatural\s+romance|monster\s+romance|"
+            r"shifter\s+romance|vampire\s+romance)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "fae / court intrigue": (
+        frozenset({
+            "fae / court intrigue", "fae", "faeries", "fairies", "faerie",
+            "high fae", "fae romance", "court intrigue", "fey",
+        }),
+        re.compile(r"\b(?:fae|faeries?|high\s+fae|fae\s+court|seelie|unseelie|prythian|faery|faefolk)\b", re.IGNORECASE),
+    ),
+    "fated mates": (
+        frozenset({"fated mates", "fated-mates", "soulmates", "mating bond", "mate bond"}),
+        re.compile(r"\b(?:fated\s+mates?|mating\s+bond|destined\s+mate|true\s+mate|soul\s*mates?)\b", re.IGNORECASE),
+    ),
+    "magic academy": (
+        frozenset({
+            "magic academy", "magical academy", "magical school", "wizard school",
+            "war college", "academy fantasy", "boarding school fantasy", "arcane academy",
+        }),
+        re.compile(
+            r"\b(?:magic(?:al)?\s+(?:academy|school|university|college)|war\s+college|"
+            r"zodiac\s+academy|arcane\s+academy|school\s+of\s+magic)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "dragons": (
+        frozenset({"dragons", "dragon", "dragon riders", "dragon romance", "dragon shifter"}),
+        re.compile(r"\b(?:dragons?|dragon\s*riders?|wyverns?)\b", re.IGNORECASE),
+    ),
+    "shifters / wolves": (
+        frozenset({
+            "shifters / wolves", "shifters", "shifter", "shifter romance",
+            "shapeshifters", "shapeshifter", "werewolves", "werewolf",
+            "wolf shifter", "wolves", "lycan", "pack",
+        }),
+        re.compile(
+            r"\b(?:shifters?|shapeshifters?|werewol(?:f|ves)|wolf\s+pack|"
+            r"alpha\s+wolf|lycans?|wolf\s+shifter|bear\s+shifter|dragon\s+shifter)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "vampires": (
+        frozenset({"vampires", "vampire", "vampire romance", "vampiric"}),
+        re.compile(r"\b(?:vampires?|vampiric|dhampir|coven\s+of\s+vampires)\b", re.IGNORECASE),
+    ),
+    "deadly trials": (
+        frozenset({"deadly trials", "trials", "deadly competition", "tournament", "gladiator", "survival game"}),
+        re.compile(
+            r"\b(?:(?:deadly|lethal|fatal|death)\s+trials?|trial\s+to\s+the\s+death|"
+            r"deadly\s+(?:competition|tournament)|fight\s+to\s+the\s+death)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "found family": (
+        frozenset({"found family", "found-family", "chosen family"}),
+        re.compile(r"\b(?:found\s+family|chosen\s+family|ragtag\s+(?:crew|band|group))\b", re.IGNORECASE),
+    ),
+    "strong fmc": (
+        frozenset({"strong fmc", "strong heroine", "strong female lead", "badass heroine", "kickass heroine", "fierce heroine"}),
+        re.compile(r"\b(?:strong\s+(?:fmc|heroine|female\s+lead)|(?:badass|fierce)\s+heroine|deadly\s+assassin)\b", re.IGNORECASE),
+    ),
+    "cozy fantasy": (
+        frozenset({"cozy fantasy", "cosy fantasy", "low stakes fantasy", "slice of life fantasy"}),
+        re.compile(r"\b(?:co[sz]y\s+fantasy|low[- ]stakes\s+fantasy)\b", re.IGNORECASE),
+    ),
+    "political intrigue": (
+        frozenset({"political intrigue", "court politics", "royal intrigue", "scheming", "palace intrigue"}),
+        re.compile(
+            r"\b(?:(?:political|court|palace)\s+intrigue|royal\s+court|"
+            r"vying\s+for\s+the\s+throne|battle\s+for\s+the\s+crown)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "heist": (
+        frozenset({"heist", "heists", "thieves", "con artists", "caper"}),
+        re.compile(r"\b(?:heists?|master\s+thief|impossible\s+theft|daring\s+robbery)\b", re.IGNORECASE),
+    ),
+    "dystopian": (
+        frozenset({"dystopian", "dystopia", "post-apocalyptic", "post apocalyptic", "apocalyptic"}),
+        re.compile(r"\b(?:dystopian?|post[- ]apocalyptic|totalitarian\s+regime)\b", re.IGNORECASE),
+    ),
+    # Thriller
+    "unreliable narrator": (
+        frozenset({"unreliable narrator", "psychological thriller", "psychological suspense"}),
+        re.compile(r"\bunreliable\s+narrator\b", re.IGNORECASE),
+    ),
+    "locked room": (
+        frozenset({"locked room", "locked-room", "locked room mystery", "closed circle"}),
+        re.compile(r"\b(?:locked[- ]room|trapped\s+in\s+a\s+(?:mansion|cabin|hotel|island))\b", re.IGNORECASE),
+    ),
+    "small town secrets": (
+        frozenset({"small town secrets", "small-town mystery", "small town thriller"}),
+        re.compile(r"\b(?:small[- ]town\s+(?:secrets?|mystery|murder|thriller))\b", re.IGNORECASE),
+    ),
+    "dark academia": (
+        frozenset({"dark academia", "dark-academia"}),
+        re.compile(r"\bdark\s+academia\b", re.IGNORECASE),
+    ),
+    "twisty ending": (
+        frozenset({"twisty ending", "twisty", "plot twist", "mind-bending", "shocking twist"}),
+        re.compile(r"\b(?:twisty|(?:jaw[- ]dropping|shocking|unpredictable)\s+twist)\b", re.IGNORECASE),
+    ),
+    "dual timeline": (
+        frozenset({"dual timeline", "dual-timeline", "multiple timelines"}),
+        re.compile(r"\b(?:dual[- ]timeline|two\s+timelines)\b", re.IGNORECASE),
+    ),
+    # Vibe
+    "witty banter": (
+        frozenset({"witty banter", "banter", "witty", "snarky", "sharp banter"}),
+        re.compile(r"\b(?:(?:witty|razor[- ]sharp|sparkling|sarcastic)\s+banter)\b", re.IGNORECASE),
+    ),
+    "cozy & comforting": (
+        frozenset({"cozy & comforting", "cozy", "cosy", "comforting", "heartwarming", "feel-good", "feel good", "wholesome", "lighthearted"}),
+        re.compile(r"\b(?:heartwarming|feel[- ]good|co[sz]y\s+(?:read|romance|mystery|fantasy))\b", re.IGNORECASE),
+    ),
+    "emotional / tearjerker": (
+        frozenset({"emotional / tearjerker", "emotional", "tearjerker", "sad", "heartbreaking", "weepy"}),
+        re.compile(r"\b(?:tearjerker|(?:gut|heart)[- ]wrenching|bring\s+tissues)\b", re.IGNORECASE),
+    ),
+    "angsty": (
+        frozenset({"angsty", "angst", "high angst", "slow-burn angst"}),
+        re.compile(r"\b(?:angsty?|high[- ]angst)\b", re.IGNORECASE),
+    ),
+    "funny / rom-com": (
+        frozenset({"funny / rom-com", "romantic comedy", "rom-com", "romcom", "funny", "humor", "humour", "comedy", "hilarious"}),
+        re.compile(r"\b(?:rom[- ]?com|romantic\s+comedy|laugh[- ]out[- ]loud)\b", re.IGNORECASE),
+    ),
+    "atmospheric": (
+        frozenset({"atmospheric", "gothic", "gothic romance", "gothic fiction", "moody", "lush"}),
+        re.compile(r"\b(?:atmospheric|gothic\s+(?:romance|fantasy|novel|mystery|tale))\b", re.IGNORECASE),
+    ),
+    "page-turner": (
+        frozenset({"page-turner", "page turner", "fast-paced", "fast paced", "unputdownable", "binge-worthy", "addictive"}),
+        re.compile(r"\b(?:page[- ]turner|unputdownable|fast[- ]paced)\b", re.IGNORECASE),
+    ),
+}
+
+
+def compute_trope_counts(db: Database) -> dict[str, Any]:
+    """Count library books per trope/genre/custom-tag with synonym & metadata keyword matching.
+
+    Preserves exact per-book deduplicated tag counting and TROPE_COUNT_ALIASES while
+    also matching curated tropes against custom_tags, title, series_name, and description.
+    """
+    books = db.list_books(limit=5000)
+    counts: dict[str, int] = {}
+
+    for b in books:
+        raw_tags: set[str] = set()
+        for field in ("genres", "tropes", "custom_tags"):
+            vals = b.get(field) or []
+            if not isinstance(vals, list):
+                continue
+            for tag in vals:
+                if isinstance(tag, str) and tag.strip():
+                    raw_tags.add(tag.strip().lower())
+
+        matched_for_book: set[str] = set(raw_tags)
+
+        # Preserve all DB-level alias merges
+        for canonical, aliases in TROPE_COUNT_ALIASES.items():
+            if raw_tags.intersection(aliases):
+                matched_for_book.add(canonical)
+
+        # Curated trope matching against tags + title/series/description text
+        text_hay = " ".join(
+            part
+            for part in (
+                b.get("title") or "",
+                b.get("series_name") or "",
+                b.get("description") or "",
+            )
+            if part
+        )
+        for canonical, (tag_syns, pattern) in _CURATED_TROPE_RULES.items():
+            if canonical in matched_for_book:
+                continue
+            if raw_tags.intersection(tag_syns):
+                matched_for_book.add(canonical)
+            elif pattern is not None and text_hay and pattern.search(text_hay):
+                matched_for_book.add(canonical)
+
+        for key in matched_for_book:
+            counts[key] = counts.get(key, 0) + 1
+
+    sorted_counts = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+    return {"total_books": len(books), "counts": sorted_counts}
 
 
 def format_profile_for_prompt(profile: TasteProfileOut) -> str:
