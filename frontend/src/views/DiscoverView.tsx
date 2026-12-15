@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import apiClient from "../api/client";
 import type {
   DirectSearchBook,
+  DiscoveryDial,
   Recommendation,
   RecommendationHistoryItem,
   RecommendationRequest,
@@ -73,6 +74,7 @@ import {
   directSearchQuery,
   directSearchResults,
   discoverMode,
+  discoveryDial,
   dismissRestoredHistory,
   doomScrollActive,
   doomScrollExhausted,
@@ -154,6 +156,16 @@ const COUNT_OPTIONS: readonly SelectOption[] = [
   { value: "9", label: "9 books", short: "9" },
 ];
 
+const DISCOVERY_DIAL_OPTIONS: readonly {
+  value: DiscoveryDial;
+  label: string;
+  short: string;
+}[] = [
+  { value: "comfort", label: "Comfort Hits", short: "Comfort hits" },
+  { value: "balanced", label: "Balanced", short: "Balanced" },
+  { value: "hidden_gems", label: "Hidden Gems", short: "Hidden gems" },
+];
+
 const HARD_NOS_TAB = "Hard no's";
 
 const DEFAULT_LOADING_TEXT =
@@ -198,6 +210,7 @@ function countFineTuneAdjustments(): number {
   if (completedSeriesOnly.value) count += 1;
   if (newReleasesOnly.value) count += 1;
   if (!useTasteProfile.value) count += 1;
+  if (discoveryDial.value !== "balanced") count += 1;
   if (splitCsv(similarTo.value).length > 0) count += 1;
   if (splitCsv(similarAuthors.value).length > 0) count += 1;
   return count;
@@ -224,6 +237,10 @@ function buildActiveFilterBits(): string[] {
   if (standaloneOnly.value) bits.push("standalones");
   if (completedSeriesOnly.value) bits.push("finished series");
   if (newReleasesOnly.value) bits.push("new releases");
+  if (discoveryDial.value !== "balanced") {
+    const dialLabel = optionShortLabel(DISCOVERY_DIAL_OPTIONS, discoveryDial.value);
+    if (dialLabel) bits.push(dialLabel);
+  }
 
   const refCount =
     splitCsv(similarTo.value).length + splitCsv(similarAuthors.value).length;
@@ -1073,6 +1090,7 @@ function FineTuneSheet({
     setSeriesPreference("any");
     newReleasesOnly.value = false;
     useTasteProfile.value = true;
+    discoveryDial.value = "balanced";
     similarTo.value = "";
     similarAuthors.value = "";
     clearActiveSavedMood();
@@ -1145,6 +1163,34 @@ function FineTuneSheet({
                     }}
                   >
                     {option.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div class="ol-fgroup">
+            <span class="field-label">Discovery Mix</span>
+            <div
+              class="ol-seg full"
+              role="radiogroup"
+              aria-label="Discovery mix"
+            >
+              {DISCOVERY_DIAL_OPTIONS.map((option) => {
+                const active = discoveryDial.value === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active ? "true" : "false"}
+                    class={active ? "on" : undefined}
+                    onClick={() => {
+                      discoveryDial.value = option.value;
+                      clearActiveSavedMood();
+                    }}
+                  >
+                    {option.label}
                   </button>
                 );
               })}
@@ -2125,6 +2171,11 @@ export function DiscoverView() {
                   <circle cx="15" cy="17" r="2.2" fill="var(--page)" />
                 </svg>
                 Fine-tune
+                {discoveryDial.value !== "balanced" ? (
+                  <span class="small muted">
+                    {optionShortLabel(DISCOVERY_DIAL_OPTIONS, discoveryDial.value)}
+                  </span>
+                ) : null}
                 {tuneBadgeCount > 0 ? (
                   <span class="ol-badge">{tuneBadgeCount}</span>
                 ) : null}

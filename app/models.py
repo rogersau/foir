@@ -9,6 +9,9 @@ from pydantic import BaseModel, Field
 ShelfType = Literal["read", "to-read", "currently-reading", "dnf", "dismissed"]
 DnfType = Literal["", "soft", "hard"]
 BookFormatType = Literal["", "kindle", "physical", "audiobook", "library"]
+DiscoveryDialType = Literal["comfort", "balanced", "hidden_gems"]
+SwipeModeType = Literal["discover", "tbr"]
+SwipeEventDecisionType = Literal["yes", "no", "super", "hide", "skip-read"]
 
 
 class BookCreate(BaseModel):
@@ -320,6 +323,7 @@ class RecommendationRequest(BaseModel):
     completed_series_only: bool = False
     new_releases_only: bool = False
     use_taste_profile: bool = True
+    discovery_dial: DiscoveryDialType = "balanced"
     count: int = Field(default=6, ge=1, le=12)
     exclude_titles: list[str] = Field(default_factory=list)
 
@@ -422,7 +426,16 @@ class RecommendationFeedbackCreate(BaseModel):
 class SwipeVote(BaseModel):
     title: str = Field(..., min_length=1)
     author: str = ""
-    decision: Literal["yes", "no", "super"]
+    decision: Literal["yes", "no", "super", "hide"]
+    tropes: list[str] = Field(default_factory=list)
+    vibe: str = ""
+    spice_level: str = ""
+
+
+class SwipeVoteRecordRequest(BaseModel):
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    decision: SwipeEventDecisionType
     tropes: list[str] = Field(default_factory=list)
     vibe: str = ""
     spice_level: str = ""
@@ -441,6 +454,15 @@ class SwipeCard(BaseModel):
     published_year: int | None = None
     page_count: int | None = None
     verified: bool = False
+    comp_hook: str = ""
+    why_for_you: str = ""
+    series_name: str = ""
+    series_position: float | None = None
+    series_total: int | None = None
+    series_status: str = ""
+    community_rating: float | None = None
+    book_id: int | None = None
+    has_epub: bool = False
 
 
 class SwipeDeckRequest(BaseModel):
@@ -448,6 +470,10 @@ class SwipeDeckRequest(BaseModel):
     pinned_tropes: list[str] = Field(default_factory=list)
     vetoed_tropes: list[str] = Field(default_factory=list)
     exclude_titles: list[str] = Field(default_factory=list)
+    mode: SwipeModeType = "discover"
+    discovery_dial: DiscoveryDialType = "balanced"
+    seed_book_id: int | None = None
+    exclude_tbr: bool = True
     count: int = Field(default=6, ge=2, le=10)
 
 
@@ -455,6 +481,8 @@ class SwipeDeckResponse(BaseModel):
     provider_used: str
     cards: list[SwipeCard] = Field(default_factory=list)
     warning: str = ""
+    mode: SwipeModeType = "discover"
+    seed_book_title: str = ""
 
 
 class SwipeSynthesizeRequest(BaseModel):

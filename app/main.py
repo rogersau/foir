@@ -61,6 +61,7 @@ from app.models import (
     SwipeDeckResponse,
     SwipeMoodProfileOut,
     SwipeSynthesizeRequest,
+    SwipeVoteRecordRequest,
     TasteProfileOut,
     TasteProfilePreferences,
     TbrPickRequest,
@@ -1475,6 +1476,33 @@ async def swipe_deck(req: SwipeDeckRequest) -> SwipeDeckResponse:
 @app.post("/api/swipe/synthesize", response_model=SwipeMoodProfileOut)
 async def swipe_synthesize(req: SwipeSynthesizeRequest) -> SwipeMoodProfileOut:
     return await synthesize_swipe_mood(_user_db(), req)
+
+
+@app.post("/api/swipe/vote")
+async def record_swipe_vote(payload: SwipeVoteRecordRequest) -> dict[str, Any]:
+    udb = _user_db()
+    event = udb.record_swipe_event(
+        title=payload.title,
+        author=payload.author,
+        decision=payload.decision,
+        tropes=payload.tropes,
+        vibe=payload.vibe,
+        spice_level=payload.spice_level,
+    )
+    if payload.decision == "hide":
+        udb.log_recommendation_feedback(
+            recommendation_id=None,
+            title=payload.title,
+            author=payload.author,
+            action="dismissed",
+            book={
+                "title": payload.title,
+                "author": payload.author,
+                "tropes": payload.tropes,
+                "vibe": payload.vibe,
+            },
+        )
+    return {"ok": True, "id": event["id"], "decision": event["decision"]}
 
 
 @app.get("/api/moods", response_model=list[SavedMoodOut])

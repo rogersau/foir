@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 import random
+import re
 from typing import Any
 
 import httpx
@@ -20,9 +21,14 @@ from app.models import (
     SwipeSynthesizeRequest,
     SwipeVote,
 )
+from app.services.ebook_library import saved_epub_path
 from app.services.hardcover import is_hardcover_configured, search_hardcover_books
 from app.services.metadata import _is_same_work, search_catalog, verify_and_enrich_book
-from app.services.profile import build_taste_profile, format_profile_for_prompt
+from app.services.profile import (
+    build_taste_profile,
+    format_live_signals_for_prompt,
+    format_profile_for_prompt,
+)
 from app.services.recommender import (
     _call_llm,
     _extract_json_payload,
@@ -103,6 +109,76 @@ def _pick_richer_blurb(
     return current
 
 
+def _first_sentence(text: str, max_chars: int = 140) -> str:
+    """Return one crisp sentence (or a clean truncation) for comp hooks."""
+    clean = " ".join((text or "").split()).strip()
+    if not clean:
+        return ""
+    match = re.search(r"(.+?[.!?])(?:\s|$)", clean)
+    sentence = match.group(1).strip() if match else clean
+    if len(sentence) > max_chars:
+        cut = sentence[:max_chars].rsplit(" ", 1)[0].rstrip(".,;:-–—")
+        return f"{cut}…" if cut else ""
+    return sentence
+
+
+def _coerce_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _coerce_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _clean_series_status(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    return value if value in ("standalone", "completed", "ongoing") else ""
+
+
+def _is_mid_series_spoiler(
+    card: SwipeCard, read_series_max_pos: dict[str, float]
+) -> bool:
+    """True when a card starts mid-series and the reader hasn't reached that point."""
+    position = card.series_position
+    if position is None or position <= 1.0:
+        return False
+    series_key = _norm_title(card.series_name)
+    if not series_key:
+        return False
+    max_read = read_series_max_pos.get(series_key)
+    if max_read is None:
+        return True
+    return position > max_read + 1.5
+
+
+def _finalize_deck_cards(
+    cards: list[SwipeCard],
+    *,
+    read_series_max_pos: dict[str, float],
+    provider: str,
+    count: int,
+) -> list[SwipeCard]:
+    """Apply the mid-series guard, hallucination filter, and cover-first ordering."""
+    kept = [c for c in cards if not _is_mid_series_spoiler(c, read_series_max_pos)]
+    if provider != "metadata-fallback":
+        verified = [c for c in kept if c.verified]
+        if verified:
+            kept = verified
+    with_covers = [c for c in kept if c.cover_url]
+    without_covers = [c for c in kept if not c.cover_url]
+    return (with_covers + without_covers)[:count]
+
+
 def _clean_quote(text: str, max_chars: int = 240) -> str:
     clean = " ".join((text or "").split()).strip()
     clean = clean.strip('"\'“”‘’').strip()
@@ -166,22 +242,66 @@ async def _fallback_swipe_candidates(
     return out[: req.count]
 
 
-def _library_exclusion_sets(db: Database) -> tuple[list[dict[str, Any]], set[str], set[str]]:
+def _library_exclusion_sets(
+    db: Database,
+    *,
+    exclude_tbr: bool = True,
+    include_swipe_history: bool = True,
+) -> tuple[list[dict[str, Any]], set[str], set[str], dict[str, float]]:
+    """Return excluded library books + normalized keys/titles + series read positions."""
     all_books = db.list_books(limit=5000)
-    excluded_books = [
-        b for b in all_books if b["shelf"] in ("read", "currently-reading", "dnf", "dismissed")
-    ]
-    exclude_keys = {normalize_key(b["title"], b["author"]) for b in excluded_books}
-    exclude_titles_norm = {_norm_title(b["title"]) for b in excluded_books}
+    hard_excluded_shelves = ("read", "currently-reading", "dnf", "dismissed")
+    excluded_books = [b for b in all_books if b["shelf"] in hard_excluded_shelves]
+    exclusion_source = list(excluded_books)
+    if exclude_tbr:
+        exclusion_source += [b for b in all_books if b["shelf"] == "to-read"]
+
+    exclude_keys = {normalize_key(b["title"], b["author"]) for b in exclusion_source}
+    exclude_titles_norm = {_norm_title(b["title"]) for b in exclusion_source}
+
+    read_series_max_pos: dict[str, float] = {}
+    for b in all_books:
+        if b["shelf"] not in ("read", "currently-reading"):
+            continue
+        series_key = _norm_title(b.get("series_name") or "")
+        position = b.get("series_position")
+        if not series_key or position is None:
+            continue
+        try:
+            numeric = float(position)
+        except (TypeError, ValueError):
+            continue
+        read_series_max_pos[series_key] = max(
+            read_series_max_pos.get(series_key, 0.0), numeric
+        )
+
+    if include_swipe_history:
+        try:
+            swipe_keys, swipe_titles = db.get_swipe_exclusion_keys(cooldown_days=30)
+        except Exception:
+            swipe_keys, swipe_titles = set(), set()
+        exclude_keys |= swipe_keys
+        exclude_titles_norm |= swipe_titles
+
     exclude_titles_norm.discard("")
-    return excluded_books, exclude_keys, exclude_titles_norm
+    return excluded_books, exclude_keys, exclude_titles_norm, read_series_max_pos
 
 
 async def _generate_live_swipe_deck(
-    db: Database, req: SwipeDeckRequest
+    db: Database,
+    req: SwipeDeckRequest,
+    *,
+    seed_book: dict[str, Any] | None = None,
 ) -> SwipeDeckResponse:
     """Call LLM/catalog + parallel cover hydration to generate a fresh batch of swipe cards."""
-    excluded_books, exclude_keys, lib_titles_norm = _library_exclusion_sets(db)
+    (
+        excluded_books,
+        exclude_keys,
+        lib_titles_norm,
+        read_series_max_pos,
+    ) = _library_exclusion_sets(
+        db, exclude_tbr=req.exclude_tbr, include_swipe_history=True
+    )
     voted_titles = [v.title.strip() for v in req.votes if v.title.strip()]
     session_excludes = [t.strip() for t in req.exclude_titles if t and t.strip()]
 
@@ -191,6 +311,12 @@ async def _generate_live_swipe_deck(
         | {_norm_title(t) for t in session_excludes}
     )
     exclude_titles_norm.discard("")
+
+    if req.seed_book_id and not seed_book:
+        try:
+            seed_book = db.get_book(req.seed_book_id)
+        except Exception:
+            seed_book = None
 
     profile = build_taste_profile(db)
     provider = resolve_llm_provider(db)
@@ -207,18 +333,26 @@ async def _generate_live_swipe_deck(
             "what she is in the mood for right now (especially when she knows what she DOESN'T want). "
             f"Choose REAL, well-known, ALREADY PUBLISHED books (in or before {current_year}) that have "
             "covers in standard book catalogs. Never invent books and never repeat excluded titles. "
+            "ONLY pick standalones or Book #1 of a series unless the reader has already read earlier "
+            "books in that series — never hand her a mid-series spoiler. "
             "Respond ONLY with a valid JSON array of objects with keys: "
             '"title" (string), "author" (string), '
             '"quote" (a real, iconic, widely-quoted spoiler-free line from this book — 1-2 sentences, '
             'the kind of memorable line BookTok readers highlight and fall in love with; '
             'leave as "" if you are not confident of an accurate quote from the book rather than making one up), '
             '"blurb" (engaging 2-4 sentence back-cover jacket blurb, 220-500 chars, no spoilers), '
+            '"comp_hook" (crisp 1-line "X meets Y" or punchy premise hook, <=140 chars, always populated), '
+            '"why_for_you" (short 1-line personalized bridge tying to her loved books/tropes or the seed '
+            'book, <=140 chars), '
             '"tropes" (array of 3-4 crisp trope tags), '
             '"vibe" (2-4 word vibe tag, e.g. "Witty slow-burn", "Dark gothic intrigue", "Cozy rainy-day"), '
+            '"series_name" (string, "" if standalone), '
+            '"series_position" (number or null), '
+            '"series_status" ("standalone" | "completed" | "ongoing" | ""), '
             '"spice_level" (one of: "none / closed door", "mild / fade to black", "medium / open door", "high / spicy").'
         )
 
-        user_parts: list[str] = [f"Return {req.count + 2} distinct books for the next swipe deck."]
+        user_parts: list[str] = [f"Return {req.count + 4} distinct books for the next swipe deck."]
         if not req.votes and not req.pinned_tropes and not req.vetoed_tropes:
             user_parts.append(
                 "ROUND 1 (Calibration): Pick a WIDE, CONTRASTING spread of vibes and subgenres so "
@@ -265,9 +399,55 @@ async def _generate_live_swipe_deck(
                     + "\n".join(no_lines)
                 )
 
+        if req.seed_book_id:
+            if seed_book:
+                seed_genres = ", ".join((seed_book.get("genres") or [])[:5]) or "n/a"
+                seed_tropes = ", ".join(
+                    (seed_book.get("tropes") or [])[:6]
+                ) or "n/a"
+                seed_spice = seed_book.get("spice_rating")
+                seed_notes = (seed_book.get("notes") or "").strip()
+                seed_desc = _short_blurb(seed_book.get("description") or "", max_chars=280)
+                user_parts.append(
+                    "\nBOOK HANGOVER CURE — she just finished a book that wrecked her and wants the "
+                    "exact same feeling again.\n"
+                    f'Seed book: "{seed_book["title"]}" by {seed_book.get("author") or "Unknown"}\n'
+                    f"Genres: {seed_genres}\n"
+                    f"Tropes: {seed_tropes}\n"
+                    + (f"Spice rating: {seed_spice}/5\n" if seed_spice is not None else "")
+                    + (f'Her personal notes: "{seed_notes[:220]}"\n' if seed_notes else "")
+                    + (f"Description: {seed_desc}\n" if seed_desc else "")
+                    + "Deliver books that capture what made that exact book unforgettable (voice, "
+                    "chemistry, tension, world, emotional gut-punch) — not just the same genre. In "
+                    'every "why_for_you", explain the connection in one line, e.g. '
+                    f'\'Same banter & tension as "{seed_book["title"]}"\'.'
+                )
+            else:
+                user_parts.append(
+                    "\nBOOK HANGOVER CURE: She asked for books like a recent favorite, but it could "
+                    "not be found in her library. Fall back to her loved books and tropes above."
+                )
+
+        if req.discovery_dial == "comfort":
+            user_parts.append(
+                "\nDISCOVERY DIAL — COMFORT: Steer toward beloved, widely acclaimed crowd-pleasers and "
+                "comfort hits that readers reliably adore. Favor warm, high-rated, satisfying picks "
+                "over obscure or challenging ones."
+            )
+        elif req.discovery_dial == "hidden_gems":
+            user_parts.append(
+                "\nDISCOVERY DIAL — HIDDEN GEMS: STRICTLY AVOID ubiquitous BookTok top-50 "
+                "mega-bestsellers (e.g. Fourth Wing, ACOTAR, Colleen Hoover, Emily Henry, "
+                "Twisted Love). Dig up underrated indie, Kindle Unlimited, backlist cult hits, "
+                "and lesser-known authors with strong reviews instead."
+            )
+
         profile_text = format_profile_for_prompt(profile)
         if profile_text:
             user_parts.append(f"\nBackground reader taste profile:\n{profile_text}")
+        live_signals = format_live_signals_for_prompt(db)
+        if live_signals:
+            user_parts.append(f"\nLive feedback & swipe signals:\n{live_signals}")
 
         all_excl_display = list(dict.fromkeys(voted_titles + session_excludes))[:80]
         if all_excl_display:
@@ -278,7 +458,7 @@ async def _generate_live_swipe_deck(
         if excluded_books:
             user_parts.append(
                 "\nALREADY READ / EXCLUDE (DO NOT PICK): "
-                + ", ".join(f'"{b["title"]}"' for b in excluded_books[:100])
+                + ", ".join(f'"{b["title"]}"' for b in excluded_books[:250])
             )
 
         try:
@@ -309,7 +489,6 @@ async def _generate_live_swipe_deck(
             continue
         seen_norm.add(tn)
         filtered.append(c)
-    filtered = filtered[: req.count]
 
     hardcover_active = is_hardcover_configured(db)
 
@@ -324,8 +503,44 @@ async def _generate_live_swipe_deck(
         verified = bool(cand.get("verified"))
         blurb = _short_blurb(str(cand.get("blurb") or cand.get("description") or ""))
         quote = _clean_quote(str(cand.get("quote") or ""))
+        comp_hook = _first_sentence(str(cand.get("comp_hook") or ""), 140)
+        why_for_you = _first_sentence(str(cand.get("why_for_you") or ""), 140)
+        series_name = str(cand.get("series_name") or "").strip()
+        series_position = _coerce_float(cand.get("series_position"))
+        series_total = _coerce_int(cand.get("series_total"))
+        series_status = _clean_series_status(cand.get("series_status"))
+        community_rating = _coerce_float(
+            cand.get("community_rating") or cand.get("rating")
+        )
+        genres = [str(g).strip() for g in (cand.get("genres") or []) if str(g).strip()]
 
-        if not cover_url or not verified:
+        # Shared verified catalog first: reuse rich, already-verified metadata.
+        cached: dict[str, Any] | None = None
+        try:
+            cached = db.central_db.get_catalog_book(title, author, isbn=isbn)
+        except Exception:
+            cached = None
+        if cached:
+            cover_url = cover_url or str(cached.get("cover_url") or "").strip()
+            isbn = isbn or str(cached.get("isbn") or "").strip()
+            pub_year = pub_year or cached.get("published_year")
+            pages = pages or cached.get("page_count")
+            if cached.get("description"):
+                blurb = _pick_richer_blurb(blurb, str(cached["description"]))
+            series_name = series_name or str(cached.get("series_name") or "").strip()
+            if series_position is None:
+                series_position = _coerce_float(cached.get("series_position"))
+            series_total = series_total or _coerce_int(cached.get("series_total"))
+            series_status = series_status or _clean_series_status(cached.get("series_status"))
+            community_rating = community_rating or _coerce_float(
+                cached.get("community_rating")
+            )
+            verified = verified or bool(cached.get("verified"))
+            if not genres:
+                genres = [str(g) for g in (cached.get("genres") or []) if str(g).strip()]
+
+        skip_external = bool(cached and cached.get("verified") and cover_url)
+        if not skip_external and (not cover_url or not verified):
             try:
                 meta = await verify_and_enrich_book(client, title=title, author=author, isbn=isbn)
                 cover_url = cover_url or meta.get("cover_url") or ""
@@ -335,6 +550,19 @@ async def _generate_live_swipe_deck(
                 verified = verified or bool(meta.get("verified"))
                 if meta.get("description"):
                     blurb = _pick_richer_blurb(blurb, str(meta["description"]))
+                if not genres:
+                    genres = [str(g) for g in (meta.get("genres") or []) if str(g).strip()]
+                series_name = series_name or str(meta.get("series_name") or "").strip()
+                if series_position is None:
+                    series_position = _coerce_float(meta.get("series_position"))
+                if series_total is None:
+                    series_total = _coerce_int(meta.get("series_total"))
+                if not series_status:
+                    series_status = _clean_series_status(meta.get("series_status"))
+                if community_rating is None:
+                    community_rating = _coerce_float(
+                        meta.get("community_rating") or meta.get("rating")
+                    )
             except Exception:
                 pass
 
@@ -356,11 +584,31 @@ async def _generate_live_swipe_deck(
                         verified = True
                         if hit.get("blurb"):
                             blurb = _pick_richer_blurb(blurb, str(hit["blurb"]))
+                        series_name = series_name or str(hit.get("series_name") or "").strip()
+                        if series_position is None:
+                            series_position = _coerce_float(hit.get("series_position"))
+                        if series_total is None:
+                            series_total = _coerce_int(hit.get("series_total"))
+                        if community_rating is None:
+                            community_rating = _coerce_float(
+                                hit.get("community_rating") or hit.get("rating")
+                            )
                         break
             except Exception:
                 pass
 
-        return SwipeCard(
+        shared = None
+        try:
+            shared = db.central_db.find_shared_epub(title=title, author=author, isbn=isbn)
+        except Exception:
+            shared = None
+        shared_path = saved_epub_path(shared.get("rel_path") or "") if shared else None
+        has_epub = bool(shared_path and shared_path.is_file())
+
+        if not comp_hook and blurb:
+            comp_hook = _first_sentence(blurb, 140)
+
+        card = SwipeCard(
             title=title,
             author=author,
             isbn=isbn,
@@ -373,21 +621,66 @@ async def _generate_live_swipe_deck(
             published_year=pub_year,
             page_count=pages,
             verified=verified,
+            comp_hook=comp_hook,
+            why_for_you=why_for_you,
+            series_name=series_name,
+            series_position=series_position,
+            series_total=series_total,
+            series_status=series_status,
+            community_rating=community_rating,
+            has_epub=has_epub,
         )
+
+        try:
+            db.central_db.upsert_catalog_book(
+                {
+                    "title": title,
+                    "author": author,
+                    "isbn": isbn,
+                    "cover_url": cover_url,
+                    "description": blurb,
+                    "published_year": pub_year,
+                    "page_count": pages,
+                    "genres": genres or card.tropes,
+                    "tropes": card.tropes,
+                    "series_name": series_name,
+                    "series_position": series_position,
+                    "series_total": series_total,
+                    "series_status": series_status,
+                    "community_rating": community_rating,
+                    "spice_level": card.spice_level,
+                    "vibe": card.vibe,
+                    "comp_hook": comp_hook,
+                    "verified": verified,
+                    "source": "swipe",
+                }
+            )
+        except Exception:
+            pass
+
+        return card
 
     async with httpx.AsyncClient() as client:
         cards = list(await asyncio.gather(*(hydrate_card(client, c) for c in filtered)))
+
+    cards = _finalize_deck_cards(
+        cards,
+        read_series_max_pos=read_series_max_pos,
+        provider=provider,
+        count=req.count,
+    )
 
     return SwipeDeckResponse(
         provider_used=provider,
         cards=cards,
         warning=warning,
+        seed_book_title=str((seed_book or {}).get("title") or "").strip(),
     )
 
 
 async def refresh_swipe_pool(db: Database, *, force: bool = False) -> int:
     """Keep a pre-warmed calibration pile in SQLite so opening Mood Swipe is instant."""
-    _, exclude_keys, lib_titles_norm = _library_exclusion_sets(db)
+    _, exclude_keys, lib_titles_norm, _ = _library_exclusion_sets(db)
     db.prune_swipe_pool(max_age_hours=SWIPE_POOL_MAX_AGE_HOURS, exclude_keys=exclude_keys)
 
     existing_rows = db.list_swipe_pool_cards(limit=36)
@@ -462,15 +755,160 @@ async def swipe_pool_scheduler_loop(
         return
 
 
+def _tbr_card_from_book(db: Database, book: dict[str, Any], shared_cache: dict[int, bool]) -> SwipeCard:
+    """Turn a TBR shelf row into a swipe card with zero LLM calls."""
+    title = str(book.get("title") or "").strip()
+    author = str(book.get("author") or "").strip()
+    series_name = str(book.get("series_name") or "").strip()
+    description = str(book.get("description") or "").strip()
+    notes = str(book.get("notes") or "").strip()
+    genres = [str(g).strip() for g in (book.get("genres") or []) if str(g).strip()]
+    tropes = [str(t).strip() for t in (book.get("tropes") or []) if str(t).strip()]
+
+    book_id = int(book["id"])
+    has_epub = bool(book.get("has_epub"))
+    if not has_epub and book_id in shared_cache:
+        has_epub = shared_cache[book_id]
+    if not has_epub:
+        try:
+            shared = db.central_db.find_shared_epub(
+                title=title, author=author, isbn=str(book.get("isbn") or "")
+            )
+        except Exception:
+            shared = None
+        shared_path = saved_epub_path(shared.get("rel_path") or "") if shared else None
+        has_epub = bool(shared_path and shared_path.is_file())
+        shared_cache[book_id] = has_epub
+
+    return SwipeCard(
+        title=title,
+        author=author,
+        isbn=str(book.get("isbn") or ""),
+        cover_url=str(book.get("cover_url") or ""),
+        quote="",
+        blurb=_short_blurb(description),
+        comp_hook=_first_sentence(notes or description, 140),
+        why_for_you="Already waiting on your To Be Read shelf.",
+        tropes=(tropes or genres)[:5],
+        vibe=series_name if series_name else (genres[0] if genres else "On your TBR"),
+        spice_level="any",
+        published_year=book.get("published_year"),
+        page_count=book.get("page_count"),
+        verified=True,
+        series_name=series_name,
+        series_position=_coerce_float(book.get("series_position")),
+        series_total=_coerce_int(book.get("series_total")),
+        series_status="standalone" if not series_name else "",
+        community_rating=None,
+        book_id=book_id,
+        has_epub=has_epub,
+    )
+
+
+async def _generate_tbr_swipe_deck(
+    db: Database, req: SwipeDeckRequest
+) -> SwipeDeckResponse:
+    """Swipe through the reader's own To Be Read shelf — instant, zero LLM calls."""
+    tbr_books = db.list_books(shelf="to-read", limit=5000)
+    if not tbr_books:
+        return SwipeDeckResponse(
+            provider_used="tbr-shelf",
+            mode="tbr",
+            cards=[],
+            warning="Your To Be Read shelf is empty — save some books to TBR first!",
+        )
+
+    excluded_titles = {
+        _norm_title(t) for t in (req.exclude_titles or []) if str(t).strip()
+    } | {_norm_title(v.title) for v in req.votes if v.title.strip()}
+    excluded_titles.discard("")
+
+    pinned_lower = {t.strip().lower() for t in req.pinned_tropes if t.strip()}
+    veto_lower = {t.strip().lower() for t in req.vetoed_tropes if t.strip()}
+    yes_tropes: Counter[str] = Counter()
+    no_tropes: Counter[str] = Counter()
+
+    for vote in req.votes:
+        vote_tropes = [str(t).strip().lower() for t in vote.tropes if str(t).strip()]
+        if vote.decision == "super":
+            for tag in vote_tropes:
+                yes_tropes[tag] += 2.5
+        elif vote.decision == "yes":
+            for tag in vote_tropes:
+                yes_tropes[tag] += 1.5
+        elif vote.decision == "no":
+            for tag in vote_tropes:
+                no_tropes[tag] += 1.0
+
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    for book in tbr_books:
+        if _norm_title(book.get("title") or "") in excluded_titles:
+            continue
+        tags = {
+            str(t).strip().lower()
+            for t in (list(book.get("tropes") or []) + list(book.get("genres") or []))
+            if str(t).strip()
+        }
+        score = 0.0
+        for tag in tags:
+            if tag in pinned_lower:
+                score += 3.0
+            if tag in veto_lower:
+                score -= 4.0
+            score += yes_tropes.get(tag, 0.0)
+            score -= no_tropes.get(tag, 0.0)
+        if book.get("cover_url"):
+            score += 0.5
+        candidates.append((score + random.random() * 0.75, book))
+
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    shortlist = candidates[: max(req.count * 3, 12)]
+
+    shared_cache: dict[int, bool] = {}
+    rescored: list[tuple[float, dict[str, Any]]] = []
+    for base_score, book in shortlist:
+        card = _tbr_card_from_book(db, book, shared_cache)
+        bonus = 1.5 if card.has_epub else 0.0
+        rescored.append((base_score + bonus, book))
+    rescored.sort(key=lambda pair: pair[0], reverse=True)
+
+    cards = [
+        _tbr_card_from_book(db, book, shared_cache)
+        for _, book in rescored[: req.count]
+    ]
+    return SwipeDeckResponse(
+        provider_used="tbr-shelf",
+        mode="tbr",
+        cards=cards,
+        warning="",
+    )
+
+
 async def generate_swipe_deck(
     db: Database, req: SwipeDeckRequest
 ) -> SwipeDeckResponse:
     """Return an instant pre-warmed pile on round 1, or an adaptive live deck on round 2+."""
+    if req.mode == "tbr":
+        return await _generate_tbr_swipe_deck(db, req)
+
+    seed_book: dict[str, Any] | None = None
+    if req.seed_book_id:
+        try:
+            seed_book = db.get_book(req.seed_book_id)
+        except Exception:
+            seed_book = None
+
     is_cold_round = (
         not req.votes and not req.pinned_tropes and not req.vetoed_tropes
     )
-    if is_cold_round:
-        _, exclude_keys, lib_titles_norm = _library_exclusion_sets(db)
+    # Seed decks and Hidden Gems deliberately bypass the pre-warmed calibration pool.
+    pool_allowed = (
+        is_cold_round
+        and seed_book is None
+        and req.discovery_dial != "hidden_gems"
+    )
+    if pool_allowed:
+        _, exclude_keys, lib_titles_norm, _ = _library_exclusion_sets(db)
         session_excl_norm = {
             _norm_title(t) for t in req.exclude_titles if t and t.strip()
         }
@@ -504,7 +942,7 @@ async def generate_swipe_deck(
             )
 
         # Pool wasn't ready yet — generate live now and seed the pool in the background
-        live = await _generate_live_swipe_deck(db, req)
+        live = await _generate_live_swipe_deck(db, req, seed_book=seed_book)
         if live.cards:
             db.add_swipe_pool_cards(
                 [c.model_dump() for c in live.cards],
@@ -513,7 +951,7 @@ async def generate_swipe_deck(
             schedule_swipe_pool_topup(db)
         return live
 
-    return await _generate_live_swipe_deck(db, req)
+    return await _generate_live_swipe_deck(db, req, seed_book=seed_book)
 
 
 def _heuristic_mood_profile(

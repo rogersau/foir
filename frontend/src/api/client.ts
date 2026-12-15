@@ -89,6 +89,8 @@ import type {
   SwipeDeckResponse,
   SwipeSynthesizeRequest,
   SwipeSynthesizeResponse,
+  SwipeVoteRecordInput,
+  SwipeVoteRecordResponse,
   TbrPickRequest,
   TasteProfilePreferences,
   TasteProfileResponse,
@@ -630,6 +632,13 @@ export const apiClient = {
 
     synthesize(payload: SwipeSynthesizeRequest): Promise<SwipeSynthesizeResponse> {
       return apiRetryGatewayBlip<SwipeSynthesizeResponse>("/api/swipe/synthesize", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    vote(payload: SwipeVoteRecordInput): Promise<SwipeVoteRecordResponse> {
+      return api<SwipeVoteRecordResponse>("/api/swipe/vote", {
         method: "POST",
         body: payload,
       });

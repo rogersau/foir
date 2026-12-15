@@ -1341,3 +1341,453 @@
 }
 
 
+
+/* ---------- Wave 2 Stage 3B: mode switch, dial, hooks & TBR shortlist ---------- */
+
+.swipe-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding-right: 4rem;
+  margin-bottom: 0.52rem;
+}
+
+.swipe-mode-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--pill);
+  background: var(--page-tint);
+}
+
+.swipe-mode-btn {
+  border: 1px solid transparent;
+  border-radius: var(--pill);
+  background: transparent;
+  padding: 0.28rem 0.72rem;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.swipe-mode-btn:hover {
+  color: var(--ink);
+}
+
+.swipe-mode-btn.is-active {
+  background: var(--euc);
+  border-color: var(--euc);
+  color: var(--on-euc);
+}
+
+.swipe-discovery-dial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.swipe-dial-btn {
+  border: 1px solid var(--rule);
+  border-radius: var(--pill);
+  background: var(--page);
+  padding: 0.2rem 0.52rem;
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.swipe-dial-btn:hover {
+  border-color: var(--euc-rule);
+  color: var(--ink);
+}
+
+.swipe-dial-btn.is-active {
+  border-color: var(--euc-rule);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-weight: 500;
+}
+
+.swipe-hangover-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.42rem 0.6rem 0.42rem 0.7rem;
+  border: 1px solid var(--euc-rule);
+  border-left: 3px solid var(--euc);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--euc-tint) 60%, var(--page));
+}
+
+.swipe-hangover-text {
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 0.82rem;
+  font-style: italic;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.swipe-hangover-text strong {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.swipe-hangover-clear {
+  flex-shrink: 0;
+  padding: 0.18rem 0.46rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--pill);
+  background: var(--page);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.swipe-hangover-clear:hover {
+  border-color: var(--euc);
+  color: var(--euc-deep);
+}
+
+.swipe-commitment-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.26rem 0.42rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  line-height: 1.2;
+  color: var(--ink-muted);
+}
+
+.swipe-commitment-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.44rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--pill);
+  background: var(--page-tint);
+  color: var(--ink-soft);
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.swipe-commitment-item {
+  white-space: nowrap;
+}
+
+.swipe-commitment-rating {
+  color: var(--euc-deep);
+}
+
+.swipe-epub-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--pill);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-family: var(--font-mono);
+  font-size: 0.53rem;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.swipe-card-hook {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: clamp(0.95rem, 3.7vw, 1.06rem);
+  line-height: 1.34;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: pretty;
+}
+
+.swipe-card-why {
+  margin: 0;
+  padding: 0.26rem 0.55rem;
+  border-left: 2px solid var(--euc);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in srgb, var(--euc-tint) 58%, var(--page));
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.83rem;
+  line-height: 1.35;
+  color: var(--euc-deep);
+}
+
+.swipe-hide-forever-btn {
+  color: var(--ink-muted);
+  text-decoration-color: var(--rule);
+}
+
+.swipe-hide-forever-btn:hover {
+  color: #a9442c;
+  text-decoration-color: currentColor;
+}
+
+[data-theme="dark"] .swipe-hide-forever-btn:hover {
+  color: #dc836d;
+}
+
+.dj-big small {
+  white-space: nowrap;
+}
+
+.swipe-ribbon.is-tbr {
+  width: 58px;
+}
+
+.swipe-ribbon.is-tbr .swipe-ribbon-state {
+  font-size: 0.42rem;
+  letter-spacing: 0.05em;
+}
+
+/* Friendly TBR empty state */
+.swipe-empty-state {
+  margin-top: 0.4rem;
+  padding: 1.75rem 1.3rem;
+  text-align: center;
+  border-style: dashed;
+}
+
+.swipe-empty-state .eyebrow {
+  justify-content: center;
+  margin-bottom: 0.45rem;
+}
+
+.swipe-empty-state h3 {
+  margin: 0 0 0.4rem;
+  font-family: var(--font-serif);
+  font-size: 1.32rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.swipe-empty-state p {
+  margin: 0 auto;
+  max-width: 34ch;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.swipe-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1.05rem;
+}
+
+/* TBR shortlist reveal panel */
+.swipe-tbr-panel {
+  padding: 1.35rem 1.45rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.swipe-tbr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.55rem;
+}
+
+.swipe-tbr-head .swipe-result-title {
+  margin-bottom: 0;
+}
+
+.swipe-tbr-roulette-btn {
+  flex-shrink: 0;
+}
+
+.swipe-tbr-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  margin: 0.6rem 0 0.2rem;
+  padding: 0.95rem;
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--euc-tint) 55%, var(--page));
+}
+
+.swipe-tbr-cover.dj-cover-frame {
+  width: 82px;
+  height: 122px;
+  flex-shrink: 0;
+}
+
+.swipe-tbr-thumb.dj-cover-frame {
+  width: 42px;
+  height: 62px;
+  flex-shrink: 0;
+}
+
+.swipe-tbr-pick-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.38rem;
+}
+
+.swipe-tbr-pick-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  font-weight: 500;
+  line-height: 1.16;
+  color: var(--ink);
+}
+
+.swipe-tbr-pick-author {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.86rem;
+  color: var(--ink-muted);
+}
+
+.swipe-tbr-pick .swipe-card-hook {
+  font-size: 0.9rem;
+}
+
+.swipe-tbr-pick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.2rem;
+}
+
+.swipe-tbr-list-label {
+  margin-top: 1.1rem;
+}
+
+.swipe-tbr-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.swipe-tbr-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.68rem 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.swipe-tbr-row:last-child {
+  border-bottom: 0;
+}
+
+.swipe-tbr-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.16rem;
+}
+
+.swipe-tbr-row-title {
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.24;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.swipe-tbr-row-author {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.swipe-tbr-row-actions {
+  flex-shrink: 0;
+}
+
+.swipe-tbr-row-actions .btn {
+  white-space: nowrap;
+}
+
+.swipe-tbr-empty-note {
+  margin: 0.8rem 0 0;
+  line-height: 1.45;
+}
+
+@media (max-width: 440px) {
+  .swipe-controls {
+    gap: 0.34rem;
+    padding-right: 3.85rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .swipe-mode-btn {
+    padding: 0.24rem 0.6rem;
+    font-size: 0.52rem;
+  }
+
+  .swipe-dial-btn {
+    padding: 0.18rem 0.44rem;
+    font-size: 0.49rem;
+  }
+
+  .swipe-tbr-panel {
+    padding: 1.05rem 1rem 1.15rem;
+  }
+
+  .swipe-tbr-pick {
+    gap: 0.65rem;
+    padding: 0.72rem;
+  }
+
+  .swipe-tbr-cover.dj-cover-frame {
+    width: 64px;
+    height: 96px;
+  }
+
+  .swipe-tbr-row {
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .swipe-tbr-row-actions {
+    margin-left: auto;
+  }
+}

@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -303,6 +303,21 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_swipe_pool_created ON swipe_pool(created_at DESC);
 
+                CREATE TABLE IF NOT EXISTS swipe_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    norm_key TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    decision TEXT NOT NULL,
+                    tropes_json TEXT NOT NULL DEFAULT '[]',
+                    vibe TEXT NOT NULL DEFAULT '',
+                    spice_level TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_swipe_events_created ON swipe_events(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_swipe_events_norm_key ON swipe_events(norm_key);
+
                 CREATE TABLE IF NOT EXISTS release_alerts (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     dedup_key TEXT NOT NULL UNIQUE,
@@ -422,6 +437,9 @@ class Database:
                     series_total INTEGER,
                     spice_level TEXT NOT NULL DEFAULT '',
                     vibe TEXT NOT NULL DEFAULT '',
+                    comp_hook TEXT NOT NULL DEFAULT '',
+                    series_status TEXT NOT NULL DEFAULT '',
+                    community_rating REAL,
                     verified INTEGER NOT NULL DEFAULT 0,
                     source TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
@@ -599,6 +617,23 @@ class Database:
                     conn.execute(
                         "INSERT OR IGNORE INTO saved_moods (name, payload_json, created_at) VALUES (?, ?, ?)",
                         (name, json.dumps(payload), now),
+                    )
+
+        # Shared verified catalog cache: lightweight migrations for older databases.
+        central = self.central_db
+        with central.connect() as catalog_conn:
+            catalog_cols = {
+                row["name"]
+                for row in catalog_conn.execute("PRAGMA table_info(catalog_books)").fetchall()
+            }
+            for col_name, col_def in (
+                ("comp_hook", "TEXT NOT NULL DEFAULT ''"),
+                ("series_status", "TEXT NOT NULL DEFAULT ''"),
+                ("community_rating", "REAL"),
+            ):
+                if col_name not in catalog_cols:
+                    catalog_conn.execute(
+                        f"ALTER TABLE catalog_books ADD COLUMN {col_name} {col_def}"
                     )
 
     @staticmethod
@@ -2057,6 +2092,7 @@ class Database:
 
     @staticmethod
     def _row_to_catalog_book(row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
         return {
             "norm_key": row["norm_key"] or "",
             "title": row["title"] or "",
@@ -2074,6 +2110,9 @@ class Database:
             "series_total": row["series_total"],
             "spice_level": row["spice_level"] or "",
             "vibe": row["vibe"] or "",
+            "comp_hook": (row["comp_hook"] or "") if "comp_hook" in keys else "",
+            "series_status": (row["series_status"] or "") if "series_status" in keys else "",
+            "community_rating": row["community_rating"] if "community_rating" in keys else None,
             "verified": bool(row["verified"]),
             "source": row["source"] or "",
             "created_at": row["created_at"],
@@ -2106,6 +2145,14 @@ class Database:
                 merged_genres = _merge_str_lists(existing["genres_json"], new_genres)
                 merged_tropes = _merge_str_lists(existing["tropes_json"], new_tropes)
                 verified = bool(existing["verified"]) or bool(data.get("verified"))
+                existing_keys = existing.keys()
+                old_comp_hook = existing["comp_hook"] if "comp_hook" in existing_keys else ""
+                old_series_status = (
+                    existing["series_status"] if "series_status" in existing_keys else ""
+                )
+                old_community_rating = (
+                    existing["community_rating"] if "community_rating" in existing_keys else None
+                )
                 conn.execute(
                     """
                     UPDATE catalog_books SET
@@ -2124,6 +2171,9 @@ class Database:
                         series_total = ?,
                         spice_level = ?,
                         vibe = ?,
+                        comp_hook = ?,
+                        series_status = ?,
+                        community_rating = ?,
                         verified = ?,
                         source = ?,
                         updated_at = ?
@@ -2165,6 +2215,13 @@ class Database:
                         ),
                         _pick_str(existing["spice_level"], data.get("spice_level")),
                         _pick_str(existing["vibe"], data.get("vibe")),
+                        _pick_str(old_comp_hook, data.get("comp_hook")),
+                        _pick_str(old_series_status, data.get("series_status")),
+                        (
+                            data.get("community_rating")
+                            if data.get("community_rating") is not None
+                            else old_community_rating
+                        ),
                         1 if verified else 0,
                         _pick_str(existing["source"], data.get("source")),
                         now,
@@ -2182,8 +2239,9 @@ class Database:
                     norm_key, title, author, isbn, cover_url, description,
                     published_year, page_count, genres_json, tropes_json,
                     series_name, series_position, series_id, series_total,
-                    spice_level, vibe, verified, source, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    spice_level, vibe, comp_hook, series_status, community_rating,
+                    verified, source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     norm_key,
@@ -2202,6 +2260,9 @@ class Database:
                     data.get("series_total"),
                     str(data.get("spice_level") or "").strip(),
                     str(data.get("vibe") or "").strip(),
+                    str(data.get("comp_hook") or "").strip(),
+                    str(data.get("series_status") or "").strip(),
+                    data.get("community_rating"),
                     1 if data.get("verified") else 0,
                     str(data.get("source") or "").strip(),
                     now,
@@ -2965,6 +3026,168 @@ class Database:
                     conn.executemany("DELETE FROM swipe_pool WHERE id = ?", to_del)
                     removed += len(to_del)
         return removed
+
+    # ---------- Cross-session swipe memory ----------
+
+    def record_swipe_event(
+        self,
+        *,
+        title: str,
+        author: str = "",
+        decision: str,
+        tropes: list[str] | None = None,
+        vibe: str = "",
+        spice_level: str = "",
+    ) -> dict[str, Any]:
+        """Persist one swipe decision so later sessions remember cross-session taste."""
+        clean_title = (title or "").strip()
+        clean_author = (author or "").strip()
+        clean_decision = (decision or "").strip().lower()
+        clean_tropes = _parse_str_list(tropes)
+        now = _now_iso()
+        norm_key = normalize_key(clean_title, clean_author)
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO swipe_events (
+                    norm_key, title, author, decision, tropes_json, vibe, spice_level, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    norm_key,
+                    clean_title,
+                    clean_author,
+                    clean_decision,
+                    json.dumps(clean_tropes),
+                    (vibe or "").strip(),
+                    (spice_level or "").strip(),
+                    now,
+                ),
+            )
+            return {
+                "id": int(cur.lastrowid),
+                "norm_key": norm_key,
+                "title": clean_title,
+                "author": clean_author,
+                "decision": clean_decision,
+                "tropes": clean_tropes,
+                "vibe": (vibe or "").strip(),
+                "spice_level": (spice_level or "").strip(),
+                "created_at": now,
+            }
+
+    def list_recent_swipe_events(
+        self, *, days: int = 90, limit: int = 250
+    ) -> list[dict[str, Any]]:
+        """Return the newest swipe events (optionally bounded to the last N days)."""
+        params: list[Any] = []
+        where = ""
+        if days and days > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+            where = "WHERE created_at >= ?"
+            params.append(cutoff)
+        params.append(max(1, limit))
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, norm_key, title, author, decision, tropes_json, vibe,
+                       spice_level, created_at
+                FROM swipe_events
+                {where}
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+            return [
+                {
+                    "id": r["id"],
+                    "norm_key": r["norm_key"] or "",
+                    "title": r["title"] or "",
+                    "author": r["author"] or "",
+                    "decision": (r["decision"] or "").strip().lower(),
+                    "tropes": _parse_str_list(r["tropes_json"]),
+                    "vibe": r["vibe"] or "",
+                    "spice_level": r["spice_level"] or "",
+                    "created_at": r["created_at"] or "",
+                }
+                for r in rows
+            ]
+
+    def get_swipe_exclusion_keys(
+        self, *, cooldown_days: int = 30
+    ) -> tuple[set[str], set[str]]:
+        """Return (excluded_norm_keys, excluded_titles) for swipe memory.
+
+        'hide' decisions are permanent. Every other decision only excludes a book
+        for the cooldown window so "Not tonight" passes don't nuke a favorite book
+        forever (and cooldown_days <= 0 returns only the permanent hides).
+        """
+        cutoff = (
+            (datetime.now(timezone.utc) - timedelta(days=cooldown_days)).isoformat()
+            if cooldown_days and cooldown_days > 0
+            else ""
+        )
+        cooldown_decisions = {"no", "yes", "super", "skip-read"}
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT norm_key, title, decision, created_at FROM swipe_events"
+            ).fetchall()
+        keys: set[str] = set()
+        titles: set[str] = set()
+        for r in rows:
+            decision = (r["decision"] or "").strip().lower()
+            if decision == "hide":
+                include = True
+            elif decision in cooldown_decisions:
+                include = bool(cutoff) and (r["created_at"] or "") >= cutoff
+            else:
+                include = False
+            if not include:
+                continue
+            if r["norm_key"]:
+                keys.add(r["norm_key"])
+            raw_title = (r["title"] or "").strip()
+            if raw_title:
+                titles.add(raw_title.lower())
+            normalized = _normalized_title(raw_title)
+            if normalized:
+                titles.add(normalized)
+        return keys, titles
+
+    def list_recent_recommendation_feedback(
+        self, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, recommendation_id, title, author, action, rating,
+                       book_json, created_at
+                FROM recommendation_feedback
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (max(1, limit),),
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                try:
+                    book = json.loads(r["book_json"] or "{}")
+                except (TypeError, ValueError):
+                    book = {}
+                out.append(
+                    {
+                        "id": r["id"],
+                        "recommendation_id": r["recommendation_id"],
+                        "title": r["title"] or "",
+                        "author": r["author"] or "",
+                        "action": (r["action"] or "").strip(),
+                        "rating": r["rating"],
+                        "book": book if isinstance(book, dict) else {},
+                        "created_at": r["created_at"] or "",
+                    }
+                )
+            return out
 
     # ---------- Clippings for a specific book ----------
 

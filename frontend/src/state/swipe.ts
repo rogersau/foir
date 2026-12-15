@@ -21,12 +21,15 @@ import apiClient, { ApiError } from "../api/client";
 import type {
   Book,
   BookCreate,
+  DiscoveryDial,
   Recommendation,
   RecommendationJob,
   RecommendationRequest,
   SavedMood,
   SwipeCard,
+  SwipeDeckRequest,
   SwipeDecision,
+  SwipeMode,
   SwipeSynthesizeResponse,
   SwipeVote,
 } from "../api/types";
@@ -37,7 +40,7 @@ import {
   SWIPE_MIN_VOTES,
 } from "../lib/constants";
 import { formatElapsed, normTitleKey } from "../lib/format";
-import { activeTab, refreshHeaderStats, showToast } from "./app";
+import { activeTab, refreshHeaderStats, showToast, switchTab } from "./app";
 import {
   loadRecommendationHistory,
   loadSavedMoods,
@@ -47,6 +50,12 @@ import {
 
 /** A swipe decision, or the "already read" shortcut that skips voting. */
 export type SwipeHistoryDecision = SwipeDecision | "skip-read";
+
+export interface SwipeHangoverBook {
+  id: number;
+  title: string;
+  author: string;
+}
 
 export interface SwipeHistoryEntry {
   card: SwipeCard;
@@ -70,6 +79,17 @@ function errorMessage(err: unknown, fallback = "Something went wrong."): string 
 /* ------------------------------------------------------------------ */
 /* Signals                                                              */
 /* ------------------------------------------------------------------ */
+
+/** Whether the deck draws from discovery or the reader's own TBR shelf. */
+export const swipeMode = signal<SwipeMode>("discover");
+/** Discovery Dial mixture forwarded to the deck and top-match requests. */
+export const swipeDiscoveryDial = signal<DiscoveryDial>("balanced");
+/** Optional "book hangover" seed: recommend books like this one. */
+export const swipeHangoverBook = signal<SwipeHangoverBook | null>(null);
+/** Tonight's picked winner in TBR Swipe mode / "Pick One for Me". */
+export const swipeTbrPickedCard = signal<SwipeCard | null>(null);
+/** Whether the TBR shortlist drawer is open. */
+export const swipeTbrShortlistOpen = signal<boolean>(false);
 
 /** Full deck, including already-swiped cards (see `swipeIndex`). */
 export const swipeDeck = signal<SwipeCard[]>([]);
@@ -230,6 +250,12 @@ export const swipeCanReveal = computed<boolean>(() => {
 /** Titles ever shown this session; sent as `exclude_titles`. */
 const seenTitles = new Set<string>();
 let deckPromise: Promise<void> | null = null;
+let deckPromiseVersion = -1;
+/**
+ * Bumped whenever the swipe session context changes (mode, dial, seed,
+ * reset). Late responses from older versions are discarded.
+ */
+let sessionVersion = 0;
 
 /** Load the first deck if needed (safe to call on every swipe-tab activation). */
 export function ensureSwipeDeckLoaded(): void {
@@ -252,7 +278,12 @@ export interface LoadSwipeDeckOptions {
  * Concurrent calls share one request.
  */
 export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
-  if (deckPromise) return deckPromise;
+  const version = sessionVersion;
+  if (deckPromise && deckPromiseVersion === version) return deckPromise;
+  if (deckPromiseVersion !== version) {
+    deckPromise = null;
+    deckPromiseVersion = -1;
+  }
 
   const { initial = false, prefetch = false } = opts;
 
@@ -262,7 +293,8 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
     swipeLoading.value = true;
   }
 
-  const request = {
+  const mode = swipeMode.value;
+  const request: SwipeDeckRequest = {
     votes: swipeVotes.value.map((vote) => ({
       title: vote.title,
       author: vote.author || "",
@@ -274,12 +306,19 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
     pinned_tropes: swipePinnedTropes.value,
     vetoed_tropes: swipeVetoedTropes.value,
     exclude_titles: Array.from(seenTitles),
-    count: 6,
+    mode,
+    discovery_dial: swipeDiscoveryDial.value,
+    seed_book_id:
+      mode === "discover" ? (swipeHangoverBook.value?.id ?? null) : null,
+    exclude_tbr: mode === "discover",
+    count: mode === "tbr" ? 10 : 6,
   };
 
   const promise = (async () => {
     try {
       const data = await apiClient.swipe.deck(request);
+      if (version !== sessionVersion) return;
+
       if (data.warning) {
         swipeWarning.value = data.warning;
       } else if (initial) {
@@ -301,17 +340,24 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
       }
       swipeDeck.value = [...swipeDeck.value, ...fresh];
     } catch (err) {
+      if (version !== sessionVersion) return;
       if (!prefetch) {
         showToast(errorMessage(err, "Couldn't load swipe cards."), true);
       }
     } finally {
-      swipeLoading.value = false;
-      swipePrefetching.value = false;
-      deckPromise = null;
+      if (version === sessionVersion) {
+        swipeLoading.value = false;
+        swipePrefetching.value = false;
+      }
+      if (deckPromiseVersion === version) {
+        deckPromise = null;
+        deckPromiseVersion = -1;
+      }
     }
   })();
 
   deckPromise = promise;
+  deckPromiseVersion = version;
   return promise;
 }
 
@@ -339,6 +385,16 @@ export function toggleSwipeTrope(trope: string): SwipeTropePreference | null {
   }
 
   swipeTropePrefs.value = next;
+
+  if (
+    swipeMode.value === "discover" &&
+    swipeVotes.value.length >= 1 &&
+    swipeDeck.value.length - swipeIndex.value <= SWIPE_DECK_PREFETCH_THRESHOLD &&
+    !swipeSynthesized.value
+  ) {
+    void loadSwipeDeck({ prefetch: true });
+  }
+
   return result;
 }
 
@@ -365,10 +421,33 @@ export function commitSwipe(decision: SwipeHistoryDecision): boolean {
   swipeIndex.value += 1;
   swipeCardFlipped.value = false;
 
-  if (decision === "super") {
-    void saveSwipeCardToTbr(card);
-  } else if (decision === "skip-read") {
-    void markSwipeCardAsRead(card);
+  if (swipeMode.value === "discover") {
+    void apiClient.swipe
+      .vote({
+        title: card.title,
+        author: card.author || "",
+        decision,
+        tropes: card.tropes || [],
+        vibe: card.vibe || "",
+        spice_level: card.spice_level || "",
+      })
+      .catch(() => {});
+
+    if (decision === "hide") {
+      showToast(`Hid "${card.title}" — won't show up again.`);
+    } else if (decision === "super") {
+      void saveSwipeCardToTbr(card);
+    } else if (decision === "skip-read") {
+      void markSwipeCardAsRead(card);
+    }
+  } else {
+    if (decision === "super") {
+      void startReadingTbrCard(card);
+    } else if (decision === "skip-read") {
+      void markTbrCardAsRead(card);
+    } else if (decision === "hide") {
+      void hideTbrCard(card);
+    }
   }
 
   if (
@@ -465,6 +544,105 @@ export async function markSwipeCardAsRead(card: SwipeCard): Promise<Book | null>
     showToast(errorMessage(err, "Couldn't add book to Read shelf."), true);
     return null;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* TBR Swipe mode                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Move a TBR swipe card onto the "Currently Reading" shelf ("Read Tonight!"). */
+export async function startReadingTbrCard(card: SwipeCard): Promise<Book | null> {
+  if (!card?.title) return null;
+  const bookId = card.book_id;
+  if (bookId === null || bookId === undefined) {
+    showToast(`Couldn't find "${card.title}" on your shelf.`, true);
+    return null;
+  }
+
+  try {
+    const book = await apiClient.books.update(bookId, { shelf: "currently-reading" });
+    swipeTbrPickedCard.value = card;
+    showToast(`Started "${card.title}" — moved to Currently Reading!`);
+    void refreshHeaderStats();
+    return book;
+  } catch (err) {
+    showToast(errorMessage(err, "Couldn't start that book right now."), true);
+    return null;
+  }
+}
+
+/** Mark a TBR swipe card as read (patch existing book, or fall back to create). */
+async function markTbrCardAsRead(card: SwipeCard): Promise<Book | null> {
+  if (!card?.title) return null;
+  const bookId = card.book_id;
+  if (bookId === null || bookId === undefined) {
+    return markSwipeCardAsRead(card);
+  }
+
+  try {
+    const book = await apiClient.books.update(bookId, { shelf: "read" });
+    showToast(`✓ Marked "${card.title}" as read.`);
+    void refreshHeaderStats();
+    return book;
+  } catch (err) {
+    showToast(errorMessage(err, "Couldn't mark that book as read."), true);
+    return null;
+  }
+}
+
+/** Hide/dismiss a TBR swipe card so it leaves the active TBR pile. */
+async function hideTbrCard(card: SwipeCard): Promise<void> {
+  if (!card?.title) return;
+  const bookId = card.book_id;
+
+  if (bookId !== null && bookId !== undefined) {
+    try {
+      await apiClient.books.update(bookId, { shelf: "dismissed" });
+    } catch (err) {
+      showToast(errorMessage(err, "Couldn't dismiss that book."), true);
+      return;
+    }
+  } else {
+    void apiClient.swipe
+      .vote({
+        title: card.title,
+        author: card.author || "",
+        decision: "hide",
+        tropes: card.tropes || [],
+        vibe: card.vibe || "",
+        spice_level: card.spice_level || "",
+      })
+      .catch(() => {});
+  }
+
+  showToast(`Hid "${card.title}" — won't show up again.`);
+  void refreshHeaderStats();
+}
+
+/** Open the TBR shortlist drawer. */
+export function openTbrShortlist(): void {
+  swipeTbrShortlistOpen.value = true;
+}
+
+/** Close the TBR shortlist drawer. */
+export function closeTbrShortlist(): void {
+  swipeTbrShortlistOpen.value = false;
+}
+
+/**
+ * Pick a random book from the TBR shortlist (liked/super-liked cards), falling
+ * back to the remaining TBR deck when the shortlist is empty.
+ */
+export function pickRandomFromTbrShortlist(): SwipeCard | null {
+  let pool = swipeLikedOrSuper.value;
+  if (!pool.length) {
+    pool = swipeDeck.value.slice(swipeIndex.value);
+  }
+  if (!pool.length) return null;
+
+  const picked = pool[Math.floor(Math.random() * pool.length)] ?? null;
+  swipeTbrPickedCard.value = picked;
+  return picked;
 }
 
 /* ------------------------------------------------------------------ */
@@ -701,6 +879,7 @@ export function buildSwipeMatchPayload(): RecommendationRequest {
     standalone_only: Boolean(profile?.standalone_only),
     completed_series_only: Boolean(profile?.completed_series_only),
     use_taste_profile: true,
+    discovery_dial: swipeDiscoveryDial.value,
     count: 6,
     exclude_titles: rejectedTitles,
   };
@@ -950,22 +1129,30 @@ export function saveSwipeMatchRecommendationToShelf(
 }
 
 /* ------------------------------------------------------------------ */
-/* Reset                                                                */
+/* Mode, dial, hangover seed & reset                                    */
 /* ------------------------------------------------------------------ */
 
-/** Start over: clear the mood, decisions, and matches, then load a new deck. */
-export function resetSwipeSession(): Promise<void> {
+function bumpSwipeSessionVersion(): void {
+  sessionVersion += 1;
+  deckPromise = null;
+  deckPromiseVersion = -1;
+}
+
+/** Clear all per-session deck decisions, mood synthesis, and TBR extras. */
+function clearSwipeSessionData(): void {
   stopSwipeMatchPolling({ cancelServer: true });
 
   swipeDeck.value = [];
   swipeIndex.value = 0;
   swipeHistory.value = [];
   seenTitles.clear();
-  swipeTropePrefs.value = {};
   swipeCardFlipped.value = false;
   swipeRibbonExpanded.value = false;
   swipeSynthesized.value = null;
   swipeWarning.value = "";
+
+  swipeTbrPickedCard.value = null;
+  swipeTbrShortlistOpen.value = false;
 
   swipeMatchRecs.value = [];
   swipeMatchExhausted.value = false;
@@ -983,6 +1170,60 @@ export function resetSwipeSession(): Promise<void> {
   swipeMatchLoadingMore.value = false;
   swipeLoading.value = false;
   swipePrefetching.value = false;
+}
 
+/** Start over: clear the mood, decisions, and matches, then load a new deck. */
+export function resetSwipeSession(): Promise<void> {
+  bumpSwipeSessionVersion();
+  clearSwipeSessionData();
+  swipeTropePrefs.value = {};
   return loadSwipeDeck({ initial: true });
+}
+
+/** Switch between Discover and TBR Swipe modes with a fresh deck. */
+export function setSwipeMode(mode: SwipeMode): void {
+  if (mode === swipeMode.value) return;
+  swipeMode.value = mode;
+  if (mode === "tbr") {
+    swipeHangoverBook.value = null;
+  }
+  bumpSwipeSessionVersion();
+  clearSwipeSessionData();
+  void loadSwipeDeck({ initial: true });
+}
+
+/** Change the Discovery Dial and reload the discover deck with the new mix. */
+export function setSwipeDiscoveryDial(dial: DiscoveryDial): void {
+  if (dial === swipeDiscoveryDial.value) return;
+  swipeDiscoveryDial.value = dial;
+  if (swipeMode.value !== "discover") return;
+  bumpSwipeSessionVersion();
+  clearSwipeSessionData();
+  void loadSwipeDeck({ initial: true });
+}
+
+/** Start a seeded "Book Hangover Cure" deck and jump to the Swipe tab. */
+export function startBookHangoverSwipe(book: {
+  id: number;
+  title: string;
+  author?: string;
+}): void {
+  swipeMode.value = "discover";
+  swipeHangoverBook.value = {
+    id: book.id,
+    title: book.title,
+    author: book.author || "",
+  };
+  bumpSwipeSessionVersion();
+  clearSwipeSessionData();
+  switchTab("swipe");
+  void loadSwipeDeck({ initial: true });
+}
+
+/** Drop the hangover seed and reload a standard discovery deck. */
+export function clearBookHangover(): void {
+  swipeHangoverBook.value = null;
+  bumpSwipeSessionVersion();
+  clearSwipeSessionData();
+  void loadSwipeDeck({ initial: true });
 }

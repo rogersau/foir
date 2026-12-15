@@ -2609,6 +2609,16 @@
             "title": "Count",
             "type": "integer"
           },
+          "discovery_dial": {
+            "default": "balanced",
+            "enum": [
+              "comfort",
+              "balanced",
+              "hidden_gems"
+            ],
+            "title": "Discovery Dial",
+            "type": "string"
+          },
           "exclude_titles": {
             "items": {
               "type": "string"
@@ -3293,10 +3303,42 @@
             "title": "Blurb",
             "type": "string"
           },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "community_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Community Rating"
+          },
+          "comp_hook": {
+            "default": "",
+            "title": "Comp Hook",
+            "type": "string"
+          },
           "cover_url": {
             "default": "",
             "title": "Cover Url",
             "type": "string"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
           },
           "isbn": {
             "default": "",
@@ -3330,6 +3372,38 @@
             "title": "Quote",
             "type": "string"
           },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_status": {
+            "default": "",
+            "title": "Series Status",
+            "type": "string"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
           "spice_level": {
             "default": "any",
             "title": "Spice Level",
@@ -3355,6 +3429,11 @@
             "default": "",
             "title": "Vibe",
             "type": "string"
+          },
+          "why_for_you": {
+            "default": "",
+            "title": "Why For You",
+            "type": "string"
           }
         },
         "required": [
@@ -3372,6 +3451,21 @@
             "title": "Count",
             "type": "integer"
           },
+          "discovery_dial": {
+            "default": "balanced",
+            "enum": [
+              "comfort",
+              "balanced",
+              "hidden_gems"
+            ],
+            "title": "Discovery Dial",
+            "type": "string"
+          },
+          "exclude_tbr": {
+            "default": true,
+            "title": "Exclude Tbr",
+            "type": "boolean"
+          },
           "exclude_titles": {
             "items": {
               "type": "string"
@@ -3379,12 +3473,32 @@
             "title": "Exclude Titles",
             "type": "array"
           },
+          "mode": {
+            "default": "discover",
+            "enum": [
+              "discover",
+              "tbr"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "pinned_tropes": {
             "items": {
               "type": "string"
             },
             "title": "Pinned Tropes",
             "type": "array"
+          },
+          "seed_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed Book Id"
           },
           "vetoed_tropes": {
             "items": {
@@ -3413,8 +3527,22 @@
             "title": "Cards",
             "type": "array"
           },
+          "mode": {
+            "default": "discover",
+            "enum": [
+              "discover",
+              "tbr"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "provider_used": {
             "title": "Provider Used",
+            "type": "string"
+          },
+          "seed_book_title": {
+            "default": "",
+            "title": "Seed Book Title",
             "type": "string"
           },
           "warning": {
@@ -3554,7 +3682,8 @@
             "enum": [
               "yes",
               "no",
-              "super"
+              "super",
+              "hide"
             ],
             "title": "Decision",
             "type": "string"
@@ -3587,6 +3716,54 @@
           "decision"
         ],
         "title": "SwipeVote",
+        "type": "object"
+      },
+      "SwipeVoteRecordRequest": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "yes",
+              "no",
+              "super",
+              "hide",
+              "skip-read"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "spice_level": {
+            "default": "",
+            "title": "Spice Level",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "vibe": {
+            "default": "",
+            "title": "Vibe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "decision"
+        ],
+        "title": "SwipeVoteRecordRequest",
         "type": "object"
       },
       "TasteProfileOut": {
@@ -8244,6 +8421,46 @@
           }
         },
         "summary": "Swipe Synthesize"
+      }
+    },
+    "/api/swipe/vote": {
+      "post": {
+        "operationId": "record_swipe_vote_api_swipe_vote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwipeVoteRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Swipe Vote Api Swipe Vote Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Swipe Vote"
       }
     },
     "/api/tbr/pick": {

@@ -340,6 +340,8 @@ export interface SeriesArtBatchResponse {
 /* Recommendations & swipe                                              */
 /* ------------------------------------------------------------------ */
 
+export type DiscoveryDial = "comfort" | "balanced" | "hidden_gems";
+
 export interface RecommendationRequest {
   tropes?: string[];
   similar_books?: string[];
@@ -353,6 +355,7 @@ export interface RecommendationRequest {
   completed_series_only?: boolean;
   new_releases_only?: boolean;
   use_taste_profile?: boolean;
+  discovery_dial?: DiscoveryDial;
   count?: number;
   exclude_titles?: string[];
 }
@@ -453,7 +456,9 @@ export interface TbrPickRequest {
   count?: number;
 }
 
-export type SwipeDecision = "yes" | "no" | "super";
+export type SwipeDecision = "yes" | "no" | "super" | "hide";
+export type SwipeMode = "discover" | "tbr";
+export type SwipeEventDecision = "yes" | "no" | "super" | "hide" | "skip-read";
 
 export interface SwipeVote {
   title: string;
@@ -462,6 +467,21 @@ export interface SwipeVote {
   tropes?: string[];
   vibe?: string;
   spice_level?: string;
+}
+
+export interface SwipeVoteRecordInput {
+  title: string;
+  author?: string;
+  decision: SwipeEventDecision;
+  tropes?: string[];
+  vibe?: string;
+  spice_level?: string;
+}
+
+export interface SwipeVoteRecordResponse {
+  ok: boolean;
+  id: number;
+  decision: string;
 }
 
 export interface SwipeCard {
@@ -477,6 +497,15 @@ export interface SwipeCard {
   published_year: number | null;
   page_count: number | null;
   verified: boolean;
+  comp_hook?: string;
+  why_for_you?: string;
+  series_name?: string;
+  series_position?: number | null;
+  series_total?: number | null;
+  series_status?: string;
+  community_rating?: number | null;
+  book_id?: number | null;
+  has_epub?: boolean;
 }
 
 export interface SwipeDeckRequest {
@@ -484,6 +513,10 @@ export interface SwipeDeckRequest {
   pinned_tropes?: string[];
   vetoed_tropes?: string[];
   exclude_titles?: string[];
+  mode?: SwipeMode;
+  discovery_dial?: DiscoveryDial;
+  seed_book_id?: number | null;
+  exclude_tbr?: boolean;
   count?: number;
 }
 
@@ -497,6 +530,8 @@ export interface SwipeDeckResponse {
   provider_used: string;
   cards: SwipeCard[];
   warning: string;
+  mode?: SwipeMode;
+  seed_book_title?: string;
 }
 
 export interface SwipeSynthesizeResponse {

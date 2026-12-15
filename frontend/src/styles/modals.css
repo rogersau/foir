@@ -260,3 +260,44 @@
   font-size: 0.86rem;
 }
 
+
+/* ---------- Book Detail: Cure Book Hangover / Swipe Similar action ---------- */
+
+.book-detail-card.oc-modal .oc-footer-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.book-detail-card.oc-modal .bd-hangover-btn {
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--pill);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-family: var(--font-serif);
+  font-size: 0.82rem;
+  font-style: italic;
+  line-height: 1.2;
+  padding: 0.34rem 0.78rem;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.book-detail-card.oc-modal .bd-hangover-btn:hover:not(:disabled) {
+  border-color: var(--euc);
+  background: var(--euc);
+  color: var(--on-euc);
+}
+
+@media (max-width: 520px) {
+  .book-detail-card.oc-modal .oc-footer-left {
+    gap: 0.45rem;
+  }
+
+  .book-detail-card.oc-modal .bd-hangover-btn {
+    font-size: 0.76rem;
+    padding: 0.28rem 0.58rem;
+  }
+}

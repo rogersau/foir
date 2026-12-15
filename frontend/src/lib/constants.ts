@@ -205,7 +205,7 @@ export const GIFT_DISMISSED_STORAGE_PREFIX = "foir-gift-dismissed:";
 export const MAX_AUTO_DOOM_SCROLL_BATCHES = 6;
 
 /** Prefetch the next swipe deck once the queue drops to this many cards. */
-export const SWIPE_DECK_PREFETCH_THRESHOLD = 3;
+export const SWIPE_DECK_PREFETCH_THRESHOLD = 4;
 
 /** Minimum cards swiped before "reveal my matches" unlocks. */
 export const SWIPE_MIN_VOTES = 3;

@@ -1614,6 +1614,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/swipe/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Swipe Vote */
+        post: operations["record_swipe_vote_api_swipe_vote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tbr/pick": {
         parameters: {
             query?: never;
@@ -2919,6 +2936,12 @@ export interface components {
              * @default 6
              */
             count: number;
+            /**
+             * Discovery Dial
+             * @default balanced
+             * @enum {string}
+             */
+            discovery_dial: "comfort" | "balanced" | "hidden_gems";
             /** Exclude Titles */
             exclude_titles?: string[];
             /**
@@ -3301,11 +3324,25 @@ export interface components {
              * @default
              */
             blurb: string;
+            /** Book Id */
+            book_id?: number | null;
+            /** Community Rating */
+            community_rating?: number | null;
+            /**
+             * Comp Hook
+             * @default
+             */
+            comp_hook: string;
             /**
              * Cover Url
              * @default
              */
             cover_url: string;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
             /**
              * Isbn
              * @default
@@ -3320,6 +3357,20 @@ export interface components {
              * @default
              */
             quote: string;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /**
+             * Series Status
+             * @default
+             */
+            series_status: string;
+            /** Series Total */
+            series_total?: number | null;
             /**
              * Spice Level
              * @default any
@@ -3339,6 +3390,11 @@ export interface components {
              * @default
              */
             vibe: string;
+            /**
+             * Why For You
+             * @default
+             */
+            why_for_you: string;
         };
         /** SwipeDeckRequest */
         SwipeDeckRequest: {
@@ -3347,10 +3403,29 @@ export interface components {
              * @default 6
              */
             count: number;
+            /**
+             * Discovery Dial
+             * @default balanced
+             * @enum {string}
+             */
+            discovery_dial: "comfort" | "balanced" | "hidden_gems";
+            /**
+             * Exclude Tbr
+             * @default true
+             */
+            exclude_tbr: boolean;
             /** Exclude Titles */
             exclude_titles?: string[];
+            /**
+             * Mode
+             * @default discover
+             * @enum {string}
+             */
+            mode: "discover" | "tbr";
             /** Pinned Tropes */
             pinned_tropes?: string[];
+            /** Seed Book Id */
+            seed_book_id?: number | null;
             /** Vetoed Tropes */
             vetoed_tropes?: string[];
             /** Votes */
@@ -3360,8 +3435,19 @@ export interface components {
         SwipeDeckResponse: {
             /** Cards */
             cards?: components["schemas"]["SwipeCard"][];
+            /**
+             * Mode
+             * @default discover
+             * @enum {string}
+             */
+            mode: "discover" | "tbr";
             /** Provider Used */
             provider_used: string;
+            /**
+             * Seed Book Title
+             * @default
+             */
+            seed_book_title: string;
             /**
              * Warning
              * @default
@@ -3432,7 +3518,34 @@ export interface components {
              * Decision
              * @enum {string}
              */
-            decision: "yes" | "no" | "super";
+            decision: "yes" | "no" | "super" | "hide";
+            /**
+             * Spice Level
+             * @default
+             */
+            spice_level: string;
+            /** Title */
+            title: string;
+            /** Tropes */
+            tropes?: string[];
+            /**
+             * Vibe
+             * @default
+             */
+            vibe: string;
+        };
+        /** SwipeVoteRecordRequest */
+        SwipeVoteRecordRequest: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "yes" | "no" | "super" | "hide" | "skip-read";
             /**
              * Spice Level
              * @default
@@ -6831,6 +6944,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SwipeMoodProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_swipe_vote_api_swipe_vote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwipeVoteRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

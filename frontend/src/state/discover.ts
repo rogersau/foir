@@ -17,6 +17,7 @@ import type {
   BookCreate,
   CatalogSearchHit,
   DirectSearchBook,
+  DiscoveryDial,
   LovedBook,
   Recommendation,
   RecommendationFeedbackInput,
@@ -139,6 +140,7 @@ export const standaloneOnly = signal<boolean>(false);
 export const completedSeriesOnly = signal<boolean>(false);
 export const newReleasesOnly = signal<boolean>(false);
 export const useTasteProfile = signal<boolean>(true);
+export const discoveryDial = signal<DiscoveryDial>("balanced");
 export const recsCount = signal<number>(6);
 
 /* Recommendation job / results */
@@ -509,6 +511,14 @@ export function restoreRecommendationHistoryItem(
   lastRecPayload.value = item.request
     ? { ...item.request, exclude_titles: [] }
     : null;
+  const restoredDial = item.request?.discovery_dial;
+  if (
+    restoredDial === "comfort" ||
+    restoredDial === "balanced" ||
+    restoredDial === "hidden_gems"
+  ) {
+    discoveryDial.value = restoredDial;
+  }
   doomScrollActive.value = recs.length > 0 && Boolean(lastRecPayload.value);
   doomScrollExhausted.value = false;
   autoDoomScrollCount.value = 0;
@@ -887,6 +897,7 @@ export function buildRecommendationPayload(): RecommendationRequest {
     completed_series_only: completedSeriesOnly.value,
     new_releases_only: newReleasesOnly.value,
     use_taste_profile: useTasteProfile.value,
+    discovery_dial: discoveryDial.value,
     count: recsCount.value || 6,
   };
 }

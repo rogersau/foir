@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db import Database, TROPE_COUNT_ALIASES, get_effective_setting
@@ -898,3 +898,178 @@ def format_profile_for_prompt(profile: TasteProfileOut) -> str:
     if profile.preferences.extra_notes:
         lines.append(f"Reader notes: {profile.preferences.extra_notes}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Live feedback loop: recent Mood Swipe events + recommendation feedback
+# ---------------------------------------------------------------------------
+
+_SWIPE_POSITIVE_ACTIONS = {"to-read", "grab", "currently-reading"}
+_SWIPE_NEGATIVE_ACTIONS = {"dismissed", "dnf"}
+
+
+def _parse_signal_timestamp(raw: str) -> datetime | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _signal_trope_tags(book: dict[str, Any]) -> list[str]:
+    tags: list[str] = []
+    for field in ("tropes", "genres"):
+        values = book.get(field) or []
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            text = str(value or "").strip()
+            if text and text.lower() not in {t.lower() for t in tags}:
+                tags.append(text)
+    return tags
+
+
+def _swipe_recency_weight(age_days: float) -> float:
+    if age_days <= 7:
+        return 2.0
+    if age_days <= 30:
+        return 1.0
+    if age_days <= 90:
+        return 0.5
+    return 0.0
+
+
+def summarize_live_signals(db: Database) -> dict[str, Any]:
+    """Blend recent swipe decisions and recommendation feedback into live taste signals.
+
+    Swipe decisions are recency-weighted and asymmetric on purpose: a single
+    "Not tonight" pass should nudge a trope down without erasing a favorite.
+    """
+    swipe_events = db.list_recent_swipe_events(days=90, limit=250)
+    feedback = db.list_recent_recommendation_feedback(limit=100)
+    now = datetime.now(timezone.utc)
+
+    trope_scores: Counter[str] = Counter()
+    trope_casings: dict[str, Counter[str]] = defaultdict(Counter)
+    liked_titles: list[str] = []
+    hidden_titles: list[str] = []
+
+    def _add_trope(raw: str, weight: float) -> None:
+        text = (raw or "").strip()
+        if not text or weight == 0:
+            return
+        key = text.lower()
+        trope_scores[key] += weight
+        trope_casings[key][text] += 1
+
+    def _add_title(bucket: list[str], raw: str, max_len: int) -> None:
+        text = " ".join((raw or "").split()).strip()
+        if not text:
+            return
+        if any(existing.lower() == text.lower() for existing in bucket):
+            return
+        if len(bucket) < max_len:
+            bucket.append(text)
+
+    decision_weights = {
+        "super": 2.0,
+        "yes": 1.0,
+        "hide": -2.5,
+        "no": -0.75,
+    }
+    for event in swipe_events:
+        decision = (event.get("decision") or "").strip().lower()
+        if decision not in decision_weights:
+            continue
+        stamp = _parse_signal_timestamp(event.get("created_at") or "")
+        age_days = (now - stamp).total_seconds() / 86400 if stamp else 999.0
+        recency = _swipe_recency_weight(age_days)
+        if recency <= 0:
+            continue
+        weight = recency * decision_weights[decision]
+        for tag in event.get("tropes") or []:
+            _add_trope(str(tag), weight)
+        if decision in ("super", "yes"):
+            _add_title(liked_titles, event.get("title") or "", 8)
+        elif decision == "hide":
+            _add_title(hidden_titles, event.get("title") or "", 15)
+
+    for item in feedback:
+        action = (item.get("action") or "").strip().lower()
+        book = item.get("book") or {}
+        if not isinstance(book, dict):
+            book = {}
+        rating = item.get("rating")
+        if action in _SWIPE_POSITIVE_ACTIONS:
+            weight = 1.5
+        elif action in _SWIPE_NEGATIVE_ACTIONS:
+            weight = -1.5
+        elif action == "read":
+            weight = 1.0 if (rating or 0) >= 4 else 0.0
+        elif action == "rating":
+            weight = 1.0 if (rating or 0) >= 4 else (-1.5 if rating and rating <= 2 else 0.0)
+        else:
+            weight = 0.0
+        for tag in _signal_trope_tags(book):
+            _add_trope(tag, weight)
+        if action in _SWIPE_POSITIVE_ACTIONS:
+            _add_title(liked_titles, item.get("title") or book.get("title") or "", 8)
+        elif action in _SWIPE_NEGATIVE_ACTIONS:
+            _add_title(hidden_titles, item.get("title") or book.get("title") or "", 15)
+
+    def _display(key: str) -> str:
+        casings = trope_casings.get(key)
+        if not casings:
+            return key
+        return sorted(casings.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+
+    liked_tropes = [
+        _display(key)
+        for key, score in sorted(
+            trope_scores.items(), key=lambda kv: (-kv[1], kv[0])
+        )
+        if score > 0
+    ][:6]
+    avoided_tropes = [
+        _display(key)
+        for key, score in sorted(trope_scores.items(), key=lambda kv: (kv[1], kv[0]))
+        if score < 0
+    ][:5]
+
+    prompt_lines: list[str] = []
+    if liked_tropes:
+        prompt_lines.append(
+            f"Live swipe signals — loved/liked tropes & vibes: {', '.join(liked_tropes)}"
+        )
+    if avoided_tropes:
+        prompt_lines.append(
+            f"Live swipe signals — recently passed on / avoid: {', '.join(avoided_tropes)}"
+        )
+    if liked_titles:
+        prompt_lines.append(
+            "Recently loved or saved via swipes/feedback: "
+            + ", ".join(f'"{t}"' for t in liked_titles)
+        )
+    if hidden_titles:
+        prompt_lines.append(
+            "Permanently hidden / dismissed (NEVER recommend these): "
+            + ", ".join(f'"{t}"' for t in hidden_titles)
+        )
+
+    return {
+        "liked_tropes": liked_tropes,
+        "avoided_tropes": avoided_tropes,
+        "liked_titles": liked_titles[:8],
+        "hidden_titles": hidden_titles[:15],
+        "prompt_lines": prompt_lines,
+    }
+
+
+def format_live_signals_for_prompt(db: Database) -> str:
+    """Join the live swipe/feedback signal lines for appending to an LLM prompt."""
+    return "\n".join(summarize_live_signals(db).get("prompt_lines") or [])

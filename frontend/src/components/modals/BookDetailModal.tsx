@@ -50,6 +50,7 @@ import {
   removeBookFromState,
   updateBookInState,
 } from "../../state/shelves";
+import { startBookHangoverSwipe } from "../../state/swipe";
 
 /* ------------------------------------------------------------------ */
 /* Constants (kept byte-for-byte in sync with app.js)                   */
@@ -531,6 +532,15 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
       showToast(errorMessage(err, "Couldn't remove that book."), true);
       if (aliveRef.current) setDeleting(false);
     }
+  };
+
+  const handleSwipeSimilar = (): void => {
+    closeBookDetail();
+    startBookHangoverSwipe({
+      id: book.id,
+      title: book.title || "Untitled",
+      author: book.author || "",
+    });
   };
 
   const handleSendToKindle = async (): Promise<void> => {
@@ -1367,14 +1377,31 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
         </div>
 
         <div class="oc-footer oc-footer-sticky">
-          <button
-            type="button"
-            class="link-btn"
-            id="bd-cancel-btn"
-            onClick={() => closeBookDetail()}
-          >
-            Cancel
-          </button>
+          <div class="oc-footer-left">
+            <button
+              type="button"
+              class="link-btn"
+              id="bd-cancel-btn"
+              onClick={() => closeBookDetail()}
+            >
+              Cancel
+            </button>
+            {book.id ? (
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm bd-hangover-btn"
+                id="bd-swipe-similar-btn"
+                title={
+                  book.shelf === "read"
+                    ? "Find books to cure your hangover from this one"
+                    : "Swipe books with a similar vibe"
+                }
+                onClick={handleSwipeSimilar}
+              >
+                {book.shelf === "read" ? "✦ Cure Book Hangover" : "✦ Swipe Similar"}
+              </button>
+            ) : null}
+          </div>
           <button
             type="button"
             class="btn btn-primary"

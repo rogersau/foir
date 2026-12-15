@@ -24,7 +24,11 @@ from app.models import (
 from app.services.epub_covers import ensure_epub_cover
 from app.services.hardcover import discover_hardcover_candidates, is_hardcover_configured
 from app.services.metadata import search_catalog, verify_and_enrich_book
-from app.services.profile import build_taste_profile, format_profile_for_prompt
+from app.services.profile import (
+    build_taste_profile,
+    format_live_signals_for_prompt,
+    format_profile_for_prompt,
+)
 from app.sources.base import BookQuery
 from app.sources.registry import find_all_options
 
@@ -483,6 +487,11 @@ async def run_recommendations_pipeline(
     exclude_titles_norm = {_norm_title(b["title"]) for b in excluded_books} | {
         _norm_title(t) for t in session_exclude_titles
     }
+    # "Hide forever" swipes are permanent exclusions across every Discover session.
+    hidden_keys, hidden_titles = db.get_swipe_exclusion_keys(cooldown_days=0)
+    exclude_keys |= hidden_keys
+    exclude_titles_lower |= hidden_titles
+    exclude_titles_norm |= hidden_titles
     exclude_titles_norm.discard("")
 
     profile = build_taste_profile(db)
@@ -524,6 +533,8 @@ async def run_recommendations_pipeline(
             "Recommend REAL, ALREADY PUBLISHED books (published in or before "
             f"{current_year}, never unreleased or invented books). "
             "Never recommend any book on the reader's excluded list. "
+            "Prefer standalones or Book #1 of a series unless the reader has already read "
+            "earlier books in that series. "
             "Respond ONLY with valid JSON: an array of objects with keys: "
             '"title" (string), "author" (string), '
             '"blurb" (2-3 sentence engaging back-cover plot summary without spoilers), '
@@ -532,6 +543,19 @@ async def run_recommendations_pipeline(
         )
 
         user_parts = [f"Please recommend {req.count + 2} distinct books."]
+        if req.discovery_dial == "comfort":
+            user_parts.append(
+                "DISCOVERY DIAL — COMFORT: Favor beloved, widely acclaimed crowd-pleasers and "
+                "comfort-hit authors readers reliably adore. Prioritize high-rated, satisfying, "
+                "warmly reviewed books over obscure or challenging picks."
+            )
+        elif req.discovery_dial == "hidden_gems":
+            user_parts.append(
+                "DISCOVERY DIAL — HIDDEN GEMS: STRICTLY AVOID ubiquitous BookTok top-50 "
+                "mega-bestsellers (e.g. Fourth Wing, ACOTAR, Colleen Hoover, Emily Henry, "
+                "Twisted Love). Dig up underrated indie, Kindle Unlimited, backlist cult hits, "
+                "and lesser-known authors with strong reviews instead of mainstream bestsellers."
+            )
         if req.tropes:
             user_parts.append(f"Requested tropes / tags: {', '.join(req.tropes)}")
         if req.similar_books:
@@ -588,6 +612,9 @@ async def run_recommendations_pipeline(
             profile_text = format_profile_for_prompt(profile)
             if profile_text:
                 user_parts.append(f"\nReader's Taste Profile:\n{profile_text}")
+            live_signals = format_live_signals_for_prompt(db)
+            if live_signals:
+                user_parts.append(f"\nLive feedback & swipe signals:\n{live_signals}")
 
         if session_exclude_titles:
             shown_sample = ", ".join(
@@ -600,7 +627,7 @@ async def run_recommendations_pipeline(
 
         if excluded_books:
             excl_sample = ", ".join(
-                f'"{b["title"]}"' for b in excluded_books[:120]
+                f'"{b["title"]}"' for b in excluded_books[:250]
             )
             user_parts.append(
                 f"\nALREADY READ / EXCLUDE (DO NOT RECOMMEND ANY OF THESE): {excl_sample}"
