@@ -121,6 +121,35 @@ class BookOut(BaseModel):
     updated_at: str
 
 
+class SharedEpubOut(BaseModel):
+    id: int
+    rel_path: str
+    filename: str = ""
+    title: str = ""
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    description: str = ""
+    published_year: int | None = None
+    page_count: int | None = None
+    genres: list[str] = Field(default_factory=list)
+    tropes: list[str] = Field(default_factory=list)
+    series_name: str = ""
+    series_position: float | None = None
+    series_id: int | None = None
+    series_total: int | None = None
+    size_bytes: int = 0
+    in_my_library: bool = False
+    my_book_id: int | None = None
+    my_shelf: str = ""
+    created_at: str
+    updated_at: str
+
+
+class SharedEpubAddRequest(BaseModel):
+    shelf: ShelfType = "to-read"
+
+
 class ReleaseAlertOut(BaseModel):
     id: int
     alert_type: Literal["series_next", "author_new"]
@@ -142,6 +171,117 @@ class ReleaseRadarStatusOut(BaseModel):
     unread_count: int = 0
     last_checked_at: str = ""
     alerts: list[ReleaseAlertOut] = Field(default_factory=list)
+
+
+WatchlistItemStatus = Literal["watching", "paused", "downloaded", "dismissed"]
+
+
+class WatchlistItemCreate(BaseModel):
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    release_date: str = ""
+    published_year: int | None = None
+    series_name: str = ""
+    series_position: float | None = None
+    series_id: int | None = None
+    notes: str = ""
+    auto_download: bool = True
+
+
+class WatchlistItemUpdate(BaseModel):
+    title: str | None = None
+    author: str | None = None
+    isbn: str | None = None
+    cover_url: str | None = None
+    release_date: str | None = None
+    published_year: int | None = None
+    series_name: str | None = None
+    series_position: float | None = None
+    notes: str | None = None
+    auto_download: bool | None = None
+    status: Literal["watching", "paused"] | None = None
+
+
+class WatchlistItemOut(BaseModel):
+    id: int
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    release_date: str = ""
+    published_year: int | None = None
+    series_name: str = ""
+    series_position: float | None = None
+    series_id: int | None = None
+    monitored_series_id: int | None = None
+    notes: str = ""
+    auto_download: bool = True
+    status: WatchlistItemStatus = "watching"
+    book_id: int | None = None
+    last_checked_at: str = ""
+    last_check_note: str = ""
+    downloaded_at: str = ""
+    downloaded_source: str = ""
+    is_released: bool = False
+    timing_label: str = ""
+    created_at: str
+    updated_at: str
+
+
+class MonitoredSeriesCreate(BaseModel):
+    series_name: str = Field(..., min_length=1)
+    author: str = ""
+    series_id: int | None = None
+    cover_url: str = ""
+    auto_download: bool = True
+    include_novellas: bool = False
+
+
+class MonitoredSeriesUpdate(BaseModel):
+    auto_download: bool | None = None
+    include_novellas: bool | None = None
+    paused: bool | None = None
+
+
+class MonitoredSeriesOut(BaseModel):
+    id: int
+    series_key: str
+    series_name: str
+    author: str = ""
+    series_id: int | None = None
+    cover_url: str = ""
+    banner_url: str = ""
+    auto_download: bool = True
+    include_novellas: bool = False
+    paused: bool = False
+    tracked_count: int = 0
+    downloaded_count: int = 0
+    last_checked_at: str = ""
+    last_check_note: str = ""
+    created_at: str
+    updated_at: str
+
+
+class WatchlistOverviewOut(BaseModel):
+    items: list[WatchlistItemOut] = Field(default_factory=list)
+    monitored_series: list[MonitoredSeriesOut] = Field(default_factory=list)
+    watching_count: int = 0
+    downloaded_count: int = 0
+    monitored_series_count: int = 0
+    last_checked_at: str = ""
+    auto_download_configured: bool = False
+
+
+class WatchlistCheckOut(BaseModel):
+    checked_series: int = 0
+    new_series_books: int = 0
+    checked_books: int = 0
+    downloaded: int = 0
+    downloaded_titles: list[str] = Field(default_factory=list)
+    last_checked_at: str = ""
+    overview: WatchlistOverviewOut
 
 
 class TasteProfilePreferences(BaseModel):
@@ -411,6 +551,42 @@ class AppSettingsUpdate(BaseModel):
 class PairCodeCreateRequest(BaseModel):
     label: str = Field(default="", max_length=80)
     ttl_minutes: int | None = Field(default=None, ge=1, le=1440)
+    user_id: int = Field(default=1, ge=1)
+
+
+class UserSummaryOut(BaseModel):
+    id: int
+    slug: str
+    display_name: str
+    is_primary: bool
+    change_requests_require_approval: bool
+    created_at: str
+    updated_at: str
+
+
+class AdminUserOut(UserSummaryOut):
+    book_count: int = 0
+    device_count: int = 0
+    pending_wish_count: int = 0
+    kindle_email_set: bool = False
+    kindle_email: str = ""
+    gift_note: str = ""
+    gift_note_from: str = ""
+
+
+class AdminUserCreate(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=80)
+    slug: str = Field(default="", max_length=40)
+    gift_note: str = Field(default="", max_length=1000)
+    gift_note_from: str = Field(default="", max_length=80)
+    change_requests_require_approval: bool = True
+
+
+class AdminUserUpdate(BaseModel):
+    display_name: str | None = Field(default=None, max_length=80)
+    gift_note: str | None = Field(default=None, max_length=1000)
+    gift_note_from: str | None = Field(default=None, max_length=80)
+    change_requests_require_approval: bool | None = None
 
 
 class PairRedeemRequest(BaseModel):
@@ -430,6 +606,8 @@ class ChangeRequestFollowUp(BaseModel):
 
 class ChangeRequestOut(BaseModel):
     id: int
+    user_id: int = 1
+    user_name: str = ""
     title: str
     description: str
     page_context: str
@@ -438,9 +616,44 @@ class ChangeRequestOut(BaseModel):
     thread_link: str
     status: str
     last_reply: str
+    reader_summary: str = ""
+    git_state: str = ""
     error: str
     created_at: str
     updated_at: str
+
+
+class ChangeRequestDecline(BaseModel):
+    reason: str = Field(default="", max_length=600)
+
+
+class AdminChangeRequestOut(ChangeRequestOut):
+    technical_details: str = ""
+    git_branch: str = ""
+    commit_sha: str = ""
+    files_changed: list[str] = Field(default_factory=list)
+    diff_stat: str = ""
+    reverted_commit_sha: str = ""
+
+
+class ChangeRequestDiffOut(BaseModel):
+    request_id: int
+    git_branch: str = ""
+    commit_sha: str = ""
+    subject: str = ""
+    files_changed: list[str] = Field(default_factory=list)
+    diff_stat: str = ""
+    diff: str = ""
+    truncated: bool = False
+    in_main: bool = False
+
+
+class ChangeRequestGitActionOut(BaseModel):
+    ok: bool = True
+    action: str
+    message: str = ""
+    redeploying: bool = False
+    request: AdminChangeRequestOut
 
 
 class AdminPasswordRequest(BaseModel):

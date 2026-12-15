@@ -1,3 +1,5 @@
+name: foir
+
 services:
   foir:
     build: .

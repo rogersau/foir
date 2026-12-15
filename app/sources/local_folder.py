@@ -10,6 +10,7 @@ import httpx
 from app.config import settings
 from app.db import Database
 from app.models import SourceOption
+from app.services.ebook_library import saved_epub_path
 from app.sources.base import BookQuery, BookSource
 
 
@@ -39,6 +40,33 @@ class LocalFolderSource(BookSource):
         root = settings.books_dir
         if not root.exists():
             return []
+
+        shared = db.central_db.find_shared_epub(
+            title=query.title,
+            author=query.author,
+            isbn=query.isbn,
+        )
+        if shared:
+            shared_rel = str(shared.get("rel_path") or "").strip()
+            shared_path = saved_epub_path(shared_rel) if shared_rel else None
+            if shared_path and shared_path.is_file():
+                label = (
+                    "Send Shared EPUB to Kindle"
+                    if db.central_db.count_users() > 1
+                    else "Send Local EPUB to Kindle"
+                )
+                return [
+                    SourceOption(
+                        source_id=self.source_id,
+                        source_name=self.display_name,
+                        kind="epub",
+                        label=label,
+                        file_id=shared_rel,
+                        format="epub",
+                        can_send_to_kindle=True,
+                        details=shared_path.name,
+                    )
+                ]
 
         title_toks = _tokens(query.title)
         author_toks = _tokens(query.author)

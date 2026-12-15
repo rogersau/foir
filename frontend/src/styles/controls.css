@@ -346,6 +346,53 @@
   animation: toast-in 0.2s ease;
 }
 
+.toast.toast-has-action {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: min(440px, calc(100vw - 1.5rem));
+  padding: 0.38rem 0.5rem 0.38rem 0.95rem;
+  text-align: left;
+}
+
+.toast-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-action-btn {
+  flex-shrink: 0;
+  font-family: var(--font-sans, inherit);
+  font-style: normal;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--on-euc);
+  background: color-mix(in srgb, var(--on-euc) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on-euc) 42%, transparent);
+  border-radius: var(--pill);
+  padding: 0.22rem 0.72rem;
+  cursor: pointer;
+  line-height: 1.25;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.toast-action-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-euc) 26%, transparent);
+  border-color: color-mix(in srgb, var(--on-euc) 68%, transparent);
+}
+
+.toast-action-btn:focus-visible {
+  outline: 2px solid var(--on-euc);
+  outline-offset: 2px;
+}
+
+.toast-action-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, -8px); }
 }
@@ -391,3 +438,47 @@ select:where(:not(.oc-pill-select)):focus {
   background-position: right 0.72rem center;
 }
 
+
+/* ---------- Kindle Send self-serve onboarding ---------- */
+
+.kindle-onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--euc-rule);
+  border-left: 3px solid var(--euc);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--euc-tint) 45%, var(--page));
+}
+
+.kindle-sender-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page);
+}
+
+.kindle-sender-address {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.kindle-onboarding .how-to {
+  border-top-color: var(--rule-soft);
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.kindle-muted-note {
+  margin: 0.25rem 0 0;
+  font-style: italic;
+}

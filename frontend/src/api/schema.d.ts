@@ -38,6 +38,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin List Change Requests */
+        get: operations["admin_list_change_requests_api_admin_change_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/change-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Approve Change Request */
+        post: operations["admin_approve_change_request_api_admin_change_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/change-requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Decline Change Request */
+        post: operations["admin_decline_change_request_api_admin_change_requests__request_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/change-requests/{request_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Change Request Diff */
+        get: operations["admin_change_request_diff_api_admin_change_requests__request_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/change-requests/{request_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Merge Change Request */
+        post: operations["admin_merge_change_request_api_admin_change_requests__request_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/change-requests/{request_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Revert Change Request */
+        post: operations["admin_revert_change_request_api_admin_change_requests__request_id__revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/export-training-data": {
         parameters: {
             query?: never;
@@ -156,6 +258,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin List Users */
+        get: operations["admin_list_users_api_admin_users_get"];
+        put?: never;
+        /** Admin Create User */
+        post: operations["admin_create_user_api_admin_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Admin Delete User */
+        delete: operations["admin_delete_user_api_admin_users__user_id__delete"];
+        options?: never;
+        head?: never;
+        /** Admin Update User */
+        patch: operations["admin_update_user_api_admin_users__user_id__patch"];
         trace?: never;
     };
     "/api/auth/devices": {
@@ -1320,6 +1458,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shared-epubs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Shared Epubs Endpoint */
+        get: operations["list_shared_epubs_endpoint_api_shared_epubs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-epubs/{shared_id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Shared Epub To Library */
+        post: operations["add_shared_epub_to_library_api_shared_epubs__shared_id__add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-epubs/{shared_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Shared Epub */
+        get: operations["download_shared_epub_api_shared_epubs__shared_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-epubs/{shared_id}/send-to-kindle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Shared Epub To Kindle */
+        post: operations["send_shared_epub_to_kindle_api_shared_epubs__shared_id__send_to_kindle_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sources": {
         parameters: {
             query?: never;
@@ -1445,6 +1651,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Watchlist */
+        get: operations["get_watchlist_api_watchlist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger Watchlist Check */
+        post: operations["trigger_watchlist_check_api_watchlist_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Watchlist Item */
+        post: operations["add_watchlist_item_api_watchlist_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Watchlist Item Endpoint */
+        delete: operations["delete_watchlist_item_endpoint_api_watchlist_items__item_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Watchlist Item Endpoint */
+        patch: operations["update_watchlist_item_endpoint_api_watchlist_items__item_id__patch"];
+        trace?: never;
+    };
+    "/api/watchlist/items/{item_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download Watchlist Item Now */
+        post: operations["download_watchlist_item_now_api_watchlist_items__item_id__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Watchlist Books */
+        get: operations["search_watchlist_books_api_watchlist_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Monitored Series */
+        post: operations["add_monitored_series_api_watchlist_series_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/series/{series_row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Monitored Series Endpoint */
+        delete: operations["delete_monitored_series_endpoint_api_watchlist_series__series_row_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Monitored Series Endpoint */
+        patch: operations["update_monitored_series_endpoint_api_watchlist_series__series_row_id__patch"];
+        trace?: never;
+    };
     "/manifest.json": {
         parameters: {
             query?: never;
@@ -1500,6 +1844,80 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminChangeRequestOut */
+        AdminChangeRequestOut: {
+            /**
+             * Commit Sha
+             * @default
+             */
+            commit_sha: string;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            /**
+             * Diff Stat
+             * @default
+             */
+            diff_stat: string;
+            /** Error */
+            error: string;
+            /** Files Changed */
+            files_changed?: string[];
+            /**
+             * Git Branch
+             * @default
+             */
+            git_branch: string;
+            /**
+             * Git State
+             * @default
+             */
+            git_state: string;
+            /** Id */
+            id: number;
+            /** Last Reply */
+            last_reply: string;
+            /** Page Context */
+            page_context: string;
+            /**
+             * Reader Summary
+             * @default
+             */
+            reader_summary: string;
+            /** Requested By */
+            requested_by: string;
+            /**
+             * Reverted Commit Sha
+             * @default
+             */
+            reverted_commit_sha: string;
+            /** Status */
+            status: string;
+            /**
+             * Technical Details
+             * @default
+             */
+            technical_details: string;
+            /** Thread Id */
+            thread_id: string;
+            /** Thread Link */
+            thread_link: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /**
+             * User Id
+             * @default 1
+             */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
         /** AdminPasswordChangeRequest */
         AdminPasswordChangeRequest: {
             /** Current Password */
@@ -1516,6 +1934,94 @@ export interface components {
         AdminSetupRequest: {
             /** Password */
             password: string;
+        };
+        /** AdminUserCreate */
+        AdminUserCreate: {
+            /**
+             * Change Requests Require Approval
+             * @default true
+             */
+            change_requests_require_approval: boolean;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Gift Note
+             * @default
+             */
+            gift_note: string;
+            /**
+             * Gift Note From
+             * @default
+             */
+            gift_note_from: string;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+        };
+        /** AdminUserOut */
+        AdminUserOut: {
+            /**
+             * Book Count
+             * @default 0
+             */
+            book_count: number;
+            /** Change Requests Require Approval */
+            change_requests_require_approval: boolean;
+            /** Created At */
+            created_at: string;
+            /**
+             * Device Count
+             * @default 0
+             */
+            device_count: number;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Gift Note
+             * @default
+             */
+            gift_note: string;
+            /**
+             * Gift Note From
+             * @default
+             */
+            gift_note_from: string;
+            /** Id */
+            id: number;
+            /** Is Primary */
+            is_primary: boolean;
+            /**
+             * Kindle Email
+             * @default
+             */
+            kindle_email: string;
+            /**
+             * Kindle Email Set
+             * @default false
+             */
+            kindle_email_set: boolean;
+            /**
+             * Pending Wish Count
+             * @default 0
+             */
+            pending_wish_count: number;
+            /** Slug */
+            slug: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** AdminUserUpdate */
+        AdminUserUpdate: {
+            /** Change Requests Require Approval */
+            change_requests_require_approval?: boolean | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Gift Note */
+            gift_note?: string | null;
+            /** Gift Note From */
+            gift_note_from?: string | null;
         };
         /** AppSettingsUpdate */
         AppSettingsUpdate: {
@@ -2041,10 +2547,81 @@ export interface components {
              */
             requested_by: string;
         };
+        /** ChangeRequestDecline */
+        ChangeRequestDecline: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** ChangeRequestDiffOut */
+        ChangeRequestDiffOut: {
+            /**
+             * Commit Sha
+             * @default
+             */
+            commit_sha: string;
+            /**
+             * Diff
+             * @default
+             */
+            diff: string;
+            /**
+             * Diff Stat
+             * @default
+             */
+            diff_stat: string;
+            /** Files Changed */
+            files_changed?: string[];
+            /**
+             * Git Branch
+             * @default
+             */
+            git_branch: string;
+            /**
+             * In Main
+             * @default false
+             */
+            in_main: boolean;
+            /** Request Id */
+            request_id: number;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
         /** ChangeRequestFollowUp */
         ChangeRequestFollowUp: {
             /** Message */
             message: string;
+        };
+        /** ChangeRequestGitActionOut */
+        ChangeRequestGitActionOut: {
+            /** Action */
+            action: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /**
+             * Redeploying
+             * @default false
+             */
+            redeploying: boolean;
+            request: components["schemas"]["AdminChangeRequestOut"];
         };
         /** ChangeRequestOut */
         ChangeRequestOut: {
@@ -2054,12 +2631,22 @@ export interface components {
             description: string;
             /** Error */
             error: string;
+            /**
+             * Git State
+             * @default
+             */
+            git_state: string;
             /** Id */
             id: number;
             /** Last Reply */
             last_reply: string;
             /** Page Context */
             page_context: string;
+            /**
+             * Reader Summary
+             * @default
+             */
+            reader_summary: string;
             /** Requested By */
             requested_by: string;
             /** Status */
@@ -2072,6 +2659,16 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+            /**
+             * User Id
+             * @default 1
+             */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2100,6 +2697,107 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /** MonitoredSeriesCreate */
+        MonitoredSeriesCreate: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Include Novellas
+             * @default false
+             */
+            include_novellas: boolean;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Name */
+            series_name: string;
+        };
+        /** MonitoredSeriesOut */
+        MonitoredSeriesOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+            /**
+             * Banner Url
+             * @default
+             */
+            banner_url: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Downloaded Count
+             * @default 0
+             */
+            downloaded_count: number;
+            /** Id */
+            id: number;
+            /**
+             * Include Novellas
+             * @default false
+             */
+            include_novellas: boolean;
+            /**
+             * Last Check Note
+             * @default
+             */
+            last_check_note: string;
+            /**
+             * Last Checked At
+             * @default
+             */
+            last_checked_at: string;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Key */
+            series_key: string;
+            /** Series Name */
+            series_name: string;
+            /**
+             * Tracked Count
+             * @default 0
+             */
+            tracked_count: number;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** MonitoredSeriesUpdate */
+        MonitoredSeriesUpdate: {
+            /** Auto Download */
+            auto_download?: boolean | null;
+            /** Include Novellas */
+            include_novellas?: boolean | null;
+            /** Paused */
+            paused?: boolean | null;
+        };
         /** PairCodeCreateRequest */
         PairCodeCreateRequest: {
             /**
@@ -2109,6 +2807,11 @@ export interface components {
             label: string;
             /** Ttl Minutes */
             ttl_minutes?: number | null;
+            /**
+             * User Id
+             * @default 1
+             */
+            user_id: number;
         };
         /** PairRedeemRequest */
         PairRedeemRequest: {
@@ -2461,6 +3164,92 @@ export interface components {
             /** Series Name */
             series_name: string;
         };
+        /** SharedEpubAddRequest */
+        SharedEpubAddRequest: {
+            /**
+             * Shelf
+             * @default to-read
+             * @enum {string}
+             */
+            shelf: "read" | "to-read" | "currently-reading" | "dnf" | "dismissed";
+        };
+        /** SharedEpubOut */
+        SharedEpubOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Genres */
+            genres?: string[];
+            /** Id */
+            id: number;
+            /**
+             * In My Library
+             * @default false
+             */
+            in_my_library: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** My Book Id */
+            my_book_id?: number | null;
+            /**
+             * My Shelf
+             * @default
+             */
+            my_shelf: string;
+            /** Page Count */
+            page_count?: number | null;
+            /** Published Year */
+            published_year?: number | null;
+            /** Rel Path */
+            rel_path: string;
+            /** Series Id */
+            series_id?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Series Total */
+            series_total?: number | null;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Tropes */
+            tropes?: string[];
+            /** Updated At */
+            updated_at: string;
+        };
         /** SourceOption */
         SourceOption: {
             /**
@@ -2771,6 +3560,232 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** WatchlistCheckOut */
+        WatchlistCheckOut: {
+            /**
+             * Checked Books
+             * @default 0
+             */
+            checked_books: number;
+            /**
+             * Checked Series
+             * @default 0
+             */
+            checked_series: number;
+            /**
+             * Downloaded
+             * @default 0
+             */
+            downloaded: number;
+            /** Downloaded Titles */
+            downloaded_titles?: string[];
+            /**
+             * Last Checked At
+             * @default
+             */
+            last_checked_at: string;
+            /**
+             * New Series Books
+             * @default 0
+             */
+            new_series_books: number;
+            overview: components["schemas"]["WatchlistOverviewOut"];
+        };
+        /** WatchlistItemCreate */
+        WatchlistItemCreate: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Published Year */
+            published_year?: number | null;
+            /**
+             * Release Date
+             * @default
+             */
+            release_date: string;
+            /** Series Id */
+            series_id?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Title */
+            title: string;
+        };
+        /** WatchlistItemOut */
+        WatchlistItemOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Downloaded At
+             * @default
+             */
+            downloaded_at: string;
+            /**
+             * Downloaded Source
+             * @default
+             */
+            downloaded_source: string;
+            /** Id */
+            id: number;
+            /**
+             * Is Released
+             * @default false
+             */
+            is_released: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Last Check Note
+             * @default
+             */
+            last_check_note: string;
+            /**
+             * Last Checked At
+             * @default
+             */
+            last_checked_at: string;
+            /** Monitored Series Id */
+            monitored_series_id?: number | null;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Published Year */
+            published_year?: number | null;
+            /**
+             * Release Date
+             * @default
+             */
+            release_date: string;
+            /** Series Id */
+            series_id?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /**
+             * Status
+             * @default watching
+             * @enum {string}
+             */
+            status: "watching" | "paused" | "downloaded" | "dismissed";
+            /**
+             * Timing Label
+             * @default
+             */
+            timing_label: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** WatchlistItemUpdate */
+        WatchlistItemUpdate: {
+            /** Author */
+            author?: string | null;
+            /** Auto Download */
+            auto_download?: boolean | null;
+            /** Cover Url */
+            cover_url?: string | null;
+            /** Isbn */
+            isbn?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Published Year */
+            published_year?: number | null;
+            /** Release Date */
+            release_date?: string | null;
+            /** Series Name */
+            series_name?: string | null;
+            /** Series Position */
+            series_position?: number | null;
+            /** Status */
+            status?: ("watching" | "paused") | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** WatchlistOverviewOut */
+        WatchlistOverviewOut: {
+            /**
+             * Auto Download Configured
+             * @default false
+             */
+            auto_download_configured: boolean;
+            /**
+             * Downloaded Count
+             * @default 0
+             */
+            downloaded_count: number;
+            /** Items */
+            items?: components["schemas"]["WatchlistItemOut"][];
+            /**
+             * Last Checked At
+             * @default
+             */
+            last_checked_at: string;
+            /** Monitored Series */
+            monitored_series?: components["schemas"]["MonitoredSeriesOut"][];
+            /**
+             * Monitored Series Count
+             * @default 0
+             */
+            monitored_series_count: number;
+            /**
+             * Watching Count
+             * @default 0
+             */
+            watching_count: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -2816,6 +3831,197 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_list_change_requests_api_admin_change_requests_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_approve_change_request_api_admin_change_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_decline_change_request_api_admin_change_requests__request_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeRequestDecline"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_change_request_diff_api_admin_change_requests__request_id__diff_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestDiffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_merge_change_request_api_admin_change_requests__request_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestGitActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_revert_change_request_api_admin_change_requests__request_id__revert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestGitActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3042,6 +4248,127 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    admin_list_users_api_admin_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"][];
+                };
+            };
+        };
+    };
+    admin_create_user_api_admin_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_delete_user_api_admin_users__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_update_user_api_admin_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5241,6 +6568,136 @@ export interface operations {
             };
         };
     };
+    list_shared_epubs_endpoint_api_shared_epubs_get: {
+        parameters: {
+            query?: {
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedEpubOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_shared_epub_to_library_api_shared_epubs__shared_id__add_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shared_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedEpubAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_shared_epub_api_shared_epubs__shared_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shared_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_shared_epub_to_kindle_api_shared_epubs__shared_id__send_to_kindle_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shared_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_sources_api_sources_get: {
         parameters: {
             query?: never;
@@ -5438,6 +6895,317 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    get_watchlist_api_watchlist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOverviewOut"];
+                };
+            };
+        };
+    };
+    trigger_watchlist_check_api_watchlist_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistCheckOut"];
+                };
+            };
+        };
+    };
+    add_watchlist_item_api_watchlist_items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistItemCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_watchlist_item_endpoint_api_watchlist_items__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_watchlist_item_endpoint_api_watchlist_items__item_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_watchlist_item_now_api_watchlist_items__item_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_watchlist_books_api_watchlist_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_monitored_series_api_watchlist_series_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoredSeriesCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_monitored_series_endpoint_api_watchlist_series__series_row_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_monitored_series_endpoint_api_watchlist_series__series_row_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoredSeriesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoredSeriesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

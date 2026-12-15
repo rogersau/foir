@@ -689,6 +689,17 @@ export function SettingsView() {
   /* Preferences                                                      */
   /* -------------------------------------------------------------- */
 
+  async function handleCopySenderEmail(): Promise<void> {
+    const sender = readerSettings.value?.smtp_from_email?.trim() || "";
+    if (!sender) return;
+    try {
+      await navigator.clipboard.writeText(sender);
+      showToast("Sender email copied");
+    } catch {
+      showToast("Could not copy automatically — select the address above.", true);
+    }
+  }
+
   async function handleSaveSettings(event: Event): Promise<void> {
     event.preventDefault();
     if (saveBusy) return;
@@ -725,6 +736,11 @@ export function SettingsView() {
 
   const theme = themePreference.value;
   const settingsInfo = readerSettings.value;
+  const senderEmail = settingsInfo?.smtp_from_email?.trim() || "";
+  const adminName = settingsInfo?.admin_name?.trim() || "your bookshop admin";
+  const isFriendReader = Boolean(
+    settingsInfo?.current_user && !settingsInfo.current_user.is_primary,
+  );
   const amazonOptions: string[] = [...AMAZON_DOMAINS];
   if (form.amazonDomain && !amazonOptions.includes(form.amazonDomain)) {
     amazonOptions.push(form.amazonDomain);
@@ -816,8 +832,9 @@ export function SettingsView() {
         <div class="card stack full-span">
           <h3>Personalization &amp; Bookplate</h3>
           <p class="muted small">
-            Personalizes your <em>Ex Libris</em> bookplate, colophon, and welcome
-            note on the home screen.
+            {isFriendReader
+              ? "Personalizes your Ex Libris bookplate and welcome note on the home screen."
+              : "Personalizes your Ex Libris bookplate, colophon, and welcome note on the home screen."}
           </p>
           <div class="field-group">
             <label class="field-label" for="set-reader-name">
@@ -848,14 +865,20 @@ export function SettingsView() {
                 }))
               }
             />
-            <span>Show Christmas dedication note on home screen</span>
+            <span>
+              {isFriendReader
+                ? "Show welcome note on home screen"
+                : "Show Christmas dedication note on home screen"}
+            </span>
           </label>
           <details class="dedication-editor">
-            <summary>Edit dedication inscription</summary>
+            <summary>
+              {isFriendReader ? "Edit welcome note" : "Edit dedication inscription"}
+            </summary>
             <div class="dedication-editor-body stack">
               <div class="field-group">
                 <label class="field-label" for="set-gift-from">
-                  Dedication Signed From
+                  {isFriendReader ? "Signed From" : "Dedication Signed From"}
                 </label>
                 <input
                   type="text"
@@ -872,7 +895,7 @@ export function SettingsView() {
               </div>
               <div class="field-group">
                 <label class="field-label" for="set-gift-note">
-                  Christmas / Welcome Note
+                  {isFriendReader ? "Welcome Note" : "Christmas / Welcome Note"}
                 </label>
                 <textarea
                   id="set-gift-note"
@@ -962,6 +985,54 @@ export function SettingsView() {
               </select>
             </div>
           </div>
+
+          {senderEmail ? (
+            <div class="kindle-onboarding" id="kindle-sender-onboarding">
+              <div class="kindle-onboarding-head">
+                <strong>Approve FOIR's sender address in Amazon</strong>
+                <p class="small muted" style="margin: 0.2rem 0 0;">
+                  Amazon only accepts Kindle books sent from addresses on your
+                  Approved Personal Document E-mail List.
+                </p>
+              </div>
+              <div class="kindle-sender-row">
+                <code class="kindle-sender-address">{senderEmail}</code>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  id="copy-kindle-sender-btn"
+                  onClick={() => void handleCopySenderEmail()}
+                >
+                  Copy
+                </button>
+              </div>
+              <details class="how-to">
+                <summary>How to set up Send to Kindle</summary>
+                <ol>
+                  <li>
+                    Find your <code>@kindle.com</code> address in Amazon{" "}
+                    <strong>Manage Your Content and Devices → Devices → Kindle</strong>{" "}
+                    and paste it above.
+                  </li>
+                  <li>
+                    Open <strong>Preferences → Personal Document Settings → Approved
+                    Personal Document E-mail List</strong>.
+                  </li>
+                  <li>
+                    Add <code>{senderEmail}</code> so Amazon accepts books sent from
+                    FOIR.
+                  </li>
+                </ol>
+              </details>
+            </div>
+          ) : null}
+
+          {settingsInfo && !settingsInfo.kindle_configured ? (
+            <p class="small muted kindle-muted-note">
+              Send to Kindle isn't turned on yet — ask {adminName} if you'd like it
+              enabled.
+            </p>
+          ) : null}
         </div>
 
         <div class="full-span">

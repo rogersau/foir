@@ -56,6 +56,9 @@ export type TabName = ValidTab;
 /** Toast copy mirrors the legacy 3s auto-dismiss. */
 export const TOAST_DURATION_MS = 3000;
 
+/** Longer toast window when an interactive Undo action is offered. */
+export const TOAST_UNDO_DURATION_MS = 7000;
+
 /** Change-request modal polling cadence (legacy: `setInterval(..., 6000)`). */
 export const CHANGE_REQUEST_POLL_INTERVAL_MS = 6000;
 
@@ -382,20 +385,35 @@ export function initThemeListener(): () => void {
 /* Toast                                                                */
 /* ------------------------------------------------------------------ */
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+export interface ToastOptions {
+  durationMs?: number;
+  action?: ToastAction | null;
+}
+
 export interface ToastState {
   /** Raw message; renderers prefix errors with `! ` like the legacy UI. */
   message: string;
   isError: boolean;
   visible: boolean;
+  action: ToastAction | null;
+  actionPending: boolean;
 }
 
 export const toastState = signal<ToastState>({
   message: "",
   isError: false,
   visible: false,
+  action: null,
+  actionPending: false,
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastGeneration = 0;
 
 function clearToastTimer(): void {
   if (toastTimer !== null) {
@@ -404,20 +422,66 @@ function clearToastTimer(): void {
   }
 }
 
-/** Show a transient toast, auto-hiding after `TOAST_DURATION_MS`. */
-export function showToast(msg: string, isError = false): void {
+/** Show a transient toast, auto-hiding after `TOAST_DURATION_MS` (or `durationMs`). */
+export function showToast(
+  msg: string,
+  isError = false,
+  options?: ToastOptions,
+): void {
   clearToastTimer();
-  toastState.value = { message: String(msg ?? ""), isError, visible: true };
+  const gen = ++toastGeneration;
+  const action = options?.action ?? null;
+  const duration =
+    options?.durationMs ?? (action ? TOAST_UNDO_DURATION_MS : TOAST_DURATION_MS);
+
+  toastState.value = {
+    message: String(msg ?? ""),
+    isError,
+    visible: true,
+    action,
+    actionPending: false,
+  };
   toastTimer = setTimeout(() => {
     toastTimer = null;
-    toastState.value = { ...toastState.value, visible: false };
-  }, TOAST_DURATION_MS);
+    if (toastGeneration !== gen) return;
+    toastState.value = {
+      ...toastState.value,
+      visible: false,
+      action: null,
+      actionPending: false,
+    };
+  }, duration);
+}
+
+/** Run the active toast's action (e.g. Undo) while preventing double-clicks. */
+export async function triggerToastAction(): Promise<void> {
+  const current = toastState.value;
+  if (!current.visible || !current.action || current.actionPending) return;
+
+  const gen = toastGeneration;
+  const action = current.action;
+  clearToastTimer();
+  toastState.value = { ...current, actionPending: true };
+
+  try {
+    await action.onClick();
+  } finally {
+    if (toastGeneration === gen) {
+      hideToast();
+    }
+  }
 }
 
 /** Hide the toast early (e.g. a manual close button). */
 export function hideToast(): void {
   clearToastTimer();
-  toastState.value = { ...toastState.value, visible: false };
+  toastGeneration += 1;
+  toastState.value = {
+    ...toastState.value,
+    visible: false,
+    action: null,
+    actionPending: false,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -831,7 +895,12 @@ export async function createChangeRequest(
       description: text,
       page_context: tabFriendlyName(activeTab.value),
     });
-    showToast("Sent to T3 Code! It'll update FOIR once ready.");
+    if (created.status === "pending_approval") {
+      const adminName = readerSettings.value?.admin_name?.trim() || "the admin";
+      showToast(`Wish sent to ${adminName} for approval!`);
+    } else {
+      showToast("Sent to T3 Code! It'll update FOIR once ready.");
+    }
     await loadChangeRequests({ refresh: false, quiet: true });
     return created;
   } catch (err) {

@@ -13,10 +13,12 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { apiClient } from "../api/client";
 import type {
+  AdminChangeRequest,
   AdminSettings,
   AdminStatus,
+  AdminUser,
   AuthDevicesResponse,
-  ChangeRequest,
+  ChangeRequestDiff,
   HardcoverStatus,
   PairCodeResponse,
   ResolvedTheme,
@@ -213,14 +215,40 @@ export function AdminApp() {
   const [testingHardcover, setTestingHardcover] = useState(false);
   const [testingT3, setTestingT3] = useState(false);
 
-  const [changeRequests, setChangeRequests] = useState<ChangeRequest[] | null>(null);
+  const [changeRequests, setChangeRequests] = useState<AdminChangeRequest[] | null>(null);
   const [changeRequestsError, setChangeRequestsError] = useState<string | null>(null);
+  const [requestDiffs, setRequestDiffs] = useState<Record<number, ChangeRequestDiff | null>>({});
+  const [diffLoadingId, setDiffLoadingId] = useState<number | null>(null);
+  const [diffErrors, setDiffErrors] = useState<Record<number, string>>({});
+  const [gitBusyId, setGitBusyId] = useState<number | null>(null);
+  const [gitActionError, setGitActionError] = useState<Record<number, string>>({});
 
   const [pairedDevices, setPairedDevices] = useState<AuthDevicesResponse | null>(null);
   const [deviceStatusText, setDeviceStatusText] = useState("Checking device pairing status…");
   const [pairLabel, setPairLabel] = useState("");
+  const [pairUserId, setPairUserId] = useState<number | null>(null);
   const [generatedPair, setGeneratedPair] = useState<PairCodeResponse | null>(null);
   const [generatingPair, setGeneratingPair] = useState(false);
+
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [addReaderOpen, setAddReaderOpen] = useState(false);
+  const [newReaderName, setNewReaderName] = useState("");
+  const [newReaderNote, setNewReaderNote] = useState("");
+  const [newReaderFrom, setNewReaderFrom] = useState("");
+  const [newReaderNeedsApproval, setNewReaderNeedsApproval] = useState(true);
+  const [creatingReader, setCreatingReader] = useState(false);
+  const [createdReader, setCreatedReader] = useState<AdminUser | null>(null);
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editGiftNote, setEditGiftNote] = useState("");
+  const [editGiftNoteFrom, setEditGiftNoteFrom] = useState("");
+  const [readerBusyId, setReaderBusyId] = useState<number | null>(null);
+
+  const [approvalBusy, setApprovalBusy] = useState<{
+    id: number;
+    action: "approve" | "decline";
+  } | null>(null);
+  const [declineReasons, setDeclineReasons] = useState<Record<number, string>>({});
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -300,7 +328,7 @@ export function AdminApp() {
 
   const loadChangeRequests = useCallback(async () => {
     try {
-      const items = await apiClient.changeRequests.list({ refresh: true, limit: 15 });
+      const items = await apiClient.admin.listChangeRequests({ refresh: true, limit: 30 });
       setChangeRequests(items);
       setChangeRequestsError(null);
     } catch (err) {
@@ -322,18 +350,99 @@ export function AdminApp() {
     }
   }, []);
 
+  const loadUsers = useCallback(async () => {
+    try {
+      const list = await apiClient.admin.listUsers();
+      setUsers(list);
+      setPairUserId((current) => {
+        if (current !== null && list.some((user) => user.id === current)) {
+          return current;
+        }
+        const primary = list.find((user) => user.is_primary) || list[0];
+        return primary ? primary.id : null;
+      });
+    } catch (err) {
+      setUsers((current) => current ?? []);
+      showToast(errorMessage(err), true);
+    }
+  }, [showToast]);
+
   const refreshT3Status = useCallback(async () => {
     try {
       const status = await apiClient.changeRequests.status();
+      const branchSuffix = status.wishes_branch ? ` · branch: ${status.wishes_branch}` : "";
       setT3StatusText(
         status.reachable
-          ? `✓ ${status.detail || "Connected to T3 Code"}`
+          ? `✓ ${status.detail || "Connected to T3 Code"}${branchSuffix}`
           : `✗ ${status.detail || "Not reachable"}`,
       );
     } catch (err) {
       setT3StatusText(`✗ ${errorMessage(err)}`);
     }
   }, []);
+
+  const handleToggleDiff = async (requestId: number) => {
+    if (requestDiffs[requestId]) {
+      setRequestDiffs((prev) => ({ ...prev, [requestId]: null }));
+      return;
+    }
+    setDiffLoadingId(requestId);
+    setDiffErrors((prev) => ({ ...prev, [requestId]: "" }));
+    try {
+      const diff = await apiClient.admin.getChangeRequestDiff(requestId);
+      setRequestDiffs((prev) => ({ ...prev, [requestId]: diff }));
+    } catch (err) {
+      setDiffErrors((prev) => ({ ...prev, [requestId]: errorMessage(err) }));
+    } finally {
+      setDiffLoadingId((cur) => (cur === requestId ? null : cur));
+    }
+  };
+
+  const handleRevertRequest = async (item: AdminChangeRequest) => {
+    const shortSha = item.commit_sha ? item.commit_sha.slice(0, 8) : "";
+    const ok = window.confirm(
+      `Revert "${item.title || `Wish #${item.id}`}" (${shortSha}) on ${item.git_branch || "wishes"} and rebuild FOIR?`,
+    );
+    if (!ok) return;
+    setGitBusyId(item.id);
+    setGitActionError((prev) => ({ ...prev, [item.id]: "" }));
+    try {
+      const res = await apiClient.admin.revertChangeRequest(item.id);
+      setChangeRequests((prev) =>
+        prev ? prev.map((r) => (r.id === item.id ? res.request : r)) : prev,
+      );
+      showToast(res.message || "Reverted change and restarting FOIR…");
+    } catch (err) {
+      const msg = errorMessage(err);
+      setGitActionError((prev) => ({ ...prev, [item.id]: msg }));
+      showToast(msg, true);
+    } finally {
+      setGitBusyId((cur) => (cur === item.id ? null : cur));
+    }
+  };
+
+  const handleMergeRequest = async (item: AdminChangeRequest) => {
+    const shortSha = item.commit_sha ? item.commit_sha.slice(0, 8) : "";
+    const ok = window.confirm(
+      `Cherry-pick "${item.title || `Wish #${item.id}`}" (${shortSha}) into main?`,
+    );
+    if (!ok) return;
+    setGitBusyId(item.id);
+    setGitActionError((prev) => ({ ...prev, [item.id]: "" }));
+    try {
+      const res = await apiClient.admin.mergeChangeRequest(item.id);
+      setChangeRequests((prev) =>
+        prev ? prev.map((r) => (r.id === item.id ? res.request : r)) : prev,
+      );
+      showToast(res.message || "Merged into main.");
+    } catch (err) {
+      const msg = errorMessage(err);
+      setGitActionError((prev) => ({ ...prev, [item.id]: msg }));
+      showToast(msg, true);
+    } finally {
+      setGitBusyId((cur) => (cur === item.id ? null : cur));
+    }
+  };
 
   const refreshDashboard = useCallback(async () => {
     try {
@@ -348,10 +457,17 @@ export function AdminApp() {
       setAdminBanner({ msg: errorMessage(err), error: true });
     }
     void refreshZlibStatus();
+    void loadUsers();
     void loadPairedDevices();
     void loadChangeRequests();
     void refreshT3Status();
-  }, [loadChangeRequests, loadPairedDevices, refreshT3Status, refreshZlibStatus]);
+  }, [
+    loadChangeRequests,
+    loadPairedDevices,
+    loadUsers,
+    refreshT3Status,
+    refreshZlibStatus,
+  ]);
 
   const authenticated = adminStatus?.authenticated === true;
   const setupMode = adminStatus !== null && !adminStatus.password_configured;
@@ -489,17 +605,182 @@ export function AdminApp() {
     }
   };
 
-  const handleGeneratePairCode = async () => {
+  const generatePairCodeForUser = async (userId: number | null, label = "") => {
+    if (!userId) {
+      showToast("Choose a reader for this pairing code first.", true);
+      return;
+    }
+    setPairUserId(userId);
     setGeneratingPair(true);
     try {
-      const created = await apiClient.auth.createPairCode({ label: pairLabel.trim() });
+      const created = await apiClient.auth.createPairCode({
+        label: label.trim(),
+        user_id: userId,
+      });
       setGeneratedPair(created);
       setPairLabel("");
       showToast("Pairing code generated!");
+      requestAnimationFrame(() => {
+        const box = document.getElementById("generated-pair-box");
+        box?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      await loadPairedDevices();
     } catch (err) {
       showToast(errorMessage(err), true);
     } finally {
       setGeneratingPair(false);
+    }
+  };
+
+  const handleGeneratePairCode = async () => {
+    await generatePairCodeForUser(pairUserId, pairLabel);
+  };
+
+  const handleCreateReader = async (event: Event) => {
+    event.preventDefault();
+    const name = newReaderName.trim();
+    if (!name || creatingReader) return;
+    setCreatingReader(true);
+    try {
+      const created = await apiClient.admin.createUser({
+        display_name: name,
+        gift_note: newReaderNote.trim(),
+        gift_note_from: newReaderFrom.trim(),
+        change_requests_require_approval: newReaderNeedsApproval,
+      });
+      setNewReaderName("");
+      setNewReaderNote("");
+      setNewReaderFrom("");
+      setNewReaderNeedsApproval(true);
+      setAddReaderOpen(false);
+      setCreatedReader(created);
+      await loadUsers();
+      showToast(`Reader "${created.display_name}" added!`);
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    } finally {
+      setCreatingReader(false);
+    }
+  };
+
+  const handleToggleApproval = async (user: AdminUser) => {
+    setReaderBusyId(user.id);
+    try {
+      const updated = await apiClient.admin.updateUser(user.id, {
+        change_requests_require_approval: !user.change_requests_require_approval,
+      });
+      setUsers((prev) =>
+        prev ? prev.map((row) => (row.id === updated.id ? updated : row)) : prev,
+      );
+      setCreatedReader((prev) =>
+        prev && prev.id === updated.id ? updated : prev,
+      );
+      showToast(
+        updated.change_requests_require_approval
+          ? `${updated.display_name} now needs approval for wishes.`
+          : `${updated.display_name} can send wishes directly.`,
+      );
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    } finally {
+      setReaderBusyId((current) => (current === user.id ? null : current));
+    }
+  };
+
+  const startEditReader = (user: AdminUser) => {
+    setEditingUserId(user.id);
+    setEditDisplayName(user.display_name);
+    setEditGiftNote(user.gift_note || "");
+    setEditGiftNoteFrom(user.gift_note_from || "");
+  };
+
+  const handleSaveReader = async (event: Event, user: AdminUser) => {
+    event.preventDefault();
+    const name = editDisplayName.trim();
+    if (!name) {
+      showToast("Reader name cannot be empty.", true);
+      return;
+    }
+    setReaderBusyId(user.id);
+    try {
+      const updated = await apiClient.admin.updateUser(user.id, {
+        display_name: name,
+        gift_note: editGiftNote.trim(),
+        gift_note_from: editGiftNoteFrom.trim(),
+      });
+      setUsers((prev) =>
+        prev ? prev.map((row) => (row.id === updated.id ? updated : row)) : prev,
+      );
+      setCreatedReader((prev) =>
+        prev && prev.id === updated.id ? updated : prev,
+      );
+      setEditingUserId(null);
+      showToast(`${updated.display_name} updated.`);
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    } finally {
+      setReaderBusyId((current) => (current === user.id ? null : current));
+    }
+  };
+
+  const handleDeleteReader = async (user: AdminUser) => {
+    const ok = window.confirm(
+      `Remove ${user.display_name}? Their library database will be archived on disk and their paired devices will be revoked.`,
+    );
+    if (!ok) return;
+    setReaderBusyId(user.id);
+    try {
+      await apiClient.admin.deleteUser(user.id);
+      setCreatedReader((prev) => (prev && prev.id === user.id ? null : prev));
+      if (editingUserId === user.id) setEditingUserId(null);
+      showToast(`Removed ${user.display_name}.`);
+      await Promise.all([loadUsers(), loadPairedDevices()]);
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    } finally {
+      setReaderBusyId((current) => (current === user.id ? null : current));
+    }
+  };
+
+  const handleApproveRequest = async (item: AdminChangeRequest) => {
+    if (approvalBusy) return;
+    setApprovalBusy({ id: item.id, action: "approve" });
+    setGitActionError((prev) => ({ ...prev, [item.id]: "" }));
+    try {
+      const updated = await apiClient.admin.approveChangeRequest(item.id);
+      setChangeRequests((prev) =>
+        prev ? prev.map((row) => (row.id === item.id ? updated : row)) : prev,
+      );
+      showToast("Wish approved and sent to T3 Code!");
+      void loadUsers();
+    } catch (err) {
+      const msg = errorMessage(err);
+      setGitActionError((prev) => ({ ...prev, [item.id]: msg }));
+      showToast(msg, true);
+    } finally {
+      setApprovalBusy((current) => (current?.id === item.id ? null : current));
+    }
+  };
+
+  const handleDeclineRequest = async (item: AdminChangeRequest) => {
+    if (approvalBusy) return;
+    const reason = (declineReasons[item.id] ?? "").trim();
+    setApprovalBusy({ id: item.id, action: "decline" });
+    setGitActionError((prev) => ({ ...prev, [item.id]: "" }));
+    try {
+      const updated = await apiClient.admin.declineChangeRequest(item.id, reason);
+      setChangeRequests((prev) =>
+        prev ? prev.map((row) => (row.id === item.id ? updated : row)) : prev,
+      );
+      setDeclineReasons((prev) => ({ ...prev, [item.id]: "" }));
+      showToast("Wish declined.");
+      void loadUsers();
+    } catch (err) {
+      const msg = errorMessage(err);
+      setGitActionError((prev) => ({ ...prev, [item.id]: msg }));
+      showToast(msg, true);
+    } finally {
+      setApprovalBusy((current) => (current?.id === item.id ? null : current));
     }
   };
 
@@ -1162,17 +1443,35 @@ export function AdminApp() {
           <div class="card stack" style={{ marginTop: "1.5rem" }}>
             <div class="row-between">
               <div>
-                <h3>Recent In-App Change Requests</h3>
-                <p class="muted small">Includes direct links to the T3 Code threads.</p>
+                <h3>In-App Change Requests</h3>
+                <p class="muted small">
+                  Review what was requested, the plain-English summary shown in FOIR, technical
+                  details, diffs on the <code>wishes</code> branch, and 1-click Revert or Merge to{" "}
+                  <code>main</code>.
+                </p>
               </div>
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                id="admin-refresh-requests-btn"
-                onClick={() => void loadChangeRequests()}
-              >
-                Refresh
-              </button>
+              <div class="admin-req-header-actions">
+                {(changeRequests ?? []).filter(
+                  (item) => item.status === "pending_approval",
+                ).length > 0 ? (
+                  <span class="pending-approval-pill" id="pending-approval-count">
+                    {
+                      (changeRequests ?? []).filter(
+                        (item) => item.status === "pending_approval",
+                      ).length
+                    }{" "}
+                    awaiting approval
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  id="admin-refresh-requests-btn"
+                  onClick={() => void loadChangeRequests()}
+                >
+                  Refresh
+                </button>
+              </div>
             </div>
             <div id="admin-change-requests-list" class="change-requests-list">
               {changeRequests === null && !changeRequestsError ? (
@@ -1186,40 +1485,517 @@ export function AdminApp() {
                   const when = item.created_at
                     ? new Date(item.created_at).toLocaleString()
                     : "";
+                  const readerSummary = item.reader_summary || item.last_reply;
+                  const techDetails = item.technical_details || "";
+                  const shortSha = item.commit_sha ? item.commit_sha.slice(0, 8) : "";
+                  const loadedDiff = requestDiffs[item.id];
+                  const diffLoading = diffLoadingId === item.id;
+                  const diffErr = diffErrors[item.id];
+                  const actionErr = gitActionError[item.id];
+                  const busy = gitBusyId === item.id;
+                  const approvalActionBusy =
+                    approvalBusy?.id === item.id ? approvalBusy.action : null;
+                  const isReverted = item.git_state === "reverted";
+                  const isMerged = item.git_state === "merged";
+
                   return (
                     <div class="change-req-item" key={item.id}>
                       <div class="change-req-header">
                         <div>
-                          <div class="change-req-title">{item.title || "Change request"}</div>
+                          <div class="change-req-title">
+                            #{item.id} · {item.title || "Change request"}
+                          </div>
                           <div class="change-req-meta">
+                            {item.user_name || item.requested_by ? (
+                              <span class="reader-badge">
+                                {item.user_name || item.requested_by}
+                              </span>
+                            ) : null}
                             {when}
-                            {item.requested_by ? ` · ${item.requested_by}` : ""}
                             {item.page_context ? ` · ${item.page_context}` : ""}
                           </div>
                         </div>
-                        <span class="change-req-status">{item.status || "starting"}</span>
+                        <div class="admin-req-badges">
+                          {item.git_branch || shortSha ? (
+                            <span
+                              class={`admin-req-git-badge${
+                                isReverted
+                                  ? " reverted"
+                                  : isMerged
+                                    ? " merged"
+                                    : shortSha
+                                      ? " live"
+                                      : ""
+                              }`}
+                            >
+                              {isReverted
+                                ? `Reverted${item.reverted_commit_sha ? ` (${item.reverted_commit_sha.slice(0, 7)})` : ""}`
+                                : isMerged
+                                  ? `Merged to main (${shortSha})`
+                                  : `${item.git_branch || "wishes"}${shortSha ? ` @ ${shortSha}` : ""}`}
+                            </span>
+                          ) : null}
+                          <span
+                            class={`change-req-status${
+                              item.status === "pending_approval"
+                                ? " waiting"
+                                : item.status === "declined"
+                                  ? " failed"
+                                  : ""
+                            }`}
+                          >
+                            {item.status === "pending_approval"
+                              ? "Waiting for approval"
+                              : item.status === "declined"
+                                ? "Not this time"
+                                : item.status || "starting"}
+                          </span>
+                        </div>
                       </div>
-                      <div class="change-req-desc">{item.description}</div>
-                      {item.last_reply ? (
-                        <div class="change-req-reply">{item.last_reply}</div>
+
+                      <div>
+                        <div class="admin-req-section-label">Requested</div>
+                        <div class="change-req-desc">{item.description}</div>
+                      </div>
+
+                      {readerSummary ? (
+                        <div>
+                          <div class="admin-req-section-label">Shown to reader</div>
+                          <div class="change-req-reply">{readerSummary}</div>
+                        </div>
                       ) : null}
+
+                      {item.files_changed && item.files_changed.length > 0 ? (
+                        <div>
+                          <div class="admin-req-section-label">
+                            Files changed ({item.files_changed.length})
+                          </div>
+                          <div class="admin-req-files">
+                            {item.files_changed.map((file) => (
+                              <span class="admin-req-file-chip" key={file}>
+                                {file}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {techDetails && techDetails !== readerSummary ? (
+                        <details class="admin-req-details">
+                          <summary>Technical details &amp; agent notes</summary>
+                          <div class="admin-req-tech-body">{techDetails}</div>
+                        </details>
+                      ) : null}
+
+                      {loadedDiff ? (
+                        <div>
+                          <div class="admin-req-section-label">
+                            Commit diff ({loadedDiff.commit_sha.slice(0, 8)}
+                            {loadedDiff.in_main ? " · in main" : ""})
+                          </div>
+                          {loadedDiff.diff_stat ? (
+                            <pre class="admin-req-diff-pre">{loadedDiff.diff_stat}</pre>
+                          ) : null}
+                          <pre class="admin-req-diff-pre">
+                            {loadedDiff.diff || "(empty diff)"}
+                          </pre>
+                        </div>
+                      ) : null}
+
+                      {diffErr ? (
+                        <p class="small" style={{ color: "#9e3b2e", margin: 0 }}>
+                          {diffErr}
+                        </p>
+                      ) : null}
+
+                      {actionErr ? (
+                        <p class="small" style={{ color: "#9e3b2e", margin: 0 }}>
+                          {actionErr}
+                        </p>
+                      ) : null}
+
                       {item.error ? (
-                        <p class="small" style={{ color: "#9e3b2e" }}>
+                        <p class="small" style={{ color: "#9e3b2e", margin: 0 }}>
                           {item.error}
                         </p>
                       ) : null}
-                      {item.thread_link ? (
-                        <div>
+
+                      {item.status === "pending_approval" ? (
+                        <div class="admin-req-approval-row">
+                          <input
+                            type="text"
+                            placeholder="Optional note shown to reader..."
+                            maxLength={600}
+                            aria-label={`Decline note for wish #${item.id}`}
+                            value={declineReasons[item.id] ?? ""}
+                            onInput={(event) => {
+                              const value = event.currentTarget.value;
+                              setDeclineReasons((current) => ({
+                                ...current,
+                                [item.id]: value,
+                              }));
+                            }}
+                          />
+                          <div class="admin-req-approval-actions">
+                            <button
+                              type="button"
+                              class="btn btn-primary btn-sm"
+                              disabled={approvalActionBusy !== null}
+                              onClick={() => void handleApproveRequest(item)}
+                            >
+                              {approvalActionBusy === "approve"
+                                ? "Approving…"
+                                : "Approve & Send to T3"}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              disabled={approvalActionBusy !== null}
+                              onClick={() => void handleDeclineRequest(item)}
+                            >
+                              {approvalActionBusy === "decline"
+                                ? "Declining…"
+                                : "Decline"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div class="admin-req-actions">
+                        {item.commit_sha ? (
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            disabled={diffLoading}
+                            onClick={() => void handleToggleDiff(item.id)}
+                          >
+                            {diffLoading
+                              ? "Loading diff…"
+                              : loadedDiff
+                                ? "Hide Diff"
+                                : "View Diff"}
+                          </button>
+                        ) : null}
+
+                        {item.commit_sha && !isReverted ? (
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm btn-danger-outline"
+                            disabled={busy}
+                            onClick={() => void handleRevertRequest(item)}
+                          >
+                            {busy ? "Working…" : "Revert Change"}
+                          </button>
+                        ) : null}
+
+                        {item.commit_sha && !isReverted && !isMerged ? (
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            disabled={busy}
+                            onClick={() => void handleMergeRequest(item)}
+                          >
+                            {busy ? "Working…" : "Merge to main"}
+                          </button>
+                        ) : null}
+
+                        {item.thread_link ? (
                           <a
                             href={item.thread_link}
                             target="_blank"
                             rel="noopener"
                             class="small"
+                            style={{ marginLeft: "auto" }}
                           >
                             Open in T3 Code ↗
                           </a>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div class="card stack" id="admin-readers-card" style={{ marginTop: "1.5rem" }}>
+            <div class="row-between">
+              <div>
+                <h3>Readers &amp; Friends</h3>
+                <p class="muted small">
+                  Each reader gets their own library, shelves, Kindle email, and paired
+                  devices.
+                </p>
+              </div>
+              <div class="admin-readers-header-actions">
+                <span class="reader-count-pill">
+                  {users === null
+                    ? "Loading…"
+                    : `${users.length} ${users.length === 1 ? "reader" : "readers"}`}
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  id="toggle-add-reader-btn"
+                  onClick={() => setAddReaderOpen((open) => !open)}
+                >
+                  {addReaderOpen ? "Cancel" : "+ Add Reader"}
+                </button>
+              </div>
+            </div>
+
+            {addReaderOpen ? (
+              <form
+                id="add-reader-form"
+                class="add-reader-form stack"
+                onSubmit={(event) => void handleCreateReader(event)}
+              >
+                <div class="field-group">
+                  <label class="field-label" for="new-reader-name">
+                    Reader Name
+                  </label>
+                  <input
+                    type="text"
+                    id="new-reader-name"
+                    placeholder="e.g. Sarah"
+                    maxLength={80}
+                    required
+                    value={newReaderName}
+                    onInput={(event) => setNewReaderName(event.currentTarget.value)}
+                  />
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label" for="new-reader-from">
+                      Signed From (optional)
+                    </label>
+                    <input
+                      type="text"
+                      id="new-reader-from"
+                      placeholder="e.g. Love, Sam"
+                      maxLength={80}
+                      value={newReaderFrom}
+                      onInput={(event) => setNewReaderFrom(event.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="new-reader-note">
+                      Dedication / Welcome Note (optional)
+                    </label>
+                    <input
+                      type="text"
+                      id="new-reader-note"
+                      placeholder="A little note shown on their home screen..."
+                      maxLength={1000}
+                      value={newReaderNote}
+                      onInput={(event) => setNewReaderNote(event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+                <label class="checkbox-pill">
+                  <input
+                    type="checkbox"
+                    id="new-reader-needs-approval"
+                    checked={newReaderNeedsApproval}
+                    onChange={(event) =>
+                      setNewReaderNeedsApproval(event.currentTarget.checked)
+                    }
+                  />
+                  <span>Require my approval before sending wishes to T3 Code</span>
+                </label>
+                <div class="row-between">
+                  <span class="small muted">
+                    They can pair their own device right after creation.
+                  </span>
+                  <button
+                    type="submit"
+                    class="btn btn-primary btn-sm"
+                    id="create-reader-btn"
+                    disabled={creatingReader}
+                  >
+                    {creatingReader ? "Adding…" : "Create Reader"}
+                  </button>
+                </div>
+              </form>
+            ) : null}
+
+            {createdReader ? (
+              <div
+                class="banner banner-success reader-created-banner"
+                id="reader-created-banner"
+              >
+                <div class="row-between">
+                  <span>
+                    <strong>{createdReader.display_name}</strong> is ready. Generate a
+                    one-time pairing link so they can sign in.
+                  </span>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    disabled={generatingPair}
+                    onClick={() => void generatePairCodeForUser(createdReader.id)}
+                  >
+                    Generate Pair Link
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div id="admin-readers-list" class="readers-list">
+              {users === null ? (
+                <p class="small muted">Loading readers…</p>
+              ) : users.length === 0 ? (
+                <p class="small muted">No readers yet.</p>
+              ) : (
+                users.map((user) => {
+                  const busy = readerBusyId === user.id;
+                  const isEditing = editingUserId === user.id;
+                  return (
+                    <div
+                      class="source-tile reader-tile"
+                      key={user.id}
+                      data-user-id={user.id}
+                    >
+                      {isEditing ? (
+                        <form
+                          class="stack reader-edit-form"
+                          onSubmit={(event) => void handleSaveReader(event, user)}
+                        >
+                          <div class="two-col">
+                            <div class="field-group">
+                              <label class="field-label">Reader Name</label>
+                              <input
+                                type="text"
+                                maxLength={80}
+                                required
+                                value={editDisplayName}
+                                onInput={(event) =>
+                                  setEditDisplayName(event.currentTarget.value)
+                                }
+                              />
+                            </div>
+                            <div class="field-group">
+                              <label class="field-label">Signed From</label>
+                              <input
+                                type="text"
+                                maxLength={80}
+                                value={editGiftNoteFrom}
+                                onInput={(event) =>
+                                  setEditGiftNoteFrom(event.currentTarget.value)
+                                }
+                              />
+                            </div>
+                          </div>
+                          <div class="field-group">
+                            <label class="field-label">Welcome Note</label>
+                            <textarea
+                              rows={2}
+                              maxLength={1000}
+                              value={editGiftNote}
+                              onInput={(event) =>
+                                setEditGiftNote(event.currentTarget.value)
+                              }
+                            />
+                          </div>
+                          <div class="reader-tile-actions">
+                            <button
+                              type="submit"
+                              class="btn btn-primary btn-sm"
+                              disabled={busy}
+                            >
+                              {busy ? "Saving…" : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              onClick={() => setEditingUserId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <Fragment>
+                          <div class="row-between reader-tile-head">
+                            <div>
+                              <div class="reader-tile-name">
+                                <strong>{user.display_name}</strong>
+                                <span
+                                  class={`reader-badge${
+                                    user.is_primary ? " primary" : ""
+                                  }`}
+                                >
+                                  {user.is_primary ? "Primary" : "Friend"}
+                                </span>
+                                <span class="reader-slug">@{user.slug}</span>
+                              </div>
+                              <p class="small muted reader-meta">
+                                {user.book_count}{" "}
+                                {user.book_count === 1 ? "book" : "books"} ·{" "}
+                                {user.device_count}{" "}
+                                {user.device_count === 1 ? "device" : "devices"} · Kindle{" "}
+                                {user.kindle_email_set ? "configured" : "not set"}
+                                {user.pending_wish_count > 0
+                                  ? ` · ${user.pending_wish_count} pending ${
+                                      user.pending_wish_count === 1 ? "wish" : "wishes"
+                                    }`
+                                  : ""}
+                              </p>
+                              {user.gift_note ? (
+                                <p class="small muted reader-note">
+                                  “{user.gift_note}”
+                                  {user.gift_note_from
+                                    ? ` — ${user.gift_note_from}`
+                                    : ""}
+                                </p>
+                              ) : null}
+                            </div>
+                            <button
+                              type="button"
+                              class={`btn btn-sm reader-mode-btn${
+                                user.change_requests_require_approval
+                                  ? " btn-secondary"
+                                  : " btn-ghost"
+                              }`}
+                              disabled={busy}
+                              title="Toggle whether this reader's wishes need approval"
+                              onClick={() => void handleToggleApproval(user)}
+                            >
+                              {user.change_requests_require_approval
+                                ? "Approval required"
+                                : "Direct wishes"}
+                            </button>
+                          </div>
+                          <div class="reader-tile-actions">
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              disabled={busy}
+                              onClick={() => startEditReader(user)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-primary btn-sm"
+                              disabled={generatingPair}
+                              onClick={() => void generatePairCodeForUser(user.id)}
+                            >
+                              Pair Link
+                            </button>
+                            {!user.is_primary ? (
+                              <button
+                                type="button"
+                                class="btn btn-secondary btn-sm btn-danger-outline"
+                                disabled={busy}
+                                onClick={() => void handleDeleteReader(user)}
+                              >
+                                Remove
+                              </button>
+                            ) : null}
+                          </div>
+                        </Fragment>
+                      )}
                     </div>
                   );
                 })
@@ -1253,7 +2029,23 @@ export function AdminApp() {
               </span>
             </div>
 
-            <div class="search-row" style={{ marginTop: "0.25rem" }}>
+            <div class="search-row pair-code-row" style={{ marginTop: "0.25rem" }}>
+              <select
+                id="new-pair-user"
+                aria-label="Reader for this pairing code"
+                value={pairUserId === null ? "" : String(pairUserId)}
+                onChange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  setPairUserId(Number.isFinite(value) && value > 0 ? value : null);
+                }}
+              >
+                {(users ?? []).map((user) => (
+                  <option value={String(user.id)} key={user.id}>
+                    {user.display_name}
+                    {user.is_primary ? " (Primary)" : ""}
+                  </option>
+                ))}
+              </select>
               <input
                 type="text"
                 id="new-pair-label"
@@ -1280,7 +2072,9 @@ export function AdminApp() {
               <div class="stack" style={{ gap: "0.45rem" }}>
                 <div class="row-between">
                   <span>
-                    One-time pairing code (valid{" "}
+                    One-time pairing code
+                    {generatedPair?.user_name ? ` for ${generatedPair.user_name}` : ""}{" "}
+                    (valid{" "}
                     <strong id="generated-pair-ttl">
                       {String(generatedPair?.ttl_minutes || 15)}
                     </strong>{" "}
@@ -1328,7 +2122,12 @@ export function AdminApp() {
                   return (
                     <div class="source-tile row-between" key={device.id}>
                       <div>
-                        <strong>{device.name}</strong>
+                        <div class="reader-tile-name">
+                          <strong>{device.name}</strong>
+                          {device.user_name ? (
+                            <span class="reader-badge">{device.user_name}</span>
+                          ) : null}
+                        </div>
                         <p class="small muted" style={{ marginTop: "0.2rem" }}>
                           Last active: {lastSeen || "just now"}
                         </p>

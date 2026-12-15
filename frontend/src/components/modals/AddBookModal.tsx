@@ -28,6 +28,7 @@ import {
   showToast,
 } from "../../state/app";
 import { addBookToState, loadShelves } from "../../state/shelves";
+import { addToWatchlist, findWatchedItem } from "../../state/watchlist";
 
 const SHELF_OPTIONS: ReadonlyArray<{ value: Shelf; label: string }> = [
   { value: "to-read", label: "To Be Read" },
@@ -239,6 +240,28 @@ export function AddBookModal() {
     }
   }
 
+  async function watchCatalogHit(hit: CatalogSearchHit): Promise<void> {
+    const key = `${hitKey(hit)}|watch`;
+    if (addingKey || addedKeys.has(key)) return;
+    setAddingKey(key);
+    try {
+      const created = await addToWatchlist({
+        title: hit.title,
+        author: hit.author,
+        isbn: hit.isbn,
+        cover_url: hit.cover_url,
+        release_date: hit.release_date || "",
+        published_year: hit.published_year,
+        auto_download: true,
+      });
+      if (created) {
+        setAddedKeys((current) => new Set(current).add(key));
+      }
+    } finally {
+      setAddingKey("");
+    }
+  }
+
   async function handleManualSubmit(event: Event): Promise<void> {
     event.preventDefault();
     if (savingManual) return;
@@ -345,10 +368,16 @@ export function AddBookModal() {
                 const key = hitKey(hit);
                 const readKey = hitActionKey(hit, "read");
                 const tbrKey = hitActionKey(hit, "to-read");
+                const watchKey = `${key}|watch`;
                 const isReadAdded = addedKeys.has(readKey);
                 const isTbrAdded = addedKeys.has(tbrKey);
+                const isWatchAdded =
+                  addedKeys.has(watchKey) ||
+                  Boolean(hit.in_watchlist) ||
+                  Boolean(findWatchedItem(hit.title, hit.author));
                 const isReadAdding = addingKey === readKey;
                 const isTbrAdding = addingKey === tbrKey;
+                const isWatchAdding = addingKey === watchKey;
                 const anyAdding = addingKey !== "";
                 return (
                   <div class="catalog-item" key={`${key}-${index}`}>
@@ -388,6 +417,21 @@ export function AddBookModal() {
                         onClick={() => void addCatalogHit(hit, "to-read")}
                       >
                         {isTbrAdded ? "✓ Added" : isTbrAdding ? "Adding…" : "+ TBR"}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm add-hit-btn"
+                        data-idx={index}
+                        data-shelf="watchlist"
+                        title="Add to Watch List — auto-download EPUB when released"
+                        disabled={isWatchAdded || anyAdding}
+                        onClick={() => void watchCatalogHit(hit)}
+                      >
+                        {isWatchAdded
+                          ? "✓ Watching"
+                          : isWatchAdding
+                            ? "Adding…"
+                            : "◎ Watch"}
                       </button>
                     </div>
                   </div>

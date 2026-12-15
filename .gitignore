@@ -1,11 +1,11 @@
 .env
 docker-compose.override.yml
-data/
-books/
+/data
+/books
 __pycache__/
 *.py[cod]
 .pytest_cache/
-frontend/node_modules/
+/frontend/node_modules
 app/static/dist/
 assets/foir-christmas-trailer.*
 assets/foir-youtube-thumbnail.*

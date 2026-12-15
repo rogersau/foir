@@ -25,6 +25,47 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _normalized_title(title: str) -> str:
+    t = re.sub(r"\([^)]*\)", "", (title or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def _parse_str_list(value: Any) -> list[str]:
+    """Coerce a JSON string or list into a clean list of strings."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+        return _parse_str_list(parsed)
+    if isinstance(value, (list, tuple, set)):
+        out: list[str] = []
+        for item in value:
+            text = str(item or "").strip()
+            if text and text not in out:
+                out.append(text)
+        return out
+    return []
+
+
+def _merge_str_lists(*values: Any) -> list[str]:
+    merged: list[str] = []
+    for value in values:
+        for item in _parse_str_list(value):
+            if item not in merged:
+                merged.append(item)
+    return merged
+
+
+def _normalize_isbn(isbn: str) -> str:
+    return re.sub(r"[^0-9Xx]", "", isbn or "").upper()
+
+
 # Canonical trope (lowercased, as shown in the picker) -> raw tags, also
 # lowercased, that mean the same thing in this library. Imports split one
 # concept across fields and names (e.g. a "Fantasy Romance" genre beside a
@@ -48,10 +89,25 @@ TROPE_COUNT_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 class Database:
-    def __init__(self, db_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        *,
+        global_db: Database | None = None,
+        is_primary: bool = True,
+        user_id: int = 1,
+    ) -> None:
         self.db_path = db_path or settings.db_path
+        self.global_db = global_db
+        self.is_primary = is_primary
+        self.user_id = user_id
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
+
+    @property
+    def central_db(self) -> Database:
+        """The database that owns shared/cross-user tables."""
+        return self.global_db if self.global_db is not None else self
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -128,6 +184,7 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     code_hash TEXT NOT NULL UNIQUE,
                     label TEXT NOT NULL DEFAULT '',
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     used_at TEXT NOT NULL DEFAULT ''
@@ -137,6 +194,7 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     token_hash TEXT NOT NULL UNIQUE,
                     name TEXT NOT NULL DEFAULT 'Paired Device',
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     user_agent TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     last_seen_at TEXT NOT NULL,
@@ -148,6 +206,7 @@ class Database:
 
                 CREATE TABLE IF NOT EXISTS change_requests (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     title TEXT NOT NULL DEFAULT '',
                     description TEXT NOT NULL,
                     page_context TEXT NOT NULL DEFAULT '',
@@ -156,6 +215,15 @@ class Database:
                     thread_link TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'starting',
                     last_reply TEXT NOT NULL DEFAULT '',
+                    reader_summary TEXT NOT NULL DEFAULT '',
+                    technical_details TEXT NOT NULL DEFAULT '',
+                    git_branch TEXT NOT NULL DEFAULT '',
+                    base_sha TEXT NOT NULL DEFAULT '',
+                    commit_sha TEXT NOT NULL DEFAULT '',
+                    files_changed_json TEXT NOT NULL DEFAULT '[]',
+                    diff_stat TEXT NOT NULL DEFAULT '',
+                    git_state TEXT NOT NULL DEFAULT '',
+                    reverted_commit_sha TEXT NOT NULL DEFAULT '',
                     error TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -254,6 +322,113 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_release_alerts_status ON release_alerts(status, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS monitored_series (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    series_key TEXT NOT NULL UNIQUE,
+                    series_name TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    series_id INTEGER,
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    auto_download INTEGER NOT NULL DEFAULT 1,
+                    include_novellas INTEGER NOT NULL DEFAULT 0,
+                    paused INTEGER NOT NULL DEFAULT 0,
+                    last_checked_at TEXT NOT NULL DEFAULT '',
+                    last_check_note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_monitored_series_name ON monitored_series(series_name);
+
+                CREATE TABLE IF NOT EXISTS watchlist_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    norm_key TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    release_date TEXT NOT NULL DEFAULT '',
+                    published_year INTEGER,
+                    series_name TEXT NOT NULL DEFAULT '',
+                    series_position REAL,
+                    series_id INTEGER,
+                    monitored_series_id INTEGER,
+                    notes TEXT NOT NULL DEFAULT '',
+                    auto_download INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'watching',
+                    book_id INTEGER,
+                    last_checked_at TEXT NOT NULL DEFAULT '',
+                    last_check_note TEXT NOT NULL DEFAULT '',
+                    downloaded_at TEXT NOT NULL DEFAULT '',
+                    downloaded_source TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_watchlist_items_status ON watchlist_items(status, release_date ASC);
+                CREATE INDEX IF NOT EXISTS idx_watchlist_items_series ON watchlist_items(monitored_series_id);
+
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL,
+                    is_primary INTEGER NOT NULL DEFAULT 0,
+                    change_requests_require_approval INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS shared_epubs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rel_path TEXT NOT NULL UNIQUE,
+                    norm_key TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    published_year INTEGER,
+                    page_count INTEGER,
+                    genres_json TEXT NOT NULL DEFAULT '[]',
+                    tropes_json TEXT NOT NULL DEFAULT '[]',
+                    series_name TEXT NOT NULL DEFAULT '',
+                    series_position REAL,
+                    series_id INTEGER,
+                    series_total INTEGER,
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    added_by_user_id INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_shared_epubs_norm_key ON shared_epubs(norm_key);
+                CREATE INDEX IF NOT EXISTS idx_shared_epubs_isbn ON shared_epubs(isbn);
+
+                CREATE TABLE IF NOT EXISTS catalog_books (
+                    norm_key TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    published_year INTEGER,
+                    page_count INTEGER,
+                    genres_json TEXT NOT NULL DEFAULT '[]',
+                    tropes_json TEXT NOT NULL DEFAULT '[]',
+                    series_name TEXT NOT NULL DEFAULT '',
+                    series_position REAL,
+                    series_id INTEGER,
+                    series_total INTEGER,
+                    spice_level TEXT NOT NULL DEFAULT '',
+                    vibe TEXT NOT NULL DEFAULT '',
+                    verified INTEGER NOT NULL DEFAULT 0,
+                    source TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_catalog_books_isbn ON catalog_books(isbn);
                 """
             )
             now = _now_iso()
@@ -324,6 +499,47 @@ class Database:
                 conn.execute("ALTER TABLE books ADD COLUMN book_format TEXT NOT NULL DEFAULT ''")
             if "custom_tags_json" not in book_cols:
                 conn.execute("ALTER TABLE books ADD COLUMN custom_tags_json TEXT NOT NULL DEFAULT '[]'")
+            change_req_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(change_requests)").fetchall()
+            }
+            for col_name, col_def in (
+                ("reader_summary", "TEXT NOT NULL DEFAULT ''"),
+                ("technical_details", "TEXT NOT NULL DEFAULT ''"),
+                ("git_branch", "TEXT NOT NULL DEFAULT ''"),
+                ("base_sha", "TEXT NOT NULL DEFAULT ''"),
+                ("commit_sha", "TEXT NOT NULL DEFAULT ''"),
+                ("files_changed_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("diff_stat", "TEXT NOT NULL DEFAULT ''"),
+                ("git_state", "TEXT NOT NULL DEFAULT ''"),
+                ("reverted_commit_sha", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in change_req_cols:
+                    conn.execute(
+                        f"ALTER TABLE change_requests ADD COLUMN {col_name} {col_def}"
+                    )
+            for table_name in ("device_pair_codes", "paired_devices", "change_requests"):
+                existing_cols = {
+                    row["name"]
+                    for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+                }
+                if "user_id" not in existing_cols:
+                    conn.execute(
+                        f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1"
+                    )
+            if self.is_primary:
+                user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                if user_count == 0:
+                    display_name = (settings.reader_name or "").strip() or "Primary Reader"
+                    conn.execute(
+                        """
+                        INSERT INTO users (
+                            slug, display_name, is_primary,
+                            change_requests_require_approval, created_at, updated_at
+                        ) VALUES ('primary', ?, 1, 0, ?, ?)
+                        """,
+                        (display_name, now, now),
+                    )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_books_series_name ON books(series_name)"
             )
@@ -1414,30 +1630,652 @@ class Database:
                 }
             return out
 
-    # ---------- Device Pairing & Sessions ----------
+    # ---------- Users (Multi-User Data Layer) ----------
 
-    def create_pair_code(self, code_hash: str, label: str, expires_at: str) -> dict[str, Any]:
+    @staticmethod
+    def _row_to_user(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "slug": row["slug"],
+            "display_name": row["display_name"],
+            "is_primary": bool(row["is_primary"]),
+            "change_requests_require_approval": bool(
+                row["change_requests_require_approval"]
+            ),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def ensure_primary_user(self) -> dict[str, Any]:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE is_primary = 1 ORDER BY id ASC LIMIT 1"
+            ).fetchone()
+            if row:
+                return self._row_to_user(row)
+            count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if count == 0:
+                now = _now_iso()
+                display_name = (settings.reader_name or "").strip() or "Primary Reader"
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (
+                        slug, display_name, is_primary,
+                        change_requests_require_approval, created_at, updated_at
+                    ) VALUES ('primary', ?, 1, 0, ?, ?)
+                    """,
+                    (display_name, now, now),
+                )
+                row = conn.execute(
+                    "SELECT * FROM users WHERE id = ?", (cur.lastrowid,)
+                ).fetchone()
+                return self._row_to_user(row)
+            row = conn.execute(
+                "SELECT * FROM users ORDER BY is_primary DESC, id ASC LIMIT 1"
+            ).fetchone()
+            return self._row_to_user(row)
+
+    def list_users(self) -> list[dict[str, Any]]:
+        central = self.central_db
+        with central.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM users ORDER BY is_primary DESC, id ASC"
+            ).fetchall()
+            return [self._row_to_user(r) for r in rows]
+
+    def count_users(self) -> int:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
+            return int(row[0]) if row else 0
+
+    def get_user(self, user_id: int) -> dict[str, Any] | None:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE id = ?", (int(user_id),)
+            ).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def get_user_by_slug(self, slug: str) -> dict[str, Any] | None:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE slug = ?", ((slug or "").strip(),)
+            ).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def create_user(
+        self,
+        *,
+        slug: str,
+        display_name: str,
+        is_primary: bool = False,
+        change_requests_require_approval: bool = True,
+    ) -> dict[str, Any]:
+        central = self.central_db
         now = _now_iso()
-        with self.connect() as conn:
+        clean_slug = (slug or "").strip()
+        clean_name = (display_name or "").strip() or clean_slug or "Reader"
+        with central.connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO device_pair_codes (code_hash, label, created_at, expires_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO users (
+                    slug, display_name, is_primary,
+                    change_requests_require_approval, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (code_hash, label.strip(), now, expires_at),
+                (
+                    clean_slug,
+                    clean_name,
+                    1 if is_primary else 0,
+                    1 if change_requests_require_approval else 0,
+                    now,
+                    now,
+                ),
             )
             row = conn.execute(
-                "SELECT id, label, created_at, expires_at, used_at FROM device_pair_codes WHERE id = ?",
+                "SELECT * FROM users WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_user(row)
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        display_name: str | None = None,
+        change_requests_require_approval: bool | None = None,
+    ) -> dict[str, Any] | None:
+        central = self.central_db
+        fields: list[str] = []
+        params: list[Any] = []
+        if display_name is not None:
+            clean_name = display_name.strip()
+            if clean_name:
+                fields.append("display_name = ?")
+                params.append(clean_name)
+        if change_requests_require_approval is not None:
+            fields.append("change_requests_require_approval = ?")
+            params.append(1 if change_requests_require_approval else 0)
+        if not fields:
+            return self.get_user(user_id)
+        fields.append("updated_at = ?")
+        params.append(_now_iso())
+        params.append(int(user_id))
+        with central.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE users SET {', '.join(fields)} WHERE id = ?", params
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT * FROM users WHERE id = ?", (int(user_id),)
+            ).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def delete_user(self, user_id: int) -> bool:
+        central = self.central_db
+        now = _now_iso()
+        with central.connect() as conn:
+            row = conn.execute(
+                "SELECT id, is_primary FROM users WHERE id = ?", (int(user_id),)
+            ).fetchone()
+            if not row or bool(row["is_primary"]):
+                return False
+            conn.execute(
+                """
+                UPDATE paired_devices SET revoked_at = ?
+                WHERE user_id = ? AND revoked_at = ''
+                """,
+                (now, int(user_id)),
+            )
+            conn.execute(
+                "DELETE FROM device_pair_codes WHERE user_id = ? AND used_at = ''",
+                (int(user_id),),
+            )
+            cur = conn.execute("DELETE FROM users WHERE id = ?", (int(user_id),))
+            return cur.rowcount > 0
+
+    # ---------- Shared EPUB Registry ----------
+
+    @staticmethod
+    def _row_to_shared_epub(row: sqlite3.Row) -> dict[str, Any]:
+        rel_path = row["rel_path"] or ""
+        return {
+            "id": int(row["id"]),
+            "rel_path": rel_path,
+            "filename": Path(rel_path).name if rel_path else "",
+            "norm_key": row["norm_key"] or "",
+            "title": row["title"] or "",
+            "author": row["author"] or "",
+            "isbn": row["isbn"] or "",
+            "cover_url": row["cover_url"] or "",
+            "description": row["description"] or "",
+            "published_year": row["published_year"],
+            "page_count": row["page_count"],
+            "genres": _parse_str_list(row["genres_json"]),
+            "tropes": _parse_str_list(row["tropes_json"]),
+            "series_name": row["series_name"] or "",
+            "series_position": row["series_position"],
+            "series_id": row["series_id"],
+            "series_total": row["series_total"],
+            "size_bytes": int(row["size_bytes"] or 0),
+            "added_by_user_id": int(row["added_by_user_id"] or 1),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_shared_epub(self, data: dict[str, Any]) -> dict[str, Any]:
+        central = self.central_db
+        rel_path = str(data.get("rel_path") or "").strip()
+        if not rel_path:
+            raise ValueError("rel_path is required for a shared EPUB.")
+        title = str(data.get("title") or "").strip()
+        author = str(data.get("author") or "").strip()
+        isbn = str(data.get("isbn") or "").strip()
+        cover_url = str(data.get("cover_url") or "").strip()
+        description = str(data.get("description") or "").strip()
+        series_name = str(data.get("series_name") or "").strip()
+        new_genres = _merge_str_lists(data.get("genres"), data.get("genres_json"))
+        new_tropes = _merge_str_lists(data.get("tropes"), data.get("tropes_json"))
+        now = _now_iso()
+
+        with central.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM shared_epubs WHERE rel_path = ?", (rel_path,)
+            ).fetchone()
+            if existing:
+                merged_title = title or existing["title"]
+                merged_author = author or existing["author"]
+                if data.get("norm_key"):
+                    norm_key = str(data["norm_key"]).strip()
+                elif merged_title:
+                    norm_key = normalize_key(merged_title, merged_author)
+                else:
+                    norm_key = existing["norm_key"] or ""
+                merged_genres = _merge_str_lists(existing["genres_json"], new_genres)
+                merged_tropes = _merge_str_lists(existing["tropes_json"], new_tropes)
+                size_val = data.get("size_bytes")
+                if size_val is None or int(size_val or 0) <= 0:
+                    size_val = existing["size_bytes"]
+                conn.execute(
+                    """
+                    UPDATE shared_epubs SET
+                        norm_key = ?,
+                        title = ?,
+                        author = ?,
+                        isbn = ?,
+                        cover_url = ?,
+                        description = ?,
+                        published_year = ?,
+                        page_count = ?,
+                        genres_json = ?,
+                        tropes_json = ?,
+                        series_name = ?,
+                        series_position = ?,
+                        series_id = ?,
+                        series_total = ?,
+                        size_bytes = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        norm_key,
+                        merged_title,
+                        merged_author,
+                        isbn or existing["isbn"],
+                        cover_url or existing["cover_url"],
+                        description or existing["description"],
+                        (
+                            data.get("published_year")
+                            if data.get("published_year") is not None
+                            else existing["published_year"]
+                        ),
+                        (
+                            data.get("page_count")
+                            if data.get("page_count") is not None
+                            else existing["page_count"]
+                        ),
+                        json.dumps(merged_genres),
+                        json.dumps(merged_tropes),
+                        series_name or existing["series_name"],
+                        (
+                            data.get("series_position")
+                            if data.get("series_position") is not None
+                            else existing["series_position"]
+                        ),
+                        (
+                            data.get("series_id")
+                            if data.get("series_id") is not None
+                            else existing["series_id"]
+                        ),
+                        (
+                            data.get("series_total")
+                            if data.get("series_total") is not None
+                            else existing["series_total"]
+                        ),
+                        int(size_val or 0),
+                        now,
+                        existing["id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM shared_epubs WHERE id = ?", (existing["id"],)
+                ).fetchone()
+                return self._row_to_shared_epub(row)
+
+            norm_key = str(data.get("norm_key") or "").strip()
+            if not norm_key and title:
+                norm_key = normalize_key(title, author)
+            size_val = data.get("size_bytes")
+            cur = conn.execute(
+                """
+                INSERT INTO shared_epubs (
+                    rel_path, norm_key, title, author, isbn, cover_url,
+                    description, published_year, page_count,
+                    genres_json, tropes_json, series_name, series_position,
+                    series_id, series_total, size_bytes, added_by_user_id,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rel_path,
+                    norm_key,
+                    title,
+                    author,
+                    isbn,
+                    cover_url,
+                    description,
+                    data.get("published_year"),
+                    data.get("page_count"),
+                    json.dumps(new_genres),
+                    json.dumps(new_tropes),
+                    series_name,
+                    data.get("series_position"),
+                    data.get("series_id"),
+                    data.get("series_total"),
+                    int(size_val or 0),
+                    int(data.get("added_by_user_id") or 1),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM shared_epubs WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_shared_epub(row)
+
+    def list_shared_epubs(self, search: str = "", limit: int = 1000) -> list[dict[str, Any]]:
+        central = self.central_db
+        query = "SELECT * FROM shared_epubs WHERE 1=1"
+        params: list[Any] = []
+        if (search or "").strip():
+            like = f"%{search.strip()}%"
+            query += (
+                " AND (title LIKE ? OR author LIKE ? OR isbn LIKE ? "
+                "OR series_name LIKE ? OR rel_path LIKE ?)"
+            )
+            params.extend([like, like, like, like, like])
+        query += " ORDER BY updated_at DESC, id DESC LIMIT ?"
+        params.append(int(limit))
+        with central.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [self._row_to_shared_epub(r) for r in rows]
+
+    def get_shared_epub(self, shared_id: int) -> dict[str, Any] | None:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM shared_epubs WHERE id = ?", (int(shared_id),)
+            ).fetchone()
+            return self._row_to_shared_epub(row) if row else None
+
+    def find_shared_epub(
+        self,
+        *,
+        rel_path: str = "",
+        title: str = "",
+        author: str = "",
+        isbn: str = "",
+    ) -> dict[str, Any] | None:
+        central = self.central_db
+        with central.connect() as conn:
+            clean_rel = (rel_path or "").strip()
+            if clean_rel:
+                row = conn.execute(
+                    "SELECT * FROM shared_epubs WHERE rel_path = ?", (clean_rel,)
+                ).fetchone()
+                if row:
+                    return self._row_to_shared_epub(row)
+
+            norm_isbn = _normalize_isbn(isbn)
+            if norm_isbn:
+                rows = conn.execute(
+                    "SELECT * FROM shared_epubs WHERE isbn != ''"
+                ).fetchall()
+                for row in rows:
+                    if _normalize_isbn(row["isbn"]) == norm_isbn:
+                        return self._row_to_shared_epub(row)
+
+            if (title or "").strip():
+                norm_key = normalize_key(title, author)
+                row = conn.execute(
+                    "SELECT * FROM shared_epubs WHERE norm_key = ? LIMIT 1",
+                    (norm_key,),
+                ).fetchone()
+                if row:
+                    return self._row_to_shared_epub(row)
+                wanted_title = _normalized_title(title)
+                if wanted_title:
+                    rows = conn.execute(
+                        "SELECT * FROM shared_epubs WHERE title != ''"
+                    ).fetchall()
+                    for row in rows:
+                        if _normalized_title(row["title"]) == wanted_title:
+                            return self._row_to_shared_epub(row)
+        return None
+
+    def delete_shared_epub_by_path(self, rel_path: str) -> bool:
+        central = self.central_db
+        clean_rel = (rel_path or "").strip()
+        if not clean_rel:
+            return False
+        with central.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM shared_epubs WHERE rel_path = ?", (clean_rel,)
+            )
+            return cur.rowcount > 0
+
+    def count_shared_epubs(self) -> int:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM shared_epubs").fetchone()
+            return int(row[0]) if row else 0
+
+    # ---------- Shared Verified Catalog Cache ----------
+
+    @staticmethod
+    def _row_to_catalog_book(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "norm_key": row["norm_key"] or "",
+            "title": row["title"] or "",
+            "author": row["author"] or "",
+            "isbn": row["isbn"] or "",
+            "cover_url": row["cover_url"] or "",
+            "description": row["description"] or "",
+            "published_year": row["published_year"],
+            "page_count": row["page_count"],
+            "genres": _parse_str_list(row["genres_json"]),
+            "tropes": _parse_str_list(row["tropes_json"]),
+            "series_name": row["series_name"] or "",
+            "series_position": row["series_position"],
+            "series_id": row["series_id"],
+            "series_total": row["series_total"],
+            "spice_level": row["spice_level"] or "",
+            "vibe": row["vibe"] or "",
+            "verified": bool(row["verified"]),
+            "source": row["source"] or "",
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_catalog_book(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        central = self.central_db
+        title = str(data.get("title") or "").strip()
+        if not title:
+            return None
+        author = str(data.get("author") or "").strip()
+        norm_key = normalize_key(title, author)
+        new_genres = _merge_str_lists(data.get("genres"), data.get("genres_json"))
+        new_tropes = _merge_str_lists(data.get("tropes"), data.get("tropes_json"))
+        now = _now_iso()
+
+        def _pick_str(old: str, new: Any) -> str:
+            text = str(new or "").strip()
+            return text or (old or "")
+
+        with central.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM catalog_books WHERE norm_key = ?", (norm_key,)
+            ).fetchone()
+            if existing:
+                old_desc = existing["description"] or ""
+                new_desc = str(data.get("description") or "").strip()
+                merged_desc = new_desc if len(new_desc) > len(old_desc) else old_desc
+                merged_genres = _merge_str_lists(existing["genres_json"], new_genres)
+                merged_tropes = _merge_str_lists(existing["tropes_json"], new_tropes)
+                verified = bool(existing["verified"]) or bool(data.get("verified"))
+                conn.execute(
+                    """
+                    UPDATE catalog_books SET
+                        title = ?,
+                        author = ?,
+                        isbn = ?,
+                        cover_url = ?,
+                        description = ?,
+                        published_year = ?,
+                        page_count = ?,
+                        genres_json = ?,
+                        tropes_json = ?,
+                        series_name = ?,
+                        series_position = ?,
+                        series_id = ?,
+                        series_total = ?,
+                        spice_level = ?,
+                        vibe = ?,
+                        verified = ?,
+                        source = ?,
+                        updated_at = ?
+                    WHERE norm_key = ?
+                    """,
+                    (
+                        _pick_str(existing["title"], title),
+                        _pick_str(existing["author"], author),
+                        _pick_str(existing["isbn"], data.get("isbn")),
+                        _pick_str(existing["cover_url"], data.get("cover_url")),
+                        merged_desc,
+                        (
+                            data.get("published_year")
+                            if data.get("published_year") is not None
+                            else existing["published_year"]
+                        ),
+                        (
+                            data.get("page_count")
+                            if data.get("page_count") is not None
+                            else existing["page_count"]
+                        ),
+                        json.dumps(merged_genres),
+                        json.dumps(merged_tropes),
+                        _pick_str(existing["series_name"], data.get("series_name")),
+                        (
+                            data.get("series_position")
+                            if data.get("series_position") is not None
+                            else existing["series_position"]
+                        ),
+                        (
+                            data.get("series_id")
+                            if data.get("series_id") is not None
+                            else existing["series_id"]
+                        ),
+                        (
+                            data.get("series_total")
+                            if data.get("series_total") is not None
+                            else existing["series_total"]
+                        ),
+                        _pick_str(existing["spice_level"], data.get("spice_level")),
+                        _pick_str(existing["vibe"], data.get("vibe")),
+                        1 if verified else 0,
+                        _pick_str(existing["source"], data.get("source")),
+                        now,
+                        norm_key,
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM catalog_books WHERE norm_key = ?", (norm_key,)
+                ).fetchone()
+                return self._row_to_catalog_book(row)
+
+            conn.execute(
+                """
+                INSERT INTO catalog_books (
+                    norm_key, title, author, isbn, cover_url, description,
+                    published_year, page_count, genres_json, tropes_json,
+                    series_name, series_position, series_id, series_total,
+                    spice_level, vibe, verified, source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    norm_key,
+                    title,
+                    author,
+                    str(data.get("isbn") or "").strip(),
+                    str(data.get("cover_url") or "").strip(),
+                    str(data.get("description") or "").strip(),
+                    data.get("published_year"),
+                    data.get("page_count"),
+                    json.dumps(new_genres),
+                    json.dumps(new_tropes),
+                    str(data.get("series_name") or "").strip(),
+                    data.get("series_position"),
+                    data.get("series_id"),
+                    data.get("series_total"),
+                    str(data.get("spice_level") or "").strip(),
+                    str(data.get("vibe") or "").strip(),
+                    1 if data.get("verified") else 0,
+                    str(data.get("source") or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM catalog_books WHERE norm_key = ?", (norm_key,)
+            ).fetchone()
+            return self._row_to_catalog_book(row) if row else None
+
+    def get_catalog_book(
+        self, title: str, author: str = "", isbn: str = ""
+    ) -> dict[str, Any] | None:
+        central = self.central_db
+        with central.connect() as conn:
+            if (title or "").strip():
+                norm_key = normalize_key(title, author)
+                row = conn.execute(
+                    "SELECT * FROM catalog_books WHERE norm_key = ?", (norm_key,)
+                ).fetchone()
+                if row:
+                    return self._row_to_catalog_book(row)
+            norm_isbn = _normalize_isbn(isbn)
+            if norm_isbn:
+                rows = conn.execute(
+                    "SELECT * FROM catalog_books WHERE isbn != ''"
+                ).fetchall()
+                for row in rows:
+                    if _normalize_isbn(row["isbn"]) == norm_isbn:
+                        return self._row_to_catalog_book(row)
+            if (title or "").strip():
+                wanted_title = _normalized_title(title)
+                if wanted_title:
+                    rows = conn.execute(
+                        "SELECT * FROM catalog_books WHERE title != ''"
+                    ).fetchall()
+                    for row in rows:
+                        if _normalized_title(row["title"]) == wanted_title:
+                            return self._row_to_catalog_book(row)
+        return None
+
+    def count_catalog_books(self) -> int:
+        central = self.central_db
+        with central.connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM catalog_books").fetchone()
+            return int(row[0]) if row else 0
+
+    # ---------- Device Pairing & Sessions ----------
+
+    def create_pair_code(
+        self, code_hash: str, label: str, expires_at: str, user_id: int = 1
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.central_db.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO device_pair_codes (code_hash, label, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (code_hash, label.strip(), int(user_id or 1), now, expires_at),
+            )
+            row = conn.execute(
+                "SELECT id, label, user_id, created_at, expires_at, used_at FROM device_pair_codes WHERE id = ?",
                 (cur.lastrowid,),
             ).fetchone()
             return dict(row)
 
     def consume_pair_code(self, code_hash: str, now_iso: str | None = None) -> dict[str, Any] | None:
         now = now_iso or _now_iso()
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, label, created_at, expires_at, used_at
+                SELECT id, label, user_id, created_at, expires_at, used_at
                 FROM device_pair_codes
                 WHERE code_hash = ? AND used_at = '' AND expires_at > ?
                 """,
@@ -1455,20 +2293,22 @@ class Database:
 
     def list_active_pair_codes(self, now_iso: str | None = None) -> list[dict[str, Any]]:
         now = now_iso or _now_iso()
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, label, created_at, expires_at
-                FROM device_pair_codes
-                WHERE used_at = '' AND expires_at > ?
-                ORDER BY created_at DESC
+                SELECT c.id, c.label, c.user_id, c.created_at, c.expires_at,
+                       COALESCE(u.display_name, '') AS user_name
+                FROM device_pair_codes c
+                LEFT JOIN users u ON u.id = c.user_id
+                WHERE c.used_at = '' AND c.expires_at > ?
+                ORDER BY c.created_at DESC
                 """,
                 (now,),
             ).fetchall()
             return [dict(r) for r in rows]
 
     def revoke_pair_code(self, code_id: int) -> bool:
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             cur = conn.execute(
                 "DELETE FROM device_pair_codes WHERE id = ? AND used_at = ''",
                 (code_id,),
@@ -1481,20 +2321,29 @@ class Database:
         name: str,
         user_agent: str,
         expires_at: str,
+        user_id: int = 1,
     ) -> dict[str, Any]:
         now = _now_iso()
         clean_name = name.strip() or "Paired Device"
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO paired_devices (token_hash, name, user_agent, created_at, last_seen_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO paired_devices (token_hash, name, user_id, user_agent, created_at, last_seen_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (token_hash, clean_name, user_agent[:240], now, now, expires_at),
+                (
+                    token_hash,
+                    clean_name,
+                    int(user_id or 1),
+                    user_agent[:240],
+                    now,
+                    now,
+                    expires_at,
+                ),
             )
             row = conn.execute(
                 """
-                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
+                SELECT id, name, user_id, user_agent, created_at, last_seen_at, expires_at
                 FROM paired_devices WHERE id = ?
                 """,
                 (cur.lastrowid,),
@@ -1507,10 +2356,10 @@ class Database:
         now_iso: str | None = None,
     ) -> dict[str, Any] | None:
         now = now_iso or _now_iso()
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
+                SELECT id, name, user_id, user_agent, created_at, last_seen_at, expires_at
                 FROM paired_devices
                 WHERE token_hash = ? AND revoked_at = '' AND expires_at > ?
                 """,
@@ -1525,7 +2374,7 @@ class Database:
         user_agent: str = "",
     ) -> None:
         now = _now_iso()
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             if user_agent:
                 conn.execute(
                     """
@@ -1545,23 +2394,34 @@ class Database:
                     (now, expires_at, device_id),
                 )
 
-    def list_paired_devices(self, now_iso: str | None = None) -> list[dict[str, Any]]:
+    def list_paired_devices(
+        self,
+        user_id: int | None = None,
+        now_iso: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if isinstance(user_id, str) and now_iso is None:
+            now_iso, user_id = user_id, None
         now = now_iso or _now_iso()
-        with self.connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, name, user_agent, created_at, last_seen_at, expires_at
-                FROM paired_devices
-                WHERE revoked_at = '' AND expires_at > ?
-                ORDER BY last_seen_at DESC
-                """,
-                (now,),
-            ).fetchall()
+        query = """
+            SELECT d.id, d.name, d.user_id, d.user_agent, d.created_at,
+                   d.last_seen_at, d.expires_at,
+                   COALESCE(u.display_name, '') AS user_name
+            FROM paired_devices d
+            LEFT JOIN users u ON u.id = d.user_id
+            WHERE d.revoked_at = '' AND d.expires_at > ?
+        """
+        params: list[Any] = [now]
+        if user_id is not None:
+            query += " AND d.user_id = ?"
+            params.append(int(user_id))
+        query += " ORDER BY d.last_seen_at DESC"
+        with self.central_db.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
             return [dict(r) for r in rows]
 
     def revoke_paired_device(self, device_id: int) -> bool:
         now = _now_iso()
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             cur = conn.execute(
                 "UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at = ''",
                 (now, device_id),
@@ -1680,6 +2540,32 @@ class Database:
 
     # ---------- Change Requests (T3 Code) ----------
 
+    @staticmethod
+    def _row_to_change_request(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        raw_files = item.pop("files_changed_json", "[]")
+        try:
+            parsed_files = json.loads(raw_files or "[]")
+            if not isinstance(parsed_files, list):
+                parsed_files = []
+        except json.JSONDecodeError:
+            parsed_files = []
+        item["files_changed"] = [str(f) for f in parsed_files if str(f).strip()]
+        for key in (
+            "reader_summary",
+            "technical_details",
+            "git_branch",
+            "base_sha",
+            "commit_sha",
+            "diff_stat",
+            "git_state",
+            "reverted_commit_sha",
+        ):
+            item.setdefault(key, "")
+        item.setdefault("user_id", 1)
+        item.setdefault("user_name", "")
+        return item
+
     def create_change_request(
         self,
         *,
@@ -1691,20 +2577,35 @@ class Database:
         thread_link: str = "",
         status: str = "starting",
         last_reply: str = "",
+        reader_summary: str = "",
+        technical_details: str = "",
+        git_branch: str = "",
+        base_sha: str = "",
+        commit_sha: str = "",
+        files_changed: list[str] | None = None,
+        diff_stat: str = "",
+        git_state: str = "",
+        reverted_commit_sha: str = "",
         error: str = "",
+        user_id: int = 1,
     ) -> dict[str, Any]:
         now = _now_iso()
-        with self.connect() as conn:
+        files_json = json.dumps([str(f) for f in (files_changed or []) if str(f).strip()])
+        with self.central_db.connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO change_requests (
-                    title, description, page_context, requested_by,
-                    thread_id, thread_link, status, last_reply, error,
+                    user_id, title, description, page_context, requested_by,
+                    thread_id, thread_link, status, last_reply,
+                    reader_summary, technical_details,
+                    git_branch, base_sha, commit_sha, files_changed_json,
+                    diff_stat, git_state, reverted_commit_sha, error,
                     created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    int(user_id or 1),
                     title.strip(),
                     description.strip(),
                     page_context.strip(),
@@ -1713,32 +2614,65 @@ class Database:
                     thread_link.strip(),
                     status.strip() or "starting",
                     last_reply.strip(),
+                    reader_summary.strip(),
+                    technical_details.strip(),
+                    git_branch.strip(),
+                    base_sha.strip(),
+                    commit_sha.strip(),
+                    files_json,
+                    diff_stat.strip(),
+                    git_state.strip(),
+                    reverted_commit_sha.strip(),
                     error.strip(),
                     now,
                     now,
                 ),
             )
             row = conn.execute(
-                "SELECT * FROM change_requests WHERE id = ?",
+                """
+                SELECT cr.*, COALESCE(u.display_name, '') AS user_name
+                FROM change_requests cr
+                LEFT JOIN users u ON u.id = cr.user_id
+                WHERE cr.id = ?
+                """,
                 (cur.lastrowid,),
             ).fetchone()
-            return dict(row)
+            return self._row_to_change_request(row)
+
+    def delete_change_request(self, request_id: int) -> None:
+        with self.central_db.connect() as conn:
+            conn.execute("DELETE FROM change_requests WHERE id = ?", (request_id,))
 
     def get_change_request(self, request_id: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             row = conn.execute(
-                "SELECT * FROM change_requests WHERE id = ?",
+                """
+                SELECT cr.*, COALESCE(u.display_name, '') AS user_name
+                FROM change_requests cr
+                LEFT JOIN users u ON u.id = cr.user_id
+                WHERE cr.id = ?
+                """,
                 (request_id,),
             ).fetchone()
-            return dict(row) if row else None
+            return self._row_to_change_request(row) if row else None
 
-    def list_change_requests(self, limit: int = 20) -> list[dict[str, Any]]:
-        with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM change_requests ORDER BY id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-            return [dict(r) for r in rows]
+    def list_change_requests(
+        self, limit: int = 20, user_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        query = """
+            SELECT cr.*, COALESCE(u.display_name, '') AS user_name
+            FROM change_requests cr
+            LEFT JOIN users u ON u.id = cr.user_id
+        """
+        params: list[Any] = []
+        if user_id is not None:
+            query += " WHERE cr.user_id = ?"
+            params.append(int(user_id))
+        query += " ORDER BY cr.id DESC LIMIT ?"
+        params.append(int(limit))
+        with self.central_db.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [self._row_to_change_request(r) for r in rows]
 
     def update_change_request(
         self,
@@ -1749,6 +2683,15 @@ class Database:
         thread_link: str | None = None,
         status: str | None = None,
         last_reply: str | None = None,
+        reader_summary: str | None = None,
+        technical_details: str | None = None,
+        git_branch: str | None = None,
+        base_sha: str | None = None,
+        commit_sha: str | None = None,
+        files_changed: list[str] | None = None,
+        diff_stat: str | None = None,
+        git_state: str | None = None,
+        reverted_commit_sha: str | None = None,
         error: str | None = None,
     ) -> dict[str, Any] | None:
         fields: dict[str, Any] = {}
@@ -1762,6 +2705,26 @@ class Database:
             fields["status"] = status.strip()
         if last_reply is not None:
             fields["last_reply"] = last_reply.strip()
+        if reader_summary is not None:
+            fields["reader_summary"] = reader_summary.strip()
+        if technical_details is not None:
+            fields["technical_details"] = technical_details.strip()
+        if git_branch is not None:
+            fields["git_branch"] = git_branch.strip()
+        if base_sha is not None:
+            fields["base_sha"] = base_sha.strip()
+        if commit_sha is not None:
+            fields["commit_sha"] = commit_sha.strip()
+        if files_changed is not None:
+            fields["files_changed_json"] = json.dumps(
+                [str(f) for f in files_changed if str(f).strip()]
+            )
+        if diff_stat is not None:
+            fields["diff_stat"] = diff_stat.strip()
+        if git_state is not None:
+            fields["git_state"] = git_state.strip()
+        if reverted_commit_sha is not None:
+            fields["reverted_commit_sha"] = reverted_commit_sha.strip()
         if error is not None:
             fields["error"] = error.strip()
         if not fields:
@@ -1769,13 +2732,18 @@ class Database:
         fields["updated_at"] = _now_iso()
         cols = ", ".join(f"{k} = ?" for k in fields)
         vals = list(fields.values()) + [request_id]
-        with self.connect() as conn:
+        with self.central_db.connect() as conn:
             conn.execute(f"UPDATE change_requests SET {cols} WHERE id = ?", vals)
             row = conn.execute(
-                "SELECT * FROM change_requests WHERE id = ?",
+                """
+                SELECT cr.*, COALESCE(u.display_name, '') AS user_name
+                FROM change_requests cr
+                LEFT JOIN users u ON u.id = cr.user_id
+                WHERE cr.id = ?
+                """,
                 (request_id,),
             ).fetchone()
-            return dict(row) if row else None
+            return self._row_to_change_request(row) if row else None
 
     @staticmethod
     def _row_to_recommendation_job(row: sqlite3.Row) -> dict[str, Any]:
@@ -2182,19 +3150,554 @@ class Database:
                     updated += 1
             return updated
 
+    # ---------- Watch List & Monitored Series ----------
+
+    @staticmethod
+    def _row_to_monitored_series(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "series_key": row["series_key"],
+            "series_name": row["series_name"],
+            "author": row["author"],
+            "series_id": row["series_id"],
+            "cover_url": row["cover_url"],
+            "auto_download": bool(row["auto_download"]),
+            "include_novellas": bool(row["include_novellas"]),
+            "paused": bool(row["paused"]),
+            "last_checked_at": row["last_checked_at"],
+            "last_check_note": row["last_check_note"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    @staticmethod
+    def _row_to_watchlist_item(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "author": row["author"],
+            "isbn": row["isbn"],
+            "cover_url": row["cover_url"],
+            "release_date": row["release_date"],
+            "published_year": row["published_year"],
+            "series_name": row["series_name"],
+            "series_position": row["series_position"],
+            "series_id": row["series_id"],
+            "monitored_series_id": row["monitored_series_id"],
+            "notes": row["notes"],
+            "auto_download": bool(row["auto_download"]),
+            "status": row["status"],
+            "book_id": row["book_id"],
+            "last_checked_at": row["last_checked_at"],
+            "last_check_note": row["last_check_note"],
+            "downloaded_at": row["downloaded_at"],
+            "downloaded_source": row["downloaded_source"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_monitored_series(self, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """Insert or update a monitored series. Returns (record, created)."""
+        series_name = (data.get("series_name") or "").strip()
+        series_key = (data.get("series_key") or "").strip().lower()
+        series_id = data.get("series_id")
+        now = _now_iso()
+
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM monitored_series WHERE series_key = ?", (series_key,)
+            ).fetchone()
+            if not existing and series_id is not None:
+                existing = conn.execute(
+                    "SELECT * FROM monitored_series WHERE series_id = ?", (int(series_id),)
+                ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE monitored_series SET
+                        series_name = COALESCE(NULLIF(?, ''), series_name),
+                        author = COALESCE(NULLIF(?, ''), author),
+                        series_id = COALESCE(?, series_id),
+                        cover_url = COALESCE(NULLIF(?, ''), cover_url),
+                        auto_download = ?,
+                        include_novellas = ?,
+                        paused = 0,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        series_name,
+                        (data.get("author") or "").strip(),
+                        int(series_id) if series_id is not None else None,
+                        (data.get("cover_url") or "").strip(),
+                        1 if data.get("auto_download", True) else 0,
+                        1 if data.get("include_novellas", False) else 0,
+                        now,
+                        existing["id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM monitored_series WHERE id = ?", (existing["id"],)
+                ).fetchone()
+                return self._row_to_monitored_series(row), False
+
+            cur = conn.execute(
+                """
+                INSERT INTO monitored_series (
+                    series_key, series_name, author, series_id, cover_url,
+                    auto_download, include_novellas, paused,
+                    last_checked_at, last_check_note, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', '', ?, ?)
+                """,
+                (
+                    series_key,
+                    series_name,
+                    (data.get("author") or "").strip(),
+                    int(series_id) if series_id is not None else None,
+                    (data.get("cover_url") or "").strip(),
+                    1 if data.get("auto_download", True) else 0,
+                    1 if data.get("include_novellas", False) else 0,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM monitored_series WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_monitored_series(row), True
+
+    def list_monitored_series(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM monitored_series
+                ORDER BY paused ASC, LOWER(series_name) ASC
+                """
+            ).fetchall()
+            return [self._row_to_monitored_series(r) for r in rows]
+
+    def get_monitored_series(self, series_row_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM monitored_series WHERE id = ?", (series_row_id,)
+            ).fetchone()
+            return self._row_to_monitored_series(row) if row else None
+
+    def find_monitored_series(
+        self, series_key: str = "", series_id: int | None = None
+    ) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            if series_id is not None:
+                row = conn.execute(
+                    "SELECT * FROM monitored_series WHERE series_id = ?", (int(series_id),)
+                ).fetchone()
+                if row:
+                    return self._row_to_monitored_series(row)
+            key = (series_key or "").strip().lower()
+            if key:
+                row = conn.execute(
+                    "SELECT * FROM monitored_series WHERE series_key = ?", (key,)
+                ).fetchone()
+                if row:
+                    return self._row_to_monitored_series(row)
+            return None
+
+    def update_monitored_series(
+        self, series_row_id: int, patch: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        fields: list[str] = []
+        params: list[Any] = []
+        for col in ("series_name", "author", "cover_url", "last_checked_at", "last_check_note"):
+            if col in patch and patch[col] is not None:
+                fields.append(f"{col} = ?")
+                params.append(str(patch[col]).strip())
+        if "series_id" in patch and patch["series_id"] is not None:
+            fields.append("series_id = ?")
+            params.append(int(patch["series_id"]))
+        for bcol in ("auto_download", "include_novellas", "paused"):
+            if bcol in patch and patch[bcol] is not None:
+                fields.append(f"{bcol} = ?")
+                params.append(1 if patch[bcol] else 0)
+        if not fields:
+            return self.get_monitored_series(series_row_id)
+        fields.append("updated_at = ?")
+        params.append(_now_iso())
+        params.append(series_row_id)
+        with self.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE monitored_series SET {', '.join(fields)} WHERE id = ?",
+                params,
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT * FROM monitored_series WHERE id = ?", (series_row_id,)
+            ).fetchone()
+            return self._row_to_monitored_series(row) if row else None
+
+    def delete_monitored_series(self, series_row_id: int) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM monitored_series WHERE id = ?", (series_row_id,)
+            )
+            if cur.rowcount == 0:
+                return False
+            # Clean up auto-added items that haven't been downloaded yet; unlink downloaded ones
+            conn.execute(
+                """
+                DELETE FROM watchlist_items
+                WHERE monitored_series_id = ? AND status IN ('watching', 'paused', 'dismissed')
+                """,
+                (series_row_id,),
+            )
+            conn.execute(
+                """
+                UPDATE watchlist_items SET monitored_series_id = NULL
+                WHERE monitored_series_id = ?
+                """,
+                (series_row_id,),
+            )
+            return True
+
+    def upsert_watchlist_item(
+        self,
+        data: dict[str, Any],
+        *,
+        revive_dismissed: bool = True,
+    ) -> tuple[dict[str, Any], bool]:
+        """Insert or update a watched book. Returns (item, created)."""
+        title = (data.get("title") or "").strip()
+        author = (data.get("author") or "").strip()
+        norm_key = normalize_key(title, author)
+        now = _now_iso()
+
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM watchlist_items WHERE norm_key = ?", (norm_key,)
+            ).fetchone()
+            if not existing and title:
+                existing = conn.execute(
+                    "SELECT * FROM watchlist_items WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) AND (? = '' OR LOWER(TRIM(author)) = LOWER(TRIM(?))) LIMIT 1",
+                    (title, author, author),
+                ).fetchone()
+
+            if existing:
+                if existing["status"] == "dismissed" and not revive_dismissed:
+                    return self._row_to_watchlist_item(existing), False
+                next_status = existing["status"]
+                if existing["status"] == "dismissed" and revive_dismissed:
+                    next_status = "watching"
+                if data.get("status"):
+                    next_status = str(data["status"])
+
+                auto_dl = (
+                    1 if data["auto_download"] else 0
+                    if "auto_download" in data and data["auto_download"] is not None
+                    else existing["auto_download"]
+                )
+                conn.execute(
+                    """
+                    UPDATE watchlist_items SET
+                        title = COALESCE(NULLIF(?, ''), title),
+                        author = COALESCE(NULLIF(?, ''), author),
+                        isbn = COALESCE(NULLIF(?, ''), isbn),
+                        cover_url = COALESCE(NULLIF(?, ''), cover_url),
+                        release_date = COALESCE(NULLIF(?, ''), release_date),
+                        published_year = COALESCE(?, published_year),
+                        series_name = COALESCE(NULLIF(?, ''), series_name),
+                        series_position = COALESCE(?, series_position),
+                        series_id = COALESCE(?, series_id),
+                        monitored_series_id = COALESCE(?, monitored_series_id),
+                        notes = COALESCE(NULLIF(?, ''), notes),
+                        auto_download = ?,
+                        status = ?,
+                        book_id = COALESCE(?, book_id),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        title,
+                        author,
+                        (data.get("isbn") or "").strip(),
+                        (data.get("cover_url") or "").strip(),
+                        (data.get("release_date") or "").strip(),
+                        data.get("published_year"),
+                        (data.get("series_name") or "").strip(),
+                        data.get("series_position"),
+                        data.get("series_id"),
+                        data.get("monitored_series_id"),
+                        (data.get("notes") or "").strip(),
+                        auto_dl,
+                        next_status,
+                        data.get("book_id"),
+                        now,
+                        existing["id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM watchlist_items WHERE id = ?", (existing["id"],)
+                ).fetchone()
+                return self._row_to_watchlist_item(row), False
+
+            cur = conn.execute(
+                """
+                INSERT INTO watchlist_items (
+                    norm_key, title, author, isbn, cover_url,
+                    release_date, published_year, series_name, series_position,
+                    series_id, monitored_series_id, notes, auto_download,
+                    status, book_id, last_checked_at, last_check_note,
+                    downloaded_at, downloaded_source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
+                """,
+                (
+                    norm_key,
+                    title,
+                    author,
+                    (data.get("isbn") or "").strip(),
+                    (data.get("cover_url") or "").strip(),
+                    (data.get("release_date") or "").strip(),
+                    data.get("published_year"),
+                    (data.get("series_name") or "").strip(),
+                    data.get("series_position"),
+                    data.get("series_id"),
+                    data.get("monitored_series_id"),
+                    (data.get("notes") or "").strip(),
+                    1 if data.get("auto_download", True) else 0,
+                    data.get("status") or "watching",
+                    data.get("book_id"),
+                    (data.get("last_check_note") or "").strip(),
+                    (data.get("downloaded_at") or "").strip(),
+                    (data.get("downloaded_source") or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM watchlist_items WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_watchlist_item(row), True
+
+    def list_watchlist_items(self, include_dismissed: bool = False) -> list[dict[str, Any]]:
+        query = "SELECT * FROM watchlist_items"
+        if not include_dismissed:
+            query += " WHERE status != 'dismissed'"
+        query += (
+            " ORDER BY CASE status WHEN 'watching' THEN 0 WHEN 'paused' THEN 1 "
+            "WHEN 'downloaded' THEN 2 ELSE 3 END, "
+            "CASE WHEN release_date = '' THEN 1 ELSE 0 END, "
+            "release_date ASC, created_at DESC"
+        )
+        with self.connect() as conn:
+            rows = conn.execute(query).fetchall()
+            return [self._row_to_watchlist_item(r) for r in rows]
+
+    def get_watchlist_item(self, item_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM watchlist_items WHERE id = ?", (item_id,)
+            ).fetchone()
+            return self._row_to_watchlist_item(row) if row else None
+
+    def find_watchlist_item_by_title_author(
+        self, title: str, author: str = ""
+    ) -> dict[str, Any] | None:
+        nk = normalize_key(title, author)
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM watchlist_items WHERE norm_key = ? AND status != 'dismissed'",
+                (nk,),
+            ).fetchone()
+            if row:
+                return self._row_to_watchlist_item(row)
+            if title.strip():
+                row = conn.execute(
+                    "SELECT * FROM watchlist_items WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) AND status != 'dismissed' LIMIT 1",
+                    (title,),
+                ).fetchone()
+                if row:
+                    return self._row_to_watchlist_item(row)
+            return None
+
+    def update_watchlist_item(
+        self, item_id: int, patch: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        fields: list[str] = []
+        params: list[Any] = []
+        for col in (
+            "title",
+            "author",
+            "isbn",
+            "cover_url",
+            "release_date",
+            "series_name",
+            "notes",
+            "status",
+            "last_checked_at",
+            "last_check_note",
+            "downloaded_at",
+            "downloaded_source",
+        ):
+            if col in patch and patch[col] is not None:
+                fields.append(f"{col} = ?")
+                params.append(str(patch[col]).strip())
+        for icol in ("published_year", "series_id", "monitored_series_id", "book_id"):
+            if icol in patch:
+                fields.append(f"{icol} = ?")
+                params.append(int(patch[icol]) if patch[icol] is not None else None)
+        if "series_position" in patch:
+            pos = patch["series_position"]
+            fields.append("series_position = ?")
+            params.append(float(pos) if pos is not None and float(pos) > 0 else None)
+        if "auto_download" in patch and patch["auto_download"] is not None:
+            fields.append("auto_download = ?")
+            params.append(1 if patch["auto_download"] else 0)
+        if not fields:
+            return self.get_watchlist_item(item_id)
+        fields.append("updated_at = ?")
+        params.append(_now_iso())
+        params.append(item_id)
+        with self.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE watchlist_items SET {', '.join(fields)} WHERE id = ?",
+                params,
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT * FROM watchlist_items WHERE id = ?", (item_id,)
+            ).fetchone()
+            return self._row_to_watchlist_item(row) if row else None
+
+    def delete_watchlist_item(self, item_id: int, *, soft_if_monitored: bool = True) -> bool:
+        """Delete a watched book; soft-dismiss active series-tracked items so scans don't re-add them."""
+        now = _now_iso()
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, monitored_series_id, status FROM watchlist_items WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            if not row:
+                return False
+            if soft_if_monitored and row["monitored_series_id"] is not None and row["status"] in ("watching", "paused"):
+                conn.execute(
+                    "UPDATE watchlist_items SET status = 'dismissed', updated_at = ? WHERE id = ?",
+                    (now, item_id),
+                )
+                return True
+            cur = conn.execute("DELETE FROM watchlist_items WHERE id = ?", (item_id,))
+            return cur.rowcount > 0
+
+    def reconcile_watchlist_with_library(self) -> int:
+        """Mark active watched items as downloaded if their book already has a saved EPUB in the library."""
+        now = _now_iso()
+        with self.connect() as conn:
+            books = conn.execute(
+                "SELECT id, title, author, norm_key, epub_path, epub_saved_at FROM books"
+            ).fetchall()
+            by_id = {b["id"]: b for b in books}
+            by_key = {b["norm_key"]: b for b in books}
+            by_title: dict[str, sqlite3.Row] = {}
+            for b in books:
+                nt = re.sub(r"[^a-z0-9]+", " ", (b["title"] or "").lower()).strip()
+                if nt and nt not in by_title:
+                    by_title[nt] = b
+
+            items = conn.execute(
+                "SELECT * FROM watchlist_items WHERE status IN ('watching', 'paused')"
+            ).fetchall()
+            updated = 0
+            for item in items:
+                matched = by_id.get(item["book_id"]) if item["book_id"] else None
+                if not matched:
+                    matched = by_key.get(item["norm_key"])
+                if not matched:
+                    nt = re.sub(r"[^a-z0-9]+", " ", (item["title"] or "").lower()).strip()
+                    cand = by_title.get(nt) if nt else None
+                    if cand:
+                        # Only accept title-only match if author is blank or shares at least one token
+                        ia = set(re.findall(r"[a-z]+", (item["author"] or "").lower()))
+                        ca = set(re.findall(r"[a-z]+", (cand["author"] or "").lower()))
+                        if not ia or not ca or (ia & ca):
+                            matched = cand
+                if not matched:
+                    continue
+                if (matched["epub_path"] or "").strip():
+                    conn.execute(
+                        """
+                        UPDATE watchlist_items SET
+                            status = 'downloaded',
+                            book_id = ?,
+                            downloaded_at = CASE WHEN downloaded_at = '' THEN ? ELSE downloaded_at END,
+                            last_check_note = CASE WHEN last_check_note = '' THEN 'Already in library with EPUB' ELSE last_check_note END,
+                            updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (matched["id"], matched["epub_saved_at"] or now, now, item["id"]),
+                    )
+                    updated += 1
+                elif not item["book_id"]:
+                    conn.execute(
+                        "UPDATE watchlist_items SET book_id = ?, updated_at = ? WHERE id = ?",
+                        (matched["id"], now, item["id"]),
+                    )
+            return updated
+
+
+USER_SCOPED_SETTING_KEYS = frozenset(
+    {
+        "reader_name",
+        "gift_note",
+        "gift_note_from",
+        "christmas_greeting_enabled",
+        "show_random_clipping",
+        "kindle_email",
+        "amazon_domain",
+    }
+)
+
+
+def _parse_bool_setting(raw: Any) -> bool:
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
 
 def get_effective_setting(db: Database, key: str) -> Any:
-    """Return UI override if set and non-empty, else fallback to env settings."""
-    overrides = db.get_settings_overrides()
-    if key in overrides and overrides[key] != "":
+    """Return the effective setting for this reader's database.
+
+    Reader-personal keys resolve from the reader DB first, then fall back to
+    primary .env defaults (primary reader) or neutral per-reader defaults
+    (secondary readers) so one reader never inherits another's personal data.
+    Technical/global keys resolve from the central DB overrides and .env.
+    """
+    if key in USER_SCOPED_SETTING_KEYS:
+        overrides = db.get_settings_overrides()
+        if key in overrides and str(overrides[key]) != "":
+            raw = overrides[key]
+            if key in ("christmas_greeting_enabled", "show_random_clipping"):
+                return _parse_bool_setting(raw)
+            return raw
+        if db.is_primary:
+            return getattr(settings, key, "")
+        if key == "reader_name":
+            user = db.central_db.get_user(db.user_id)
+            return (user or {}).get("display_name") or ""
+        if key in ("gift_note", "gift_note_from", "kindle_email"):
+            return ""
+        if key in ("christmas_greeting_enabled", "show_random_clipping"):
+            return True
+        if key == "amazon_domain":
+            return "amazon.com"
+        return ""
+
+    overrides = db.central_db.get_settings_overrides()
+    if key in overrides and str(overrides[key]) != "":
         raw = overrides[key]
         default_val = getattr(settings, key, "")
         if isinstance(default_val, bool):
-            return raw.lower() in ("1", "true", "yes", "on")
+            return _parse_bool_setting(raw)
         if isinstance(default_val, int):
             try:
                 return int(raw)
-            except ValueError:
+            except (TypeError, ValueError):
                 return default_val
         return raw
     return getattr(settings, key, "")

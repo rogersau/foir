@@ -34,6 +34,12 @@ import {
   syncLastAppliedHash,
 } from "./app";
 import { loadTropeCounts } from "./discover";
+import {
+  loadSharedEpubs,
+  sharedEpubPillCount,
+  sharedEpubsLoaded,
+} from "./shared";
+import { loadWatchlist, watchlistPillCount } from "./watchlist";
 
 export type ShelfName = ValidShelf;
 
@@ -121,6 +127,8 @@ export const effectiveShelfCounts = computed<ShelfCounts>(() => {
       local["currently-reading"] ?? (stats ? Number(stats.currently_reading) : null),
     dnf: local.dnf ?? (stats ? Number(stats.dnf_or_dismissed) : null),
     downloaded: local.downloaded ?? null,
+    shared: sharedEpubPillCount.value,
+    watchlist: watchlistPillCount.value,
   };
 });
 
@@ -132,6 +140,8 @@ function countBooksByShelf(allBooks: readonly Book[]): Record<ValidShelf, number
     "currently-reading": 0,
     dnf: 0,
     downloaded: 0,
+    shared: sharedEpubPillCount.value ?? 0,
+    watchlist: watchlistPillCount.value ?? 0,
   };
   for (const book of allBooks) {
     if (book.shelf === "to-read") counts["to-read"] += 1;
@@ -265,6 +275,63 @@ export async function loadShelves(): Promise<Book[]> {
   const search = searchQuery.value.trim();
   booksLoading.value = true;
 
+  // Lazily prime the Shared Library pill count whenever the shelves tab loads.
+  if (currentShelf.value !== "shared" && !sharedEpubsLoaded.value) {
+    void loadSharedEpubs({ quiet: true });
+  }
+
+  if (currentShelf.value === "shared") {
+    try {
+      await Promise.all([
+        loadSharedEpubs(),
+        apiClient.series
+          .list("all")
+          .then((ov) => {
+            if (Array.isArray(ov)) seriesOverview.value = ov;
+          })
+          .catch(() => {}),
+        apiClient.books
+          .list({ shelf: "currently-reading", sort: "recent" })
+          .then((reading) => {
+            if (Array.isArray(reading)) currentlyReadingBooks.value = reading;
+          })
+          .catch(() => {}),
+      ]);
+      if (shelfCounts.value.downloaded === undefined) {
+        void syncAllShelfCounts();
+      }
+      return books.value;
+    } finally {
+      booksLoading.value = false;
+    }
+  }
+
+  if (currentShelf.value === "watchlist") {
+    try {
+      await Promise.all([
+        loadWatchlist(),
+        apiClient.series
+          .list("all")
+          .then((ov) => {
+            if (Array.isArray(ov)) seriesOverview.value = ov;
+          })
+          .catch(() => {}),
+        apiClient.books
+          .list({ shelf: "currently-reading", sort: "recent" })
+          .then((reading) => {
+            if (Array.isArray(reading)) currentlyReadingBooks.value = reading;
+          })
+          .catch(() => {}),
+      ]);
+      if (shelfCounts.value.downloaded === undefined) {
+        void syncAllShelfCounts();
+      }
+      return books.value;
+    } finally {
+      booksLoading.value = false;
+    }
+  }
+
   try {
     const [shelfBooks, overview, reading, tags] = await Promise.all([
       apiClient.books.list({
@@ -280,6 +347,7 @@ export async function loadShelves(): Promise<Book[]> {
         .catch(() => [] as Book[]),
       apiClient.books.tags().catch(() => [] as BookTagCount[]),
     ]);
+    void loadWatchlist();
 
     books.value = Array.isArray(shelfBooks) ? shelfBooks : [];
     seriesOverview.value = Array.isArray(overview) ? overview : [];

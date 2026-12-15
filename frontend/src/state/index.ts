@@ -27,11 +27,14 @@ import {
   resumeActiveRecommendationJob,
 } from "./discover";
 import { ensureSwipeDeckLoaded } from "./swipe";
+import { loadWatchlist } from "./watchlist";
 
 export * from "./app";
 export * from "./shelves";
 export * from "./discover";
 export * from "./swipe";
+export * from "./shared";
+export * from "./watchlist";
 
 /**
  * Wire the default tab loaders used by the legacy app:
@@ -94,6 +97,7 @@ export function initStateLayer(opts: InitStateLayerOptions = {}): () => void {
   void loadSettings();
   void refreshHeaderStats();
   void loadReleaseAlerts();
+  void loadWatchlist();
   void resumeActiveRecommendationJob();
 
   return () => {

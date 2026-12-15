@@ -28,8 +28,10 @@ import {
   releaseLoading,
   releaseRadarModalOpen,
   releaseUnreadCount,
+  switchTab,
 } from "../../state/app";
 import { loadShelves } from "../../state/shelves";
+import { addToWatchlist, findWatchedItem } from "../../state/watchlist";
 
 type ReleaseAlertWithSnippet = ReleaseAlert & {
   description?: string | null;
@@ -117,6 +119,7 @@ export function ReleaseRadarModal() {
   const checking = releaseChecking.value;
 
   const [tbrPendingId, setTbrPendingId] = useState<number | null>(null);
+  const [watchPendingId, setWatchPendingId] = useState<number | null>(null);
   const [dismissPendingId, setDismissPendingId] = useState<number | null>(null);
 
   useEscapeToClose(open, closeReleaseRadarModal);
@@ -143,6 +146,26 @@ export function ReleaseRadarModal() {
       }
     } finally {
       setTbrPendingId(null);
+    }
+  }
+
+  async function handleWatchAlert(alert: ReleaseAlert): Promise<void> {
+    if (watchPendingId !== null) return;
+    setWatchPendingId(alert.id);
+    try {
+      await addToWatchlist({
+        title: alert.title,
+        author: alert.author || "",
+        isbn: alert.isbn || "",
+        cover_url: alert.cover_url || "",
+        release_date: alert.release_date || "",
+        published_year: alert.published_year ?? null,
+        series_name: alert.series_name || "",
+        series_position: alert.series_position ?? null,
+        auto_download: true,
+      });
+    } finally {
+      setWatchPendingId(null);
     }
   }
 
@@ -202,15 +225,27 @@ export function ReleaseRadarModal() {
           <span class="small muted" id="release-radar-last-checked">
             {formatLastChecked(releaseLastCheckedAt.value)}
           </span>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            id="release-radar-check-btn"
-            disabled={checking}
-            onClick={() => void checkReleases()}
-          >
-            {checking ? "Scanning…" : "↻ Check Now"}
-          </button>
+          <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onClick={() => {
+                closeReleaseRadarModal();
+                switchTab("shelves", { shelf: "watchlist" });
+              }}
+            >
+              ◎ Watch List →
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              id="release-radar-check-btn"
+              disabled={checking}
+              onClick={() => void checkReleases()}
+            >
+              {checking ? "Scanning…" : "↻ Check Now"}
+            </button>
+          </div>
         </div>
 
         <div id="release-radar-list" class="release-radar-list">
@@ -229,6 +264,10 @@ export function ReleaseRadarModal() {
             const isSeries = alert.alert_type === "series_next";
             const typeLabel = isSeries ? "Next in Series" : "New Author Release";
             const adding = tbrPendingId === alert.id;
+            const watchingNow = watchPendingId === alert.id;
+            const alreadyWatched = Boolean(
+              findWatchedItem(alert.title, alert.author || ""),
+            );
             const dismissing = dismissPendingId === alert.id;
             const snippet = alertSnippet(alert);
             const published = isAlertPublished(alert);
@@ -310,6 +349,23 @@ export function ReleaseRadarModal() {
                       </>
                     ) : (
                       <>
+                        <button
+                          type="button"
+                          class={
+                            alreadyWatched
+                              ? "btn btn-secondary btn-sm"
+                              : "btn btn-primary btn-sm"
+                          }
+                          disabled={alreadyWatched || watchingNow}
+                          title="Auto-download EPUB as soon as this book comes out"
+                          onClick={() => void handleWatchAlert(alert)}
+                        >
+                          {alreadyWatched
+                            ? "✓ Watching"
+                            : watchingNow
+                              ? "Watching…"
+                              : "◎ Watch & Auto-DL"}
+                        </button>
                         {addTbrBtn}
                         {dismissBtn}
                       </>

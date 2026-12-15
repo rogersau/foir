@@ -39,6 +39,8 @@ import type {
 } from "../api/types";
 import BookCover, { cachedCoverUrl, cleanAuthorDisplay } from "../components/BookCover";
 import EpubGrabPanel from "../components/EpubGrabPanel";
+import SharedLibraryPanel from "../components/SharedLibraryPanel";
+import WatchlistPanel from "../components/WatchlistPanel";
 import { FORMAT_LABELS } from "../lib/constants";
 import { formatSeriesPos, formatSpiceBadge, formatTearsBadge } from "../lib/format";
 import { syncSlidingIndicator } from "../lib/slidingIndicator";
@@ -80,6 +82,13 @@ import {
   toggleSeriesExpanded,
   updateBookInState,
 } from "../state/shelves";
+import {
+  addToWatchlist,
+  findMonitoredSeries,
+  findWatchedItem,
+  monitorSeries,
+  unmonitorSeries,
+} from "../state/watchlist";
 
 /* ------------------------------------------------------------------ */
 /* Constants (kept in sync with index.html / app.js)                    */
@@ -93,6 +102,8 @@ const SHELF_FILTERS: ReadonlyArray<{ shelf: ValidShelf; label: string }> = [
   { shelf: "currently-reading", label: "Reading" },
   { shelf: "dnf", label: "DNF / Skip" },
   { shelf: "downloaded", label: "↓ Downloaded" },
+  { shelf: "shared", label: "✦ Shared Library" },
+  { shelf: "watchlist", label: "◎ Watch List" },
 ];
 
 /** Legacy `#shelf-sort` options. */
@@ -1076,11 +1087,15 @@ function MissingSeriesBookRow({
   seriesId,
 }: MissingSeriesBookCardProps) {
   const [adding, setAdding] = useState(false);
+  const [watchingBusy, setWatchingBusy] = useState(false);
+
+  const watchedItem = findWatchedItem(book.title, book.author || "");
+  const isWatched = Boolean(watchedItem);
 
   const pos = formatSeriesPos(book.position) || "Book";
   const novella = isSeriesNovella(book);
   const meta = [
-    book.published_year || "",
+    book.release_date || book.published_year || "",
     book.page_count ? `${book.page_count.toLocaleString()} pp` : "",
     book.upcoming ? "Upcoming" : "",
   ]
@@ -1094,6 +1109,26 @@ function MissingSeriesBookRow({
       await addMissingSeriesBookToTbr(book, seriesName, seriesId);
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleWatch = async (): Promise<void> => {
+    if (watchingBusy || isWatched) return;
+    setWatchingBusy(true);
+    try {
+      await addToWatchlist({
+        title: book.title,
+        author: book.author || "",
+        cover_url: book.cover_url || "",
+        release_date: book.release_date || "",
+        published_year: book.published_year ?? null,
+        series_name: seriesName,
+        series_position: book.position ?? null,
+        series_id: seriesId,
+        auto_download: true,
+      });
+    } finally {
+      setWatchingBusy(false);
     }
   };
 
@@ -1121,7 +1156,22 @@ function MissingSeriesBookRow({
       </div>
       <div class="series-ledger-actions">
         {book.upcoming ? (
-          tbrButton
+          <Fragment>
+            <button
+              type="button"
+              class={
+                isWatched
+                  ? "btn btn-secondary btn-sm"
+                  : "btn btn-primary btn-sm"
+              }
+              disabled={watchingBusy || isWatched}
+              title="Watch and auto-download EPUB once released"
+              onClick={() => void handleWatch()}
+            >
+              {isWatched ? "✓ Watching" : watchingBusy ? "Watching…" : "◎ Watch"}
+            </button>
+            {tbrButton}
+          </Fragment>
         ) : (
           <EpubGrabPanel
             compact
@@ -1228,11 +1278,42 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
   const hasCatalog = Boolean(cache || (overview && overview.has_catalog));
 
   const [artBusy, setArtBusy] = useState(false);
+  const [monitorBusy, setMonitorBusy] = useState(false);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [addingNext, setAddingNext] = useState(false);
   const [missingOpen, setMissingOpen] = useState(false);
   const [hideNovellas, setHideNovellas] = useState(true);
   const autoCatalogRef = useRef(false);
+
+  const monitoredRecord = findMonitoredSeries(group.series_name, seriesId);
+  const isMonitored = monitoredRecord
+    ? !monitoredRecord.paused
+    : Boolean(overview?.is_monitored);
+  const monitoredId = monitoredRecord?.id ?? overview?.monitored_series_id ?? null;
+
+  const handleToggleMonitor = async (): Promise<void> => {
+    if (monitorBusy) return;
+    setMonitorBusy(true);
+    try {
+      if (isMonitored && monitoredId !== null) {
+        await unmonitorSeries(monitoredId);
+      } else {
+        const firstCover = group.books.find((b) => b.cover_url)?.cover_url || "";
+        await monitorSeries({
+          series_name: group.series_name,
+          author:
+            (overview && overview.author) ||
+            group.books.find((b) => b.author)?.author ||
+            "",
+          series_id: seriesId,
+          cover_url: firstCover,
+          auto_download: true,
+        });
+      }
+    } finally {
+      setMonitorBusy(false);
+    }
+  };
 
   const novellaCount = missingBooks.filter((book) => isSeriesNovella(book)).length;
   const mainMissingCount = missingBooks.length - novellaCount;
@@ -1324,6 +1405,17 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
       </span>,
     );
   }
+  if (isMonitored) {
+    pills.push(
+      <span
+        key="monitored"
+        class="mini-pill series-monitored-pill"
+        title="Monitoring this series for upcoming releases (auto-downloads when out)"
+      >
+        ● Monitoring
+      </span>,
+    );
+  }
 
   const bannerUrl = overview && overview.banner_url ? overview.banner_url : "";
   const nextPos = nextBook ? formatSeriesPos(nextBook.position) : "";
@@ -1367,19 +1459,45 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
         >
           <img class="series-banner-img" src={bannerUrl} alt="" loading="lazy" />
           <div class="series-banner-scrim" />
-          <button
-            type="button"
-            class={artBusy ? "series-art-btn is-busy" : "series-art-btn"}
-            data-series-name={group.series_name}
-            title="Regenerate series banner artwork"
-            disabled={artBusy}
-            onClick={(event) => {
-              event.stopPropagation();
-              void handleArt();
-            }}
-          >
-            {artBusy ? "Drawing…" : "↻ Art"}
-          </button>
+          <div class="series-banner-top-actions">
+            <button
+              type="button"
+              class={
+                isMonitored
+                  ? "series-art-btn series-monitor-btn is-monitored"
+                  : "series-art-btn series-monitor-btn"
+              }
+              title={
+                isMonitored
+                  ? "Series is monitored — click to stop monitoring"
+                  : "Monitor this series and auto-download upcoming books when released"
+              }
+              disabled={monitorBusy}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleToggleMonitor();
+              }}
+            >
+              {monitorBusy
+                ? "Saving…"
+                : isMonitored
+                  ? "● Monitoring"
+                  : "◎ Monitor"}
+            </button>
+            <button
+              type="button"
+              class={artBusy ? "series-art-btn is-busy" : "series-art-btn"}
+              data-series-name={group.series_name}
+              title="Regenerate series banner artwork"
+              disabled={artBusy}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleArt();
+              }}
+            >
+              {artBusy ? "Drawing…" : "↻ Art"}
+            </button>
+          </div>
           <div class="series-banner-content">
             <div class="series-header-info">{seriesHeaderInfo}</div>
             <span class="series-expand-cue" aria-hidden="true">
@@ -1408,6 +1526,30 @@ function SeriesGroup({ group, searchActive }: SeriesGroupProps) {
         >
           <div class="series-covers-fan">{fanCovers}</div>
           <div class="series-header-info">{seriesHeaderInfo}</div>
+          <button
+            type="button"
+            class={
+              isMonitored
+                ? "series-art-btn series-art-btn-light series-monitor-btn is-monitored"
+                : "series-art-btn series-art-btn-light series-monitor-btn"
+            }
+            title={
+              isMonitored
+                ? "Series is monitored — click to stop monitoring"
+                : "Monitor this series and auto-download upcoming books when released"
+            }
+            disabled={monitorBusy}
+            onClick={(event) => {
+              event.stopPropagation();
+              void handleToggleMonitor();
+            }}
+          >
+            {monitorBusy
+              ? "Saving…"
+              : isMonitored
+                ? "● Monitoring"
+                : "◎ Monitor"}
+          </button>
           <button
             type="button"
             class={
@@ -1752,8 +1894,15 @@ export function ShelvesView() {
 
   const organizeRunning = detectRunning || illustrateBusy || enrichRunning;
 
+  const isWatchlistShelf = shelf === "watchlist";
+  const isSharedShelf = shelf === "shared";
   const { groups, standalone } = buildSeriesGroups(allBooks, seriesOverview.value);
-  const showGrouped = grouped && allBooks.length > 0 && groups.length > 0;
+  const showGrouped =
+    !isWatchlistShelf &&
+    !isSharedShelf &&
+    grouped &&
+    allBooks.length > 0 &&
+    groups.length > 0;
 
   const syncFilterFades = (): void => {
     const el = filtersRef.current;
@@ -2021,7 +2170,11 @@ export function ShelvesView() {
 
   let listBody: ComponentChildren = null;
 
-  if (!allBooks.length) {
+  if (isWatchlistShelf) {
+    listBody = <WatchlistPanel search={search} />;
+  } else if (isSharedShelf) {
+    listBody = <SharedLibraryPanel search={search} />;
+  } else if (!allBooks.length) {
     // Legacy leaves the grid empty until the first fetch resolves.
     listBody = loading ? null : (
       <div class="card">
@@ -2267,52 +2420,62 @@ export function ShelvesView() {
         </div>
 
         <div class="shelf-toolbar-controls">
-          <select
-            id="shelf-sort"
-            class="shelf-control-select"
-            aria-label="Sort books"
-            value={sort}
-            onChange={(event) => setShelfSort(event.currentTarget.value)}
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <select
-            id="shelf-format-filter"
-            class="shelf-control-select"
-            aria-label="Filter by format"
-            value={format}
-            onChange={(event) => setShelfFormat(event.currentTarget.value)}
-          >
-            {FORMAT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            class={grouped ? "series-view-toggle is-active" : "series-view-toggle"}
-            id="group-series-toggle"
-            aria-pressed={grouped ? "true" : "false"}
-            title="Group books by series in reading order"
-            onClick={() => {
-              toggleGroupBySeries();
-            }}
-          >
-            <span class="series-view-toggle-icon" aria-hidden="true">
-              ◫
-            </span>
-            <span>Group Series</span>
-          </button>
+          {!isWatchlistShelf && !isSharedShelf ? (
+            <Fragment>
+              <select
+                id="shelf-sort"
+                class="shelf-control-select"
+                aria-label="Sort books"
+                value={sort}
+                onChange={(event) => setShelfSort(event.currentTarget.value)}
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                id="shelf-format-filter"
+                class="shelf-control-select"
+                aria-label="Filter by format"
+                value={format}
+                onChange={(event) => setShelfFormat(event.currentTarget.value)}
+              >
+                {FORMAT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                class={grouped ? "series-view-toggle is-active" : "series-view-toggle"}
+                id="group-series-toggle"
+                aria-pressed={grouped ? "true" : "false"}
+                title="Group books by series in reading order"
+                onClick={() => {
+                  toggleGroupBySeries();
+                }}
+              >
+                <span class="series-view-toggle-icon" aria-hidden="true">
+                  ◫
+                </span>
+                <span>Group Series</span>
+              </button>
+            </Fragment>
+          ) : null}
           <input
             type="search"
             id="shelf-search"
             class="search-input"
-            placeholder="Search title, author, series, notes, tags..."
+            placeholder={
+              isWatchlistShelf
+                ? "Filter watched books & monitored series..."
+                : isSharedShelf
+                  ? "Search shared EPUBs by title, author, series, filename..."
+                  : "Search title, author, series, notes, tags..."
+            }
             value={searchDraft}
             onInput={(event) => handleSearchInput(event.currentTarget.value)}
           />
@@ -2321,7 +2484,11 @@ export function ShelvesView() {
 
       <div
         id="shelf-tag-filters"
-        class={tags.length ? "shelf-tag-filters" : "shelf-tag-filters hidden"}
+        class={
+          !isWatchlistShelf && !isSharedShelf && tags.length
+            ? "shelf-tag-filters"
+            : "shelf-tag-filters hidden"
+        }
       >
         {tags.length ? (
           <Fragment>
@@ -2359,7 +2526,18 @@ export function ShelvesView() {
         ) : null}
       </div>
 
-      <div id="shelves-list" class={showGrouped ? "shelves-grouped-root" : "shelf-grid"}>
+      <div
+        id="shelves-list"
+        class={
+          isWatchlistShelf
+            ? "shelves-watchlist-root"
+            : isSharedShelf
+              ? "shelves-shared-root"
+              : showGrouped
+                ? "shelves-grouped-root"
+                : "shelf-grid"
+        }
+      >
         {listBody}
       </div>
     </section>

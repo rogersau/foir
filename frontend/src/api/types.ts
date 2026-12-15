@@ -21,7 +21,15 @@ export type ApiPaths = paths;
 /* ------------------------------------------------------------------ */
 
 export type Shelf = "read" | "to-read" | "currently-reading" | "dnf" | "dismissed";
-export type VisibleShelf = "all" | "to-read" | "read" | "currently-reading" | "dnf" | "downloaded";
+export type VisibleShelf =
+  | "all"
+  | "to-read"
+  | "read"
+  | "currently-reading"
+  | "dnf"
+  | "downloaded"
+  | "shared"
+  | "watchlist";
 export type ValidShelf = VisibleShelf;
 export type ValidTab = "swipe" | "discover" | "shelves" | "profile" | "settings";
 export type BookFormat = "" | "kindle" | "physical" | "audiobook" | "library";
@@ -208,6 +216,39 @@ export interface ClippingResponse {
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared library                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface SharedEpub {
+  id: number;
+  rel_path: string;
+  filename: string;
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  description: string;
+  published_year: number | null;
+  page_count: number | null;
+  genres: string[];
+  tropes: string[];
+  series_name: string;
+  series_position: number | null;
+  series_id: number | null;
+  series_total: number | null;
+  size_bytes: number;
+  in_my_library: boolean;
+  my_book_id: number | null;
+  my_shelf: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SharedEpubAddInput {
+  shelf?: Shelf;
+}
+
+/* ------------------------------------------------------------------ */
 /* Series                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -263,6 +304,8 @@ export interface SeriesOverviewItem {
   missing_books: SeriesMissingBook[];
   next_book: SeriesNextBook | null;
   has_catalog: boolean;
+  is_monitored?: boolean;
+  monitored_series_id?: number | null;
 }
 
 export interface SeriesCatalogResponse {
@@ -510,6 +553,7 @@ export interface CatalogSearchHit {
   title: string;
   author: string;
   isbn: string;
+  release_date?: string;
   published_year: number | null;
   page_count: number | null;
   cover_url: string;
@@ -518,6 +562,9 @@ export interface CatalogSearchHit {
   library_book_id?: number;
   library_shelf?: Shelf;
   has_epub?: boolean;
+  in_watchlist?: boolean;
+  watchlist_id?: number | null;
+  watchlist_status?: WatchlistItemStatus | null;
 }
 
 /**
@@ -611,6 +658,14 @@ export interface KindleSendResult {
 }
 
 export type KindleUploadResult = KindleSendResult;
+
+/** Response from `POST /api/shared-epubs/{id}/send-to-kindle`. */
+export interface SendToKindleResponse {
+  status: string;
+  to: string;
+  filename: string;
+  message: string;
+}
 
 /* ------------------------------------------------------------------ */
 /* Imports                                                              */
@@ -783,6 +838,8 @@ export interface ReaderSettings {
   show_random_clipping: boolean;
   kindle_email: string;
   amazon_domain: string;
+  smtp_from_email?: string;
+  current_user?: UserSummary;
 }
 
 /** Full admin settings payload from `/api/admin/settings`. */
@@ -854,12 +911,49 @@ export interface AdminAuthResponse {
 }
 
 /* ------------------------------------------------------------------ */
-/* Auth & devices                                                       */
+/* Auth, readers & devices                                              */
 /* ------------------------------------------------------------------ */
+
+export interface UserSummary {
+  id: number;
+  slug: string;
+  display_name: string;
+  is_primary: boolean;
+  change_requests_require_approval: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AdminUser extends UserSummary {
+  book_count: number;
+  device_count: number;
+  pending_wish_count: number;
+  kindle_email_set: boolean;
+  kindle_email: string;
+  gift_note: string;
+  gift_note_from: string;
+}
+
+export interface AdminUserCreate {
+  display_name: string;
+  slug?: string;
+  gift_note?: string;
+  gift_note_from?: string;
+  change_requests_require_approval?: boolean;
+}
+
+export interface AdminUserUpdate {
+  display_name?: string | null;
+  gift_note?: string | null;
+  gift_note_from?: string | null;
+  change_requests_require_approval?: boolean | null;
+}
 
 export interface PairedDevice {
   id: number;
   name: string;
+  user_id?: number;
+  user_name?: string;
   user_agent: string;
   created_at: string;
   last_seen_at: string;
@@ -869,6 +963,8 @@ export interface PairedDevice {
 export interface PairCode {
   id: number;
   label: string;
+  user_id?: number;
+  user_name?: string;
   created_at: string;
   expires_at: string;
 }
@@ -882,6 +978,7 @@ export interface PairCodeResponse extends PairCode {
 export interface PairCodeCreateInput {
   label?: string;
   ttl_minutes?: number | null;
+  user_id?: number;
 }
 
 export interface PairRedeemInput {
@@ -894,6 +991,7 @@ export interface AuthStatusResponse {
   authenticated: boolean;
   via: string;
   device: PairedDevice | null;
+  user?: UserSummary | null;
   session_days: number;
 }
 
@@ -909,6 +1007,7 @@ export interface AuthDevicesResponse {
 export interface PairResponse {
   ok: boolean;
   device: PairedDevice;
+  user?: UserSummary | null;
   session_days: number;
 }
 
@@ -960,6 +1059,159 @@ export interface AddReleaseToTbrResponse {
 }
 
 /* ------------------------------------------------------------------ */
+/* Watch List & Monitored Series                                        */
+/* ------------------------------------------------------------------ */
+
+export type WatchlistItemStatus = "watching" | "paused" | "downloaded" | "dismissed";
+
+export interface WatchlistItem {
+  id: number;
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  release_date: string;
+  published_year: number | null;
+  series_name: string;
+  series_position: number | null;
+  series_id: number | null;
+  monitored_series_id: number | null;
+  notes: string;
+  auto_download: boolean;
+  status: WatchlistItemStatus;
+  book_id: number | null;
+  last_checked_at: string;
+  last_check_note: string;
+  downloaded_at: string;
+  downloaded_source: string;
+  is_released: boolean;
+  timing_label: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WatchlistItemCreate {
+  title: string;
+  author?: string;
+  isbn?: string;
+  cover_url?: string;
+  release_date?: string;
+  published_year?: number | null;
+  series_name?: string;
+  series_position?: number | null;
+  series_id?: number | null;
+  notes?: string;
+  auto_download?: boolean;
+}
+
+export interface WatchlistItemUpdate {
+  title?: string | null;
+  author?: string | null;
+  isbn?: string | null;
+  cover_url?: string | null;
+  release_date?: string | null;
+  published_year?: number | null;
+  series_name?: string | null;
+  series_position?: number | null;
+  notes?: string | null;
+  auto_download?: boolean | null;
+  status?: "watching" | "paused" | null;
+}
+
+export interface MonitoredSeries {
+  id: number;
+  series_key: string;
+  series_name: string;
+  author: string;
+  series_id: number | null;
+  cover_url: string;
+  banner_url: string;
+  auto_download: boolean;
+  include_novellas: boolean;
+  paused: boolean;
+  tracked_count: number;
+  downloaded_count: number;
+  last_checked_at: string;
+  last_check_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MonitoredSeriesCreate {
+  series_name: string;
+  author?: string;
+  series_id?: number | null;
+  cover_url?: string;
+  auto_download?: boolean;
+  include_novellas?: boolean;
+}
+
+export interface MonitoredSeriesUpdate {
+  auto_download?: boolean | null;
+  include_novellas?: boolean | null;
+  paused?: boolean | null;
+}
+
+export interface WatchlistOverview {
+  items: WatchlistItem[];
+  monitored_series: MonitoredSeries[];
+  watching_count: number;
+  downloaded_count: number;
+  monitored_series_count: number;
+  last_checked_at: string;
+  auto_download_configured: boolean;
+}
+
+export interface WatchlistCheckResponse {
+  checked_series: number;
+  new_series_books: number;
+  checked_books: number;
+  downloaded: number;
+  downloaded_titles: string[];
+  last_checked_at: string;
+  overview: WatchlistOverview;
+}
+
+export interface WatchlistAddSeriesResponse {
+  series: MonitoredSeries;
+  added_books: number;
+  overview: WatchlistOverview;
+}
+
+export interface WatchlistDownloadNowResponse {
+  downloaded: boolean;
+  already_owned?: boolean;
+  item: WatchlistItem;
+  book_id?: number;
+  source?: string;
+  filename?: string;
+  detail?: string;
+}
+
+export interface WatchlistSearchHit {
+  title: string;
+  author: string;
+  isbn: string;
+  release_date: string;
+  published_year: number | null;
+  page_count: number | null;
+  cover_url: string;
+  description: string;
+  genres: string[];
+  series_name: string;
+  series_position: number | null;
+  series_id: number | null;
+  in_watchlist: boolean;
+  watchlist_id: number | null;
+  watchlist_status: WatchlistItemStatus | null;
+  library_book_id: number | null;
+  library_shelf: Shelf | null;
+  has_epub: boolean;
+  is_released: boolean;
+  timing_label: string;
+}
+
+/* ------------------------------------------------------------------ */
 /* Change requests (T3 Code)                                            */
 /* ------------------------------------------------------------------ */
 
@@ -970,6 +1222,8 @@ export type ChangeRequestState =
   | "starting"
   | "running"
   | "waiting"
+  | "pending_approval"
+  | "declined"
   | "completed"
   | "failed"
   | "cancelled"
@@ -981,13 +1235,48 @@ export interface ChangeRequest {
   description: string;
   page_context: string;
   requested_by: string;
+  user_id?: number;
+  user_name?: string;
   thread_id: string;
   thread_link: string;
   status: ChangeRequestState | string;
   last_reply: string;
+  reader_summary?: string;
+  git_state?: string;
   error: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdminChangeRequest extends ChangeRequest {
+  reader_summary: string;
+  technical_details: string;
+  git_branch: string;
+  commit_sha: string;
+  files_changed: string[];
+  diff_stat: string;
+  git_state: string;
+  reverted_commit_sha: string;
+}
+
+export interface ChangeRequestDiff {
+  request_id: number;
+  git_branch: string;
+  commit_sha: string;
+  subject: string;
+  files_changed: string[];
+  diff_stat: string;
+  diff: string;
+  truncated: boolean;
+  in_main: boolean;
+}
+
+export interface ChangeRequestGitActionResponse {
+  ok: boolean;
+  action: string;
+  message: string;
+  redeploying: boolean;
+  request: AdminChangeRequest;
 }
 
 /** Response from `/api/change-requests/status` (T3 Code bridge health). */
@@ -995,9 +1284,11 @@ export interface ChangeRequestStatus {
   configured: boolean;
   reachable: boolean;
   detail: string;
+  requires_approval?: boolean;
   project?: string;
   provider?: string;
   model?: string;
+  wishes_branch?: string;
 }
 
 /** Backwards-friendly alias for the bridge-health response. */
@@ -1011,6 +1302,10 @@ export interface ChangeRequestCreateInput {
 
 export interface ChangeRequestFollowUpInput {
   message: string;
+}
+
+export interface ChangeRequestDeclineInput {
+  reason?: string;
 }
 
 /* ------------------------------------------------------------------ */

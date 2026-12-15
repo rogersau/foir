@@ -47,6 +47,7 @@ def generate_pair_code(
     *,
     label: str = "",
     ttl_minutes: int | None = None,
+    user_id: int = 1,
 ) -> dict[str, Any]:
     """Create a single-use pairing code and persist only its SHA-256 hash."""
     ttl = ttl_minutes if ttl_minutes is not None else max(1, settings.pair_code_ttl_minutes)
@@ -57,6 +58,7 @@ def generate_pair_code(
         code_hash=hash_secret(raw),
         label=label,
         expires_at=expires_at,
+        user_id=user_id,
     )
     return {
         "id": record["id"],
@@ -64,6 +66,7 @@ def generate_pair_code(
         "label": record["label"],
         "expires_at": record["expires_at"],
         "ttl_minutes": ttl,
+        "user_id": record.get("user_id", user_id),
     }
 
 
@@ -86,11 +89,13 @@ def redeem_pair_code(
     session_days = max(1, settings.device_session_days)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=session_days)).isoformat()
     final_name = device_name.strip() or consumed.get("label") or _guess_device_name(user_agent)
+    user_id = int(consumed.get("user_id") or 1)
     device = db.create_paired_device(
         token_hash=hash_secret(raw_token),
         name=final_name,
         user_agent=user_agent,
         expires_at=expires_at,
+        user_id=user_id,
     )
     return device, raw_token
 

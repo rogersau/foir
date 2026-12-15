@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime
 import random
 from typing import Any
@@ -436,15 +437,26 @@ def schedule_swipe_pool_topup(db: Database) -> None:
     _pool_topup_task = loop.create_task(_run())
 
 
-async def swipe_pool_scheduler_loop(db: Database) -> None:
+async def swipe_pool_scheduler_loop(
+    db_or_provider: Database | Callable[[], list[Database]],
+) -> None:
     """Background loop that warms the swipe pile shortly after startup and every 6 hours."""
     try:
         await asyncio.sleep(3.0)
         while True:
             try:
-                await refresh_swipe_pool(db)
+                dbs = (
+                    db_or_provider()
+                    if callable(db_or_provider)
+                    else [db_or_provider]
+                )
             except Exception:
-                pass
+                dbs = []
+            for user_db in dbs:
+                try:
+                    await refresh_swipe_pool(user_db)
+                except Exception:
+                    pass
             await asyncio.sleep(SWIPE_POOL_REFRESH_SECONDS)
     except asyncio.CancelledError:
         return

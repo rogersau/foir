@@ -16,8 +16,12 @@
 import type {
   AddReleaseToTbrResponse,
   AdminAuthResponse,
+  AdminChangeRequest,
   AdminSettings,
   AdminStatus,
+  AdminUser,
+  AdminUserCreate,
+  AdminUserUpdate,
   AuthDevicesResponse,
   AuthStatusResponse,
   Book,
@@ -28,7 +32,9 @@ import type {
   CatalogSearchHit,
   ChangeRequest,
   ChangeRequestCreateInput,
+  ChangeRequestDiff,
   ChangeRequestFollowUpInput,
+  ChangeRequestGitActionResponse,
   ChangeRequestStatus,
   Clipping,
   ClippingResponse,
@@ -44,6 +50,9 @@ import type {
   KindleSendResult,
   KindleUploadResult,
   MarkSeenResponse,
+  MonitoredSeries,
+  MonitoredSeriesCreate,
+  MonitoredSeriesUpdate,
   OkResponse,
   PairCodeCreateInput,
   PairCodeResponse,
@@ -66,11 +75,14 @@ import type {
   SavedMood,
   SavedMoodInput,
   SendToKindleRequest,
+  SendToKindleResponse,
   SeriesArtBatchResponse,
   SeriesArtResponse,
   SeriesCatalogResponse,
   SeriesOverviewItem,
   SettingsUpdate,
+  SharedEpub,
+  Shelf,
   SourceInfo,
   SourceOption,
   SwipeDeckRequest,
@@ -81,6 +93,14 @@ import type {
   TasteProfilePreferences,
   TasteProfileResponse,
   TropeCounts,
+  WatchlistAddSeriesResponse,
+  WatchlistCheckResponse,
+  WatchlistDownloadNowResponse,
+  WatchlistItem,
+  WatchlistItemCreate,
+  WatchlistItemUpdate,
+  WatchlistOverview,
+  WatchlistSearchHit,
   WordStatsResponse,
   ZlibCliStatus,
 } from "./types";
@@ -828,6 +848,100 @@ export const apiClient = {
     },
   },
 
+  watchlist: {
+    get(): Promise<WatchlistOverview> {
+      return api<WatchlistOverview>("/api/watchlist");
+    },
+
+    search(query: string, limit = 8): Promise<WatchlistSearchHit[]> {
+      return api<WatchlistSearchHit[]>(
+        `/api/watchlist/search${buildQuery({ q: query, limit })}`,
+      );
+    },
+
+    addItem(payload: WatchlistItemCreate): Promise<WatchlistItem> {
+      return api<WatchlistItem>("/api/watchlist/items", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateItem(itemId: number, payload: WatchlistItemUpdate): Promise<WatchlistItem> {
+      return api<WatchlistItem>(
+        `/api/watchlist/items/${encodeURIComponent(String(itemId))}`,
+        { method: "PATCH", body: payload },
+      );
+    },
+
+    removeItem(itemId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/watchlist/items/${encodeURIComponent(String(itemId))}`,
+        { method: "DELETE" },
+      );
+    },
+
+    downloadNow(itemId: number): Promise<WatchlistDownloadNowResponse> {
+      return api<WatchlistDownloadNowResponse>(
+        `/api/watchlist/items/${encodeURIComponent(String(itemId))}/download`,
+        { method: "POST" },
+      );
+    },
+
+    addSeries(payload: MonitoredSeriesCreate): Promise<WatchlistAddSeriesResponse> {
+      return api<WatchlistAddSeriesResponse>("/api/watchlist/series", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateSeries(
+      seriesRowId: number,
+      payload: MonitoredSeriesUpdate,
+    ): Promise<MonitoredSeries> {
+      return api<MonitoredSeries>(
+        `/api/watchlist/series/${encodeURIComponent(String(seriesRowId))}`,
+        { method: "PATCH", body: payload },
+      );
+    },
+
+    removeSeries(seriesRowId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/watchlist/series/${encodeURIComponent(String(seriesRowId))}`,
+        { method: "DELETE" },
+      );
+    },
+
+    checkNow(): Promise<WatchlistCheckResponse> {
+      return api<WatchlistCheckResponse>("/api/watchlist/check", {
+        method: "POST",
+      });
+    },
+  },
+
+  sharedEpubs: {
+    list(search = ""): Promise<SharedEpub[]> {
+      return api<SharedEpub[]>(`/api/shared-epubs${buildQuery({ search })}`);
+    },
+
+    add(sharedId: number, shelf: Shelf = "to-read"): Promise<Book> {
+      return api<Book>(
+        `/api/shared-epubs/${encodeURIComponent(String(sharedId))}/add`,
+        { method: "POST", body: { shelf } },
+      );
+    },
+
+    sendToKindle(sharedId: number): Promise<SendToKindleResponse> {
+      return api<SendToKindleResponse>(
+        `/api/shared-epubs/${encodeURIComponent(String(sharedId))}/send-to-kindle`,
+        { method: "POST" },
+      );
+    },
+
+    downloadUrl(sharedId: number): string {
+      return `/api/shared-epubs/${encodeURIComponent(String(sharedId))}/download`;
+    },
+  },
+
   changeRequests: {
     status(): Promise<ChangeRequestStatus> {
       return api<ChangeRequestStatus>("/api/change-requests/status");
@@ -962,6 +1076,73 @@ export const apiClient = {
     /** Raw NDJSON training-data export. */
     exportTrainingData(): Promise<Response> {
       return apiRaw("/api/admin/export-training-data");
+    },
+
+    listChangeRequests(
+      options: { refresh?: boolean; limit?: number } = {},
+    ): Promise<AdminChangeRequest[]> {
+      return api<AdminChangeRequest[]>(
+        `/api/admin/change-requests${buildQuery({
+          refresh: options.refresh ? true : undefined,
+          limit: options.limit ?? 30,
+        })}`,
+      );
+    },
+
+    getChangeRequestDiff(requestId: number): Promise<ChangeRequestDiff> {
+      return api<ChangeRequestDiff>(
+        `/api/admin/change-requests/${encodeURIComponent(String(requestId))}/diff`,
+      );
+    },
+
+    revertChangeRequest(requestId: number): Promise<ChangeRequestGitActionResponse> {
+      return api<ChangeRequestGitActionResponse>(
+        `/api/admin/change-requests/${encodeURIComponent(String(requestId))}/revert`,
+        { method: "POST" },
+      );
+    },
+
+    mergeChangeRequest(requestId: number): Promise<ChangeRequestGitActionResponse> {
+      return api<ChangeRequestGitActionResponse>(
+        `/api/admin/change-requests/${encodeURIComponent(String(requestId))}/merge`,
+        { method: "POST" },
+      );
+    },
+
+    approveChangeRequest(requestId: number): Promise<AdminChangeRequest> {
+      return api<AdminChangeRequest>(
+        `/api/admin/change-requests/${encodeURIComponent(String(requestId))}/approve`,
+        { method: "POST" },
+      );
+    },
+
+    declineChangeRequest(requestId: number, reason = ""): Promise<AdminChangeRequest> {
+      return api<AdminChangeRequest>(
+        `/api/admin/change-requests/${encodeURIComponent(String(requestId))}/decline`,
+        { method: "POST", body: { reason } },
+      );
+    },
+
+    listUsers(): Promise<AdminUser[]> {
+      return api<AdminUser[]>("/api/admin/users");
+    },
+
+    createUser(payload: AdminUserCreate): Promise<AdminUser> {
+      return api<AdminUser>("/api/admin/users", { method: "POST", body: payload });
+    },
+
+    updateUser(userId: number, payload: AdminUserUpdate): Promise<AdminUser> {
+      return api<AdminUser>(
+        `/api/admin/users/${encodeURIComponent(String(userId))}`,
+        { method: "PATCH", body: payload },
+      );
+    },
+
+    deleteUser(userId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/admin/users/${encodeURIComponent(String(userId))}`,
+        { method: "DELETE" },
+      );
     },
   },
 

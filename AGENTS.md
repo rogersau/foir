@@ -53,9 +53,7 @@ Run the FastAPI backend on `http://127.0.0.1:8000` alongside `npm run dev` for l
 
 ## Handling In-App Change Requests
 
-Requests submitted through FOIR's **Request a Change** feature come directly from the app's reader (in plain English, often from a phone or tablet). When implementing one:
+Only when a prompt explicitly begins with `In-app change request submitted from FOIR:` (never during normal development threads):
 
 - Make reasonable UX decisions that match FOIR's existing E-Ink aesthetic rather than blocking on minor details, unless a critical requirement is genuinely ambiguous.
-- Add or update tests in `tests/` for new backend behavior.
-- Always run `npm --prefix frontend run check`, `npm --prefix frontend run build`, and `pytest`, then rebuild/restart the `foir` Docker container (`docker compose up -d --build foir`) before finishing.
-- End your final message with a short, plain-English summary of what changed (no jargon), so it reads nicely inside FOIR's Requests view.
+- Follow the branch, commit, and reply-format instructions included in that prompt.

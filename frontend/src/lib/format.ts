@@ -162,6 +162,8 @@ export interface ChangeStatusDisplay {
 /** Friendly label + CSS class for a T3 change-request status. */
 export function formatChangeStatus(status: string | null | undefined): ChangeStatusDisplay {
   const s = String(status || "starting").toLowerCase();
+  if (s === "pending_approval") return { label: "Waiting for approval", cls: "waiting" };
+  if (s === "declined") return { label: "Not this time", cls: "failed" };
   if (s === "completed") return { label: "Done", cls: "done" };
   if (s === "waiting") return { label: "Needs reply", cls: "waiting" };
   if (s === "failed" || s === "cancelled" || s === "interrupted") {

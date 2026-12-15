@@ -83,21 +83,27 @@ export function ChangeRequestModal() {
   const adminName = readerSettings.value?.admin_name?.trim() || "the admin";
   const currentTab = tabFriendlyName(activeTab.value);
 
+  const requiresApproval = Boolean(status?.requires_approval);
   const reachable = Boolean(status?.reachable) && !statusError;
-  const connectionText = statusError
-    ? statusError
-    : status
-      ? reachable
-        ? "Ready to take your wish."
-        : `Wish list is taking a quick nap — let ${adminName} know or try again in a bit.`
-      : "Checking availability…";
-  const connectionPill = statusError
-    ? "Resting"
-    : !status
-      ? "Checking…"
-      : reachable
-        ? "Ready"
-        : "Resting";
+  const canSubmit = requiresApproval || reachable;
+  const connectionText = requiresApproval
+    ? `Your wishes go to ${adminName} for approval before being built.`
+    : statusError
+      ? statusError
+      : status
+        ? reachable
+          ? "Ready to take your wish."
+          : `Wish list is taking a quick nap — let ${adminName} know or try again in a bit.`
+        : "Checking availability…";
+  const connectionPill = requiresApproval
+    ? "Approval Queue"
+    : statusError
+      ? "Resting"
+      : !status
+        ? "Checking…"
+        : reachable
+          ? "Ready"
+          : "Resting";
 
   useEscapeToClose(open, closeChangeRequestModal);
 
@@ -181,7 +187,9 @@ export function ChangeRequestModal() {
       const created = await createChangeRequest(description);
       if (created) {
         setDescription("");
-        startChangeReqPolling();
+        if (created.status !== "pending_approval") {
+          startChangeReqPolling();
+        }
       }
     } finally {
       setSubmitting(false);
@@ -254,7 +262,7 @@ export function ChangeRequestModal() {
             {connectionText}
           </span>
           <span
-            class={`source-status ${reachable ? "on" : "off"}`}
+            class={`source-status ${canSubmit ? "on" : "off"}`}
             id="change-request-conn-pill"
           >
             {connectionPill}
@@ -322,9 +330,13 @@ export function ChangeRequestModal() {
               type="submit"
               class="btn btn-primary"
               id="submit-change-request-btn"
-              disabled={submitting}
+              disabled={submitting || !canSubmit}
             >
-              {submitting ? "Sending…" : "Send Request"}
+              {submitting
+                ? "Sending…"
+                : requiresApproval
+                  ? `Send to ${adminName}`
+                  : "Send Request"}
             </button>
           </div>
         </form>
@@ -379,8 +391,22 @@ export function ChangeRequestModal() {
 
                 <div class="change-req-desc">{item.description}</div>
 
-                {item.last_reply ? (
-                  <div class="change-req-reply">{item.last_reply}</div>
+                {item.status === "pending_approval" ? (
+                  <p class="small muted change-req-pending-note" style="margin: 0;">
+                    Waiting for {adminName} to approve this wish.
+                  </p>
+                ) : null}
+
+                {(item.reader_summary || item.last_reply) ? (
+                  <div class="change-req-reply">
+                    {item.reader_summary || item.last_reply}
+                  </div>
+                ) : null}
+
+                {item.git_state === "reverted" ? (
+                  <p class="small muted" style="margin: 0;">
+                    This change was rolled back by {adminName}.
+                  </p>
                 ) : null}
 
                 {item.error ? (
@@ -389,7 +415,9 @@ export function ChangeRequestModal() {
                   </p>
                 ) : null}
 
-                {item.thread_id ? (
+                {item.thread_id &&
+                item.status !== "pending_approval" &&
+                item.status !== "declined" ? (
                   <form
                     class="change-req-followup"
                     data-request-id={item.id}

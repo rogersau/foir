@@ -1,6 +1,126 @@
 {
   "components": {
     "schemas": {
+      "AdminChangeRequestOut": {
+        "properties": {
+          "commit_sha": {
+            "default": "",
+            "title": "Commit Sha",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "diff_stat": {
+            "default": "",
+            "title": "Diff Stat",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files Changed",
+            "type": "array"
+          },
+          "git_branch": {
+            "default": "",
+            "title": "Git Branch",
+            "type": "string"
+          },
+          "git_state": {
+            "default": "",
+            "title": "Git State",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_reply": {
+            "title": "Last Reply",
+            "type": "string"
+          },
+          "page_context": {
+            "title": "Page Context",
+            "type": "string"
+          },
+          "reader_summary": {
+            "default": "",
+            "title": "Reader Summary",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "reverted_commit_sha": {
+            "default": "",
+            "title": "Reverted Commit Sha",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "technical_details": {
+            "default": "",
+            "title": "Technical Details",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "thread_link": {
+            "title": "Thread Link",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "default": 1,
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "page_context",
+          "requested_by",
+          "thread_id",
+          "thread_link",
+          "status",
+          "last_reply",
+          "error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AdminChangeRequestOut",
+        "type": "object"
+      },
       "AdminPasswordChangeRequest": {
         "properties": {
           "current_password": {
@@ -51,6 +171,175 @@
           "password"
         ],
         "title": "AdminSetupRequest",
+        "type": "object"
+      },
+      "AdminUserCreate": {
+        "properties": {
+          "change_requests_require_approval": {
+            "default": true,
+            "title": "Change Requests Require Approval",
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "gift_note": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Gift Note",
+            "type": "string"
+          },
+          "gift_note_from": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Gift Note From",
+            "type": "string"
+          },
+          "slug": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "title": "AdminUserCreate",
+        "type": "object"
+      },
+      "AdminUserOut": {
+        "properties": {
+          "book_count": {
+            "default": 0,
+            "title": "Book Count",
+            "type": "integer"
+          },
+          "change_requests_require_approval": {
+            "title": "Change Requests Require Approval",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_count": {
+            "default": 0,
+            "title": "Device Count",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "gift_note": {
+            "default": "",
+            "title": "Gift Note",
+            "type": "string"
+          },
+          "gift_note_from": {
+            "default": "",
+            "title": "Gift Note From",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "kindle_email": {
+            "default": "",
+            "title": "Kindle Email",
+            "type": "string"
+          },
+          "kindle_email_set": {
+            "default": false,
+            "title": "Kindle Email Set",
+            "type": "boolean"
+          },
+          "pending_wish_count": {
+            "default": 0,
+            "title": "Pending Wish Count",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "display_name",
+          "is_primary",
+          "change_requests_require_approval",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AdminUserOut",
+        "type": "object"
+      },
+      "AdminUserUpdate": {
+        "properties": {
+          "change_requests_require_approval": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Requests Require Approval"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "gift_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gift Note"
+          },
+          "gift_note_from": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gift Note From"
+          }
+        },
+        "title": "AdminUserUpdate",
         "type": "object"
       },
       "AppSettingsUpdate": {
@@ -1639,6 +1928,73 @@
         "title": "ChangeRequestCreate",
         "type": "object"
       },
+      "ChangeRequestDecline": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ChangeRequestDecline",
+        "type": "object"
+      },
+      "ChangeRequestDiffOut": {
+        "properties": {
+          "commit_sha": {
+            "default": "",
+            "title": "Commit Sha",
+            "type": "string"
+          },
+          "diff": {
+            "default": "",
+            "title": "Diff",
+            "type": "string"
+          },
+          "diff_stat": {
+            "default": "",
+            "title": "Diff Stat",
+            "type": "string"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files Changed",
+            "type": "array"
+          },
+          "git_branch": {
+            "default": "",
+            "title": "Git Branch",
+            "type": "string"
+          },
+          "in_main": {
+            "default": false,
+            "title": "In Main",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "integer"
+          },
+          "subject": {
+            "default": "",
+            "title": "Subject",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "ChangeRequestDiffOut",
+        "type": "object"
+      },
       "ChangeRequestFollowUp": {
         "properties": {
           "message": {
@@ -1652,6 +2008,38 @@
           "message"
         ],
         "title": "ChangeRequestFollowUp",
+        "type": "object"
+      },
+      "ChangeRequestGitActionOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "redeploying": {
+            "default": false,
+            "title": "Redeploying",
+            "type": "boolean"
+          },
+          "request": {
+            "$ref": "#/components/schemas/AdminChangeRequestOut"
+          }
+        },
+        "required": [
+          "action",
+          "request"
+        ],
+        "title": "ChangeRequestGitActionOut",
         "type": "object"
       },
       "ChangeRequestOut": {
@@ -1668,6 +2056,11 @@
             "title": "Error",
             "type": "string"
           },
+          "git_state": {
+            "default": "",
+            "title": "Git State",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -1678,6 +2071,11 @@
           },
           "page_context": {
             "title": "Page Context",
+            "type": "string"
+          },
+          "reader_summary": {
+            "default": "",
+            "title": "Reader Summary",
             "type": "string"
           },
           "requested_by": {
@@ -1702,6 +2100,16 @@
           },
           "updated_at": {
             "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "default": 1,
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
             "type": "string"
           }
         },
@@ -1787,6 +2195,184 @@
         "title": "ImportResult",
         "type": "object"
       },
+      "MonitoredSeriesCreate": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "auto_download": {
+            "default": true,
+            "title": "Auto Download",
+            "type": "boolean"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "include_novellas": {
+            "default": false,
+            "title": "Include Novellas",
+            "type": "boolean"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "minLength": 1,
+            "title": "Series Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_name"
+        ],
+        "title": "MonitoredSeriesCreate",
+        "type": "object"
+      },
+      "MonitoredSeriesOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "auto_download": {
+            "default": true,
+            "title": "Auto Download",
+            "type": "boolean"
+          },
+          "banner_url": {
+            "default": "",
+            "title": "Banner Url",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "downloaded_count": {
+            "default": 0,
+            "title": "Downloaded Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "include_novellas": {
+            "default": false,
+            "title": "Include Novellas",
+            "type": "boolean"
+          },
+          "last_check_note": {
+            "default": "",
+            "title": "Last Check Note",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "default": "",
+            "title": "Last Checked At",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_key": {
+            "title": "Series Key",
+            "type": "string"
+          },
+          "series_name": {
+            "title": "Series Name",
+            "type": "string"
+          },
+          "tracked_count": {
+            "default": 0,
+            "title": "Tracked Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "series_key",
+          "series_name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MonitoredSeriesOut",
+        "type": "object"
+      },
+      "MonitoredSeriesUpdate": {
+        "properties": {
+          "auto_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Download"
+          },
+          "include_novellas": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Novellas"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          }
+        },
+        "title": "MonitoredSeriesUpdate",
+        "type": "object"
+      },
       "PairCodeCreateRequest": {
         "properties": {
           "label": {
@@ -1807,6 +2393,12 @@
               }
             ],
             "title": "Ttl Minutes"
+          },
+          "user_id": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
           }
         },
         "title": "PairCodeCreateRequest",
@@ -2456,6 +3048,182 @@
         "title": "SeriesArtGenerateRequest",
         "type": "object"
       },
+      "SharedEpubAddRequest": {
+        "properties": {
+          "shelf": {
+            "default": "to-read",
+            "enum": [
+              "read",
+              "to-read",
+              "currently-reading",
+              "dnf",
+              "dismissed"
+            ],
+            "title": "Shelf",
+            "type": "string"
+          }
+        },
+        "title": "SharedEpubAddRequest",
+        "type": "object"
+      },
+      "SharedEpubOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_my_library": {
+            "default": false,
+            "title": "In My Library",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "my_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Book Id"
+          },
+          "my_shelf": {
+            "default": "",
+            "title": "My Shelf",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "rel_path": {
+            "title": "Rel Path",
+            "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rel_path",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SharedEpubOut",
+        "type": "object"
+      },
       "SourceOption": {
         "properties": {
           "can_send_to_kindle": {
@@ -3034,6 +3802,467 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WatchlistCheckOut": {
+        "properties": {
+          "checked_books": {
+            "default": 0,
+            "title": "Checked Books",
+            "type": "integer"
+          },
+          "checked_series": {
+            "default": 0,
+            "title": "Checked Series",
+            "type": "integer"
+          },
+          "downloaded": {
+            "default": 0,
+            "title": "Downloaded",
+            "type": "integer"
+          },
+          "downloaded_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Downloaded Titles",
+            "type": "array"
+          },
+          "last_checked_at": {
+            "default": "",
+            "title": "Last Checked At",
+            "type": "string"
+          },
+          "new_series_books": {
+            "default": 0,
+            "title": "New Series Books",
+            "type": "integer"
+          },
+          "overview": {
+            "$ref": "#/components/schemas/WatchlistOverviewOut"
+          }
+        },
+        "required": [
+          "overview"
+        ],
+        "title": "WatchlistCheckOut",
+        "type": "object"
+      },
+      "WatchlistItemCreate": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "auto_download": {
+            "default": true,
+            "title": "Auto Download",
+            "type": "boolean"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "release_date": {
+            "default": "",
+            "title": "Release Date",
+            "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "WatchlistItemCreate",
+        "type": "object"
+      },
+      "WatchlistItemOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "auto_download": {
+            "default": true,
+            "title": "Auto Download",
+            "type": "boolean"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "downloaded_at": {
+            "default": "",
+            "title": "Downloaded At",
+            "type": "string"
+          },
+          "downloaded_source": {
+            "default": "",
+            "title": "Downloaded Source",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_released": {
+            "default": false,
+            "title": "Is Released",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "last_check_note": {
+            "default": "",
+            "title": "Last Check Note",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "default": "",
+            "title": "Last Checked At",
+            "type": "string"
+          },
+          "monitored_series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitored Series Id"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "release_date": {
+            "default": "",
+            "title": "Release Date",
+            "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "status": {
+            "default": "watching",
+            "enum": [
+              "watching",
+              "paused",
+              "downloaded",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timing_label": {
+            "default": "",
+            "title": "Timing Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WatchlistItemOut",
+        "type": "object"
+      },
+      "WatchlistItemUpdate": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "auto_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Download"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isbn"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "series_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Name"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "watching",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "WatchlistItemUpdate",
+        "type": "object"
+      },
+      "WatchlistOverviewOut": {
+        "properties": {
+          "auto_download_configured": {
+            "default": false,
+            "title": "Auto Download Configured",
+            "type": "boolean"
+          },
+          "downloaded_count": {
+            "default": 0,
+            "title": "Downloaded Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "last_checked_at": {
+            "default": "",
+            "title": "Last Checked At",
+            "type": "string"
+          },
+          "monitored_series": {
+            "items": {
+              "$ref": "#/components/schemas/MonitoredSeriesOut"
+            },
+            "title": "Monitored Series",
+            "type": "array"
+          },
+          "monitored_series_count": {
+            "default": 0,
+            "title": "Monitored Series Count",
+            "type": "integer"
+          },
+          "watching_count": {
+            "default": 0,
+            "title": "Watching Count",
+            "type": "integer"
+          }
+        },
+        "title": "WatchlistOverviewOut",
+        "type": "object"
       }
     }
   },
@@ -3073,6 +4302,267 @@
           }
         },
         "summary": "Admin Page"
+      }
+    },
+    "/api/admin/change-requests": {
+      "get": {
+        "operationId": "admin_list_change_requests_api_admin_change_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminChangeRequestOut"
+                  },
+                  "title": "Response Admin List Change Requests Api Admin Change Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin List Change Requests"
+      }
+    },
+    "/api/admin/change-requests/{request_id}/approve": {
+      "post": {
+        "operationId": "admin_approve_change_request_api_admin_change_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChangeRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Approve Change Request"
+      }
+    },
+    "/api/admin/change-requests/{request_id}/decline": {
+      "post": {
+        "operationId": "admin_decline_change_request_api_admin_change_requests__request_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRequestDecline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChangeRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Decline Change Request"
+      }
+    },
+    "/api/admin/change-requests/{request_id}/diff": {
+      "get": {
+        "operationId": "admin_change_request_diff_api_admin_change_requests__request_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestDiffOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Change Request Diff"
+      }
+    },
+    "/api/admin/change-requests/{request_id}/merge": {
+      "post": {
+        "operationId": "admin_merge_change_request_api_admin_change_requests__request_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestGitActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Merge Change Request"
+      }
+    },
+    "/api/admin/change-requests/{request_id}/revert": {
+      "post": {
+        "operationId": "admin_revert_change_request_api_admin_change_requests__request_id__revert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestGitActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Revert Change Request"
       }
     },
     "/api/admin/export-training-data": {
@@ -3309,6 +4799,154 @@
           }
         },
         "summary": "Admin Status"
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "admin_list_users_api_admin_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUserOut"
+                  },
+                  "title": "Response Admin List Users Api Admin Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin List Users"
+      },
+      "post": {
+        "operationId": "admin_create_user_api_admin_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Create User"
+      }
+    },
+    "/api/admin/users/{user_id}": {
+      "delete": {
+        "operationId": "admin_delete_user_api_admin_users__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Admin Delete User Api Admin Users  User Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Delete User"
+      },
+      "patch": {
+        "operationId": "admin_update_user_api_admin_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Update User"
       }
     },
     "/api/auth/devices": {
@@ -6242,6 +7880,177 @@
         "summary": "Update Settings"
       }
     },
+    "/api/shared-epubs": {
+      "get": {
+        "operationId": "list_shared_epubs_endpoint_api_shared_epubs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Search",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SharedEpubOut"
+                  },
+                  "title": "Response List Shared Epubs Endpoint Api Shared Epubs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Shared Epubs Endpoint"
+      }
+    },
+    "/api/shared-epubs/{shared_id}/add": {
+      "post": {
+        "operationId": "add_shared_epub_to_library_api_shared_epubs__shared_id__add_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shared_id",
+            "required": true,
+            "schema": {
+              "title": "Shared Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedEpubAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Shared Epub To Library"
+      }
+    },
+    "/api/shared-epubs/{shared_id}/download": {
+      "get": {
+        "operationId": "download_shared_epub_api_shared_epubs__shared_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shared_id",
+            "required": true,
+            "schema": {
+              "title": "Shared Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Shared Epub"
+      }
+    },
+    "/api/shared-epubs/{shared_id}/send-to-kindle": {
+      "post": {
+        "operationId": "send_shared_epub_to_kindle_api_shared_epubs__shared_id__send_to_kindle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shared_id",
+            "required": true,
+            "schema": {
+              "title": "Shared Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Send Shared Epub To Kindle Api Shared Epubs  Shared Id  Send To Kindle Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Shared Epub To Kindle"
+      }
+    },
     "/api/sources": {
       "get": {
         "operationId": "get_sources_api_sources_get",
@@ -6494,6 +8303,398 @@
           }
         },
         "summary": "Get Trope Counts"
+      }
+    },
+    "/api/watchlist": {
+      "get": {
+        "operationId": "get_watchlist_api_watchlist_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistOverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Watchlist"
+      }
+    },
+    "/api/watchlist/check": {
+      "post": {
+        "operationId": "trigger_watchlist_check_api_watchlist_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Trigger Watchlist Check"
+      }
+    },
+    "/api/watchlist/items": {
+      "post": {
+        "operationId": "add_watchlist_item_api_watchlist_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistItemCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Watchlist Item"
+      }
+    },
+    "/api/watchlist/items/{item_id}": {
+      "delete": {
+        "operationId": "delete_watchlist_item_endpoint_api_watchlist_items__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Watchlist Item Endpoint Api Watchlist Items  Item Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Watchlist Item Endpoint"
+      },
+      "patch": {
+        "operationId": "update_watchlist_item_endpoint_api_watchlist_items__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistItemUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Watchlist Item Endpoint"
+      }
+    },
+    "/api/watchlist/items/{item_id}/download": {
+      "post": {
+        "operationId": "download_watchlist_item_now_api_watchlist_items__item_id__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Download Watchlist Item Now Api Watchlist Items  Item Id  Download Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Watchlist Item Now"
+      }
+    },
+    "/api/watchlist/search": {
+      "get": {
+        "operationId": "search_watchlist_books_api_watchlist_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Search Watchlist Books Api Watchlist Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Watchlist Books"
+      }
+    },
+    "/api/watchlist/series": {
+      "post": {
+        "operationId": "add_monitored_series_api_watchlist_series_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoredSeriesCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Monitored Series Api Watchlist Series Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Monitored Series"
+      }
+    },
+    "/api/watchlist/series/{series_row_id}": {
+      "delete": {
+        "operationId": "delete_monitored_series_endpoint_api_watchlist_series__series_row_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_row_id",
+            "required": true,
+            "schema": {
+              "title": "Series Row Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Monitored Series Endpoint Api Watchlist Series  Series Row Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Monitored Series Endpoint"
+      },
+      "patch": {
+        "operationId": "update_monitored_series_endpoint_api_watchlist_series__series_row_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_row_id",
+            "required": true,
+            "schema": {
+              "title": "Series Row Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoredSeriesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoredSeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Monitored Series Endpoint"
       }
     },
     "/manifest.json": {

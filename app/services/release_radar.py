@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -530,32 +531,46 @@ async def check_release_radar(
     }
 
 
-async def release_radar_scheduler_loop(db: Database) -> None:
+async def release_radar_scheduler_loop(
+    db_or_provider: Database | Callable[[], list[Database]],
+) -> None:
     """Gentle daily background check for next-in-series and favorite-author releases."""
     try:
         await asyncio.sleep(45)
         while True:
             try:
-                overrides = db.get_settings_overrides()
-                last_raw = overrides.get("release_radar_last_checked_at") or ""
-                should_run = True
-                if last_raw:
-                    try:
-                        last_dt = datetime.fromisoformat(last_raw)
-                        age_hours = (datetime.now(timezone.utc) - last_dt).total_seconds() / 3600.0
-                        should_run = age_hours >= _RELEASE_CHECK_INTERVAL_HOURS
-                    except ValueError:
-                        should_run = True
-                if should_run:
-                    res = await check_release_radar(db)
-                    logger.info(
-                        "Release Radar scan complete: %s new alerts (%s series, %s authors)",
-                        res["new_alerts"],
-                        res["checked_series"],
-                        res["checked_authors"],
-                    )
+                dbs = (
+                    db_or_provider()
+                    if callable(db_or_provider)
+                    else [db_or_provider]
+                )
             except Exception as exc:
-                logger.warning("Release Radar background check failed: %s", exc)
+                logger.warning(
+                    "Release Radar scheduler could not resolve reader databases: %s", exc
+                )
+                dbs = []
+            for user_db in dbs:
+                try:
+                    overrides = user_db.get_settings_overrides()
+                    last_raw = overrides.get("release_radar_last_checked_at") or ""
+                    should_run = True
+                    if last_raw:
+                        try:
+                            last_dt = datetime.fromisoformat(last_raw)
+                            age_hours = (datetime.now(timezone.utc) - last_dt).total_seconds() / 3600.0
+                            should_run = age_hours >= _RELEASE_CHECK_INTERVAL_HOURS
+                        except ValueError:
+                            should_run = True
+                    if should_run:
+                        res = await check_release_radar(user_db)
+                        logger.info(
+                            "Release Radar scan complete: %s new alerts (%s series, %s authors)",
+                            res["new_alerts"],
+                            res["checked_series"],
+                            res["checked_authors"],
+                        )
+                except Exception as exc:
+                    logger.warning("Release Radar background check failed: %s", exc)
             await asyncio.sleep(6 * 3600)
     except asyncio.CancelledError:
         return

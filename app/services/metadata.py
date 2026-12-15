@@ -740,11 +740,28 @@ def _year_from_epoch_ms(raw: Any) -> int | None:
         return None
 
 
+def _iso_date_from_epoch_ms(raw: Any) -> str:
+    if raw is None:
+        return ""
+    try:
+        ms = int(raw)
+    except (TypeError, ValueError):
+        return ""
+    try:
+        dt = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc)
+        if 1400 <= dt.year <= 2100:
+            return dt.strftime("%Y-%m-%d")
+        return ""
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
 def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
     """Extract normalized book metadata from a Goodreads book page HTML."""
     title = ""
     author = ""
     isbn = ""
+    release_date = ""
     published_year: int | None = None
     page_count: int | None = None
     cover_url = ""
@@ -784,6 +801,7 @@ def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
                 if isinstance(details.get("numPages"), int) and details["numPages"] > 0:
                     page_count = details["numPages"]
                 published_year = _year_from_epoch_ms(details.get("publicationTime"))
+                release_date = _iso_date_from_epoch_ms(details.get("publicationTime"))
                 for g in book_node.get("bookGenres") or []:
                     gname = ((g or {}).get("genre") or {}).get("name")
                     if gname and gname not in genres:
@@ -839,6 +857,7 @@ def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
         "title": title,
         "author": author,
         "isbn": isbn,
+        "release_date": release_date,
         "published_year": published_year,
         "page_count": page_count,
         "cover_url": cover_url,
@@ -968,12 +987,14 @@ async def _search_google_books_catalog(
                 if ident.get("type") == "ISBN_10" and not isbn13:
                     isbn13 = ident.get("identifier", "")
             raw_cats = [str(c) for c in (info.get("categories") or []) if c]
+            pub_date_raw = str(info.get("publishedDate") or "").strip()
             results.append(
                 {
                     "title": title,
                     "author": author,
                     "isbn": isbn13 or isbn_query,
-                    "published_year": _extract_year(info.get("publishedDate")),
+                    "release_date": pub_date_raw,
+                    "published_year": _extract_year(pub_date_raw),
                     "page_count": info.get("pageCount"),
                     "cover_url": cover,
                     "description": clean_blurb(info.get("description"), max_len=600),
@@ -1080,9 +1101,14 @@ def _catalog_relevance_score(
 
 def _merge_hit(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
     """Fill missing fields on an existing catalog hit from another source."""
-    for field in ("isbn", "published_year", "page_count", "cover_url"):
+    for field in ("isbn", "release_date", "published_year", "page_count", "cover_url"):
         if not existing.get(field) and incoming.get(field):
             existing[field] = incoming[field]
+    # Prefer more specific YYYY-MM-DD release_date over shorter YYYY / YYYY-MM
+    inc_rd = str(incoming.get("release_date") or "").strip()
+    ex_rd = str(existing.get("release_date") or "").strip()
+    if len(inc_rd) > len(ex_rd):
+        existing["release_date"] = inc_rd
     if incoming.get("description") and len(incoming["description"]) > len(
         existing.get("description") or ""
     ):

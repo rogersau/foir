@@ -25,7 +25,7 @@ import type {
   TasteProfileStats,
   YearInReview,
 } from "../api/types";
-import { CONTENT_WARNINGS } from "../lib/constants";
+import { CONTENT_WARNINGS, TROPE_GROUPS } from "../lib/constants";
 import { splitCsv } from "../lib/format";
 import {
   activeTab,
@@ -75,6 +75,79 @@ const PACING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "medium balanced pacing", label: "Balanced" },
   { value: "slow atmospheric character-driven", label: "Slow & atmospheric" },
 ];
+
+const DIAL_PHRASES: Readonly<{
+  spice: Record<string, string>;
+  length: Record<string, string>;
+  pacing: Record<string, string>;
+}> = {
+  spice: {
+    any: "any heat level",
+    "none / closed door": "closed-door",
+    "mild / fade to black": "fade-to-black",
+    "medium / open door": "open-door",
+    "high / spicy": "very spicy",
+  },
+  length: {
+    any: "any length",
+    short: "short",
+    medium: "medium-length",
+    long: "chunky",
+  },
+  pacing: {
+    any: "any pacing",
+    "fast-paced page-turner": "page-turner pacing",
+    "medium balanced pacing": "balanced pacing",
+    "slow atmospheric character-driven": "slow, atmospheric pacing",
+  },
+};
+
+type SentenceSlotKey =
+  | "fav"
+  | "avoid"
+  | "warnings"
+  | "authors"
+  | "spice"
+  | "length"
+  | "pacing";
+
+const SLOT_LABELS: Readonly<Record<SentenceSlotKey, string>> = {
+  fav: "All-Time Favorite Tropes",
+  avoid: "Hard NOs / Avoid Tropes",
+  warnings: "Content Warnings to Avoid",
+  authors: "Auto-Buy / Favorite Authors",
+  spice: "Default Spice",
+  length: "Preferred Length",
+  pacing: "Preferred Pacing",
+};
+
+const FAV_TROPE_SUGGESTIONS: readonly string[] = TROPE_GROUPS.flatMap(
+  (group) => group.items,
+);
+
+const AVOID_TROPE_SUGGESTIONS: readonly string[] = [
+  "Cheating",
+  "Love Triangle",
+  "Cliffhanger Ending",
+  "Miscommunication",
+  "Third-Act Breakup",
+  "Secret Baby",
+  "Bully Romance",
+  "Insta-Love",
+];
+
+function padRank(index: number): string {
+  return String(index + 1).padStart(2, "0");
+}
+
+function arePreferencesEqual(
+  a: PreferencesFormState,
+  b: PreferencesFormState,
+): boolean {
+  return (
+    JSON.stringify(formToPreferences(a)) === JSON.stringify(formToPreferences(b))
+  );
+}
 
 function errorMessage(err: unknown, fallback = "Something went wrong."): string {
   if (err instanceof Error && err.message) return err.message;
@@ -253,131 +326,6 @@ function buildHeroStats(stats: TasteProfileStats): HeroStatTile[] {
   }
 
   return tiles;
-}
-
-/* ------------------------------------------------------------------ */
-/* Interactive tag pill input                                           */
-/* ------------------------------------------------------------------ */
-
-interface TagPillInputProps {
-  id: string;
-  tags: string[];
-  draft: string;
-  placeholder: string;
-  variant?: "default" | "avoid";
-  onTagsChange: (nextTags: string[]) => void;
-  onDraftChange: (nextDraft: string) => void;
-}
-
-function TagPillInput({
-  id,
-  tags,
-  draft,
-  placeholder,
-  variant = "default",
-  onTagsChange,
-  onDraftChange,
-}: TagPillInputProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  function commitRaw(raw: string): void {
-    const incoming = splitCsv(raw);
-    if (incoming.length > 0) {
-      onTagsChange(mergeUniqueTags(tags, incoming));
-    }
-    onDraftChange("");
-  }
-
-  function handleInput(event: TargetedEvent<HTMLInputElement>): void {
-    const value = event.currentTarget.value;
-    if (value.includes(",")) {
-      const parts = value.split(",");
-      const remainder = parts.pop() ?? "";
-      const incoming = parts.map((part) => part.trim()).filter(Boolean);
-      if (incoming.length > 0) {
-        onTagsChange(mergeUniqueTags(tags, incoming));
-      }
-      onDraftChange(remainder.trimStart());
-      return;
-    }
-    onDraftChange(value);
-  }
-
-  function handleKeyDown(event: KeyboardEvent): void {
-    if (event.key === "Enter" || event.key === ",") {
-      if (draft.trim()) {
-        event.preventDefault();
-        commitRaw(draft);
-      } else if (event.key === ",") {
-        event.preventDefault();
-      }
-      return;
-    }
-    if (event.key === "Backspace" && draft === "" && tags.length > 0) {
-      event.preventDefault();
-      onTagsChange(tags.slice(0, -1));
-    }
-  }
-
-  function handlePaste(event: ClipboardEvent): void {
-    const pasted = event.clipboardData?.getData("text") ?? "";
-    if (!pasted || (!pasted.includes(",") && !pasted.includes("\n"))) return;
-    event.preventDefault();
-    const combined = draft ? `${draft},${pasted}` : pasted;
-    const incoming = combined
-      .split(/[,\n]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-    if (incoming.length > 0) {
-      onTagsChange(mergeUniqueTags(tags, incoming));
-    }
-    onDraftChange("");
-  }
-
-  function handleBlur(): void {
-    if (draft.trim()) {
-      commitRaw(draft);
-    }
-  }
-
-  const pillClass = variant === "avoid" ? "tag-pill tag-pill-avoid" : "tag-pill";
-
-  return (
-    <div
-      class="tag-pill-input"
-      onClick={() => inputRef.current?.focus()}
-    >
-      {tags.map((tag, index) => (
-        <span class={pillClass} key={`${tag.toLowerCase()}-${index}`}>
-          <span class="tag-pill-text">{tag}</span>
-          <button
-            type="button"
-            class="tag-pill-remove"
-            aria-label={`Remove ${tag}`}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onTagsChange(tags.filter((_, i) => i !== index));
-            }}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      <input
-        ref={inputRef}
-        type="text"
-        id={id}
-        class="tag-pill-field"
-        placeholder={tags.length > 0 ? "Add & press Enter…" : placeholder}
-        value={draft}
-        onInput={handleInput}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onBlur={handleBlur}
-      />
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -640,6 +588,8 @@ export function ProfileView() {
   const sharedProfile = latestProfile.value;
 
   const [profile, setProfile] = useState<TasteProfileResponse | null>(null);
+  const [savedPrefs, setSavedPrefs] =
+    useState<PreferencesFormState>(emptyPreferencesForm);
   const [prefs, setPrefs] = useState<PreferencesFormState>(emptyPreferencesForm);
   const [year, setYear] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -649,18 +599,36 @@ export function ProfileView() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [openingBookId, setOpeningBookId] = useState<number | null>(null);
 
+  /* In-a-Sentence interactive UI state */
+  const [openSlot, setOpenSlot] = useState<SentenceSlotKey | null>(null);
+  const [popPos, setPopPos] = useState<{ left: number; top: number } | null>(
+    null,
+  );
+  const [popDraft, setPopDraft] = useState("");
+  const [historyTab, setHistoryTab] = useState<"authors" | "genres">("authors");
+  const [showAllAuthors, setShowAllAuthors] = useState(false);
+  const [activeGenre, setActiveGenre] = useState<string | null>(null);
+  const [bookGenreIndex, setBookGenreIndex] = useState<
+    Record<number, string[]> | null
+  >(null);
+
+  const sentenceSectionRef = useRef<HTMLDivElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const popInputRef = useRef<HTMLInputElement | null>(null);
+
   const requestRef = useRef(0);
   const mountedRef = useRef(false);
 
   /** Adopt a freshly loaded profile and keep Discover's quick picks in sync. */
   function applyProfile(data: TasteProfileResponse): void {
+    const nextForm = preferencesToForm(data.preferences);
     setProfile(data);
-    setPrefs(preferencesToForm(data.preferences));
+    setSavedPrefs(nextForm);
+    setPrefs(nextForm);
     setQuickPicksFromProfile(data);
     navCount.value = Number(data.stats?.total_books || 0);
 
-    // Legacy loadProfile(): seed Discover's avoid-warnings from saved defaults
-    // when the reader hasn't picked any this visit.
+    // Seed Discover's avoid-warnings from saved defaults when none picked yet.
     const warnings = data.preferences?.avoid_warnings ?? [];
     if (selectedWarnings.value.size === 0 && warnings.length > 0) {
       selectedWarnings.value = new Set(warnings);
@@ -709,6 +677,59 @@ export function ProfileView() {
     };
   }, [active, year]);
 
+  /* Close popover on Escape or outside click */
+  useEffect(() => {
+    if (!openSlot) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setOpenSlot(null);
+    };
+    const onMouseDown = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (popRef.current?.contains(target)) return;
+      if (target.closest(".tp-slot")) return;
+      setOpenSlot(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [openSlot]);
+
+  /* Position the popover beneath the active slot */
+  useEffect(() => {
+    if (!openSlot) {
+      setPopPos(null);
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const container = sentenceSectionRef.current;
+      const pop = popRef.current;
+      if (!container || !pop) return;
+      const slotEl = container.querySelector<HTMLElement>(
+        `.tp-slot[data-slot="${openSlot}"]`,
+      );
+      if (!slotEl) return;
+      const cr = container.getBoundingClientRect();
+      const rects = slotEl.getClientRects();
+      const sr = rects[rects.length - 1] || slotEl.getBoundingClientRect();
+      const popW = pop.offsetWidth || 340;
+      const left = Math.max(0, Math.min(sr.left - cr.left, cr.width - popW));
+      const top = sr.bottom - cr.top + 8;
+      setPopPos({ left, top });
+      if (
+        openSlot === "fav" ||
+        openSlot === "avoid" ||
+        openSlot === "authors"
+      ) {
+        popInputRef.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [openSlot]);
+
   function toggleWarning(warning: string): void {
     setPrefs((current) => {
       const next = new Set(current.avoidWarnings);
@@ -721,8 +742,128 @@ export function ProfileView() {
     });
   }
 
-  async function handleSavePreferences(event: Event): Promise<void> {
-    event.preventDefault();
+  function toggleAutoBuyAuthor(author: string): void {
+    const trimmed = author.trim();
+    if (!trimmed) return;
+    setPrefs((current) => {
+      const exists = current.favoriteAuthors.some(
+        (item) => item.trim().toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (exists) {
+        return {
+          ...current,
+          favoriteAuthors: current.favoriteAuthors.filter(
+            (item) => item.trim().toLowerCase() !== trimmed.toLowerCase(),
+          ),
+        };
+      }
+      return {
+        ...current,
+        favoriteAuthors: mergeUniqueTags(current.favoriteAuthors, [trimmed]),
+      };
+    });
+  }
+
+  function isAutoBuyAuthor(author: string): boolean {
+    const key = author.trim().toLowerCase();
+    return prefs.favoriteAuthors.some((item) => item.trim().toLowerCase() === key);
+  }
+
+  function handleSlotClick(key: SentenceSlotKey): void {
+    setPopDraft("");
+    setOpenSlot((current) => (current === key ? null : key));
+  }
+
+  function addTagToSlot(key: "fav" | "avoid" | "authors", raw: string): void {
+    const incoming = splitCsv(raw);
+    if (incoming.length === 0) return;
+    setPrefs((current) => {
+      if (key === "fav") {
+        return {
+          ...current,
+          favoriteTropes: mergeUniqueTags(current.favoriteTropes, incoming),
+        };
+      }
+      if (key === "avoid") {
+        return {
+          ...current,
+          avoidTropes: mergeUniqueTags(current.avoidTropes, incoming),
+        };
+      }
+      return {
+        ...current,
+        favoriteAuthors: mergeUniqueTags(current.favoriteAuthors, incoming),
+      };
+    });
+  }
+
+  function removeTagFromSlot(key: "fav" | "avoid" | "authors", value: string): void {
+    const targetKey = value.trim().toLowerCase();
+    setPrefs((current) => {
+      if (key === "fav") {
+        return {
+          ...current,
+          favoriteTropes: current.favoriteTropes.filter(
+            (item) => item.trim().toLowerCase() !== targetKey,
+          ),
+        };
+      }
+      if (key === "avoid") {
+        return {
+          ...current,
+          avoidTropes: current.avoidTropes.filter(
+            (item) => item.trim().toLowerCase() !== targetKey,
+          ),
+        };
+      }
+      return {
+        ...current,
+        favoriteAuthors: current.favoriteAuthors.filter(
+          (item) => item.trim().toLowerCase() !== targetKey,
+        ),
+      };
+    });
+  }
+
+  function handleDiscardPreferences(): void {
+    setPrefs(savedPrefs);
+    setOpenSlot(null);
+    setPopDraft("");
+  }
+
+  async function handleSelectGenre(genre: string): Promise<void> {
+    if (activeGenre === genre) {
+      setActiveGenre(null);
+      return;
+    }
+    setActiveGenre(genre);
+    if (bookGenreIndex !== null) return;
+
+    const indexFromBooks = (list: readonly Book[]): Record<number, string[]> => {
+      const map: Record<number, string[]> = {};
+      for (const b of list) {
+        const tags = [...(b.genres ?? []), ...(b.tropes ?? [])]
+          .map((t) => String(t).trim().toLowerCase())
+          .filter(Boolean);
+        map[b.id] = tags;
+      }
+      return map;
+    };
+
+    if (shelvesBooks.value.length > 0) {
+      setBookGenreIndex(indexFromBooks(shelvesBooks.value));
+      return;
+    }
+    try {
+      const all = await apiClient.books.list({ shelf: "all" });
+      setBookGenreIndex(indexFromBooks(all));
+    } catch {
+      // Leave index null if fetch fails
+    }
+  }
+
+  async function handleSavePreferences(event?: Event): Promise<void> {
+    event?.preventDefault();
     if (saveBusy) return;
 
     const payload = formToPreferences(prefs);
@@ -744,6 +885,7 @@ export function ProfileView() {
       const updated = await apiClient.profile.savePreferences(payload);
       applyProfile(updated);
       selectedWarnings.value = new Set(payload.avoid_warnings);
+      setOpenSlot(null);
       showToast("Taste preferences saved!");
     } catch (err) {
       showToast(errorMessage(err), true);
@@ -913,250 +1055,580 @@ export function ProfileView() {
         onOpenBook={(bookId, title) => void handleOpenBook(bookId, title)}
       />
 
-      <div class="profile-layout">
-        <div class="card">
-          <h3>Reader Preferences</h3>
-          <form
-            id="profile-prefs-form"
-            class="stack"
-            onSubmit={(event) => void handleSavePreferences(event)}
-          >
-            <div class="field-group">
-              <label class="field-label" for="pref-fav-tropes">
-                All-Time Favorite Tropes
-              </label>
-              <TagPillInput
-                id="pref-fav-tropes"
-                tags={prefs.favoriteTropes}
-                draft={prefs.favoriteTropesDraft}
-                placeholder="enemies to lovers, slow burn, found family, grumpy x sunshine"
-                onTagsChange={(nextTags) =>
-                  setPrefs((current) => ({ ...current, favoriteTropes: nextTags }))
-                }
-                onDraftChange={(nextDraft) =>
-                  setPrefs((current) => ({ ...current, favoriteTropesDraft: nextDraft }))
-                }
-              />
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="pref-avoid-tropes">
-                Hard NOs / Avoid Tropes
-              </label>
-              <TagPillInput
-                id="pref-avoid-tropes"
-                variant="avoid"
-                tags={prefs.avoidTropes}
-                draft={prefs.avoidTropesDraft}
-                placeholder="cheating, love triangle, cliffhanger ending, miscommunication"
-                onTagsChange={(nextTags) =>
-                  setPrefs((current) => ({ ...current, avoidTropes: nextTags }))
-                }
-                onDraftChange={(nextDraft) =>
-                  setPrefs((current) => ({ ...current, avoidTropesDraft: nextDraft }))
-                }
-              />
-            </div>
-            <div class="field-group">
-              <label class="field-label">Default Content Warnings to Avoid</label>
-              <div id="pref-warning-chips" class="trope-group-row">
-                {CONTENT_WARNINGS.map((warning) => (
+      <div class="tp-wrap" ref={sentenceSectionRef}>
+        {/* Sticky save bar — slides in only when preferences have unsaved edits */}
+        {!arePreferencesEqual(prefs, savedPrefs) ? (
+          <div class="tp-save-bar" role="status" aria-live="polite">
+            <span class="tp-sb-ico" aria-hidden="true">
+              ✎
+            </span>
+            <span class="tp-sb-tx">
+              Your taste has changed — picks will follow once saved.
+            </span>
+            <button
+              type="button"
+              class="link-btn small"
+              disabled={saveBusy}
+              onClick={handleDiscardPreferences}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              disabled={saveBusy}
+              onClick={() => void handleSavePreferences()}
+            >
+              {saveBusy ? "Saving…" : "Save"}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Hero "In a Sentence" Reader Preferences card */}
+        <section class="card tp-sentence-card" id="profile-prefs-form">
+          <div class="eyebrow">Reader Preferences</div>
+
+          {(() => {
+            const renderListSlot = (
+              key: "fav" | "avoid" | "warnings" | "authors",
+              maxShown: number,
+              isNever = false,
+            ) => {
+              const items =
+                key === "fav"
+                  ? prefs.favoriteTropes
+                  : key === "avoid"
+                    ? prefs.avoidTropes
+                    : key === "warnings"
+                      ? prefs.avoidWarnings.map((w) => w.toLowerCase())
+                      : prefs.favoriteAuthors;
+              const isOpen = openSlot === key;
+              const cls = [
+                "tp-slot",
+                isNever ? "never" : "",
+                items.length === 0 ? "empty" : "",
+                isOpen ? "open" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+
+              if (items.length === 0) {
+                return (
                   <button
                     type="button"
-                    key={warning}
-                    class={warningSet.has(warning) ? "chip avoid-selected" : "chip"}
-                    aria-pressed={warningSet.has(warning) ? "true" : "false"}
-                    onClick={() => toggleWarning(warning)}
+                    class={cls}
+                    data-slot={key}
+                    aria-expanded={isOpen ? "true" : "false"}
+                    onClick={() => handleSlotClick(key)}
                   >
-                    {warning}
+                    {key === "warnings" ? "nothing in particular" : "…anything"}
                   </button>
-                ))}
-              </div>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="pref-fav-authors">
-                Auto-Buy / Favorite Authors
-              </label>
-              <TagPillInput
-                id="pref-fav-authors"
-                tags={prefs.favoriteAuthors}
-                draft={prefs.favoriteAuthorsDraft}
-                placeholder="Emily Henry, Taylor Jenkins Reid, Brandon Sanderson"
-                onTagsChange={(nextTags) =>
-                  setPrefs((current) => ({ ...current, favoriteAuthors: nextTags }))
-                }
-                onDraftChange={(nextDraft) =>
-                  setPrefs((current) => ({ ...current, favoriteAuthorsDraft: nextDraft }))
-                }
-              />
-            </div>
-            <div class="two-col">
-              <div class="field-group">
-                <label class="field-label" for="pref-spice">
-                  Default Spice Preference
-                </label>
-                <select
-                  id="pref-spice"
-                  value={prefs.preferredSpice}
-                  onChange={(event) =>
-                    setPrefs((current) => ({
-                      ...current,
-                      preferredSpice: event.currentTarget.value,
-                    }))
-                  }
+                );
+              }
+
+              const shown = items.slice(0, maxShown);
+              const rest = items.length - shown.length;
+              const label =
+                shown.length > 1 && rest === 0
+                  ? `${shown.slice(0, -1).join(", ")} & ${shown[shown.length - 1]}`
+                  : shown.join(", ");
+
+              return (
+                <button
+                  type="button"
+                  class={cls}
+                  data-slot={key}
+                  aria-expanded={isOpen ? "true" : "false"}
+                  onClick={() => handleSlotClick(key)}
                 >
-                  {SPICE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pref-length">
-                  Preferred Length
-                </label>
-                <select
-                  id="pref-length"
-                  value={prefs.preferredLength}
-                  onChange={(event) =>
-                    setPrefs((current) => ({
-                      ...current,
-                      preferredLength: event.currentTarget.value,
-                    }))
-                  }
+                  {label}
+                  {rest > 0 ? <span class="more">+{rest}</span> : null}
+                </button>
+              );
+            };
+
+            const renderDialSlot = (key: "spice" | "length" | "pacing") => {
+              const current =
+                key === "spice"
+                  ? prefs.preferredSpice
+                  : key === "length"
+                    ? prefs.preferredLength
+                    : prefs.preferredPacing;
+              const isOpen = openSlot === key;
+              const phrase = DIAL_PHRASES[key][current] || current || "any";
+              return (
+                <button
+                  type="button"
+                  class={isOpen ? "tp-slot open" : "tp-slot"}
+                  data-slot={key}
+                  aria-expanded={isOpen ? "true" : "false"}
+                  onClick={() => handleSlotClick(key)}
                 >
-                  {LENGTH_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="pref-pacing">
-                Preferred Pacing
-              </label>
-              <select
-                id="pref-pacing"
-                value={prefs.preferredPacing}
-                onChange={(event) =>
-                  setPrefs((current) => ({
-                    ...current,
-                    preferredPacing: event.currentTarget.value,
-                  }))
-                }
+                  {phrase}
+                </button>
+              );
+            };
+
+            return (
+              <p class="tp-sentence">
+                I fall hardest for {renderListSlot("fav", 3)}. Hard no to{" "}
+                {renderListSlot("avoid", 3, true)} — and please spare me{" "}
+                {renderListSlot("warnings", 2, true)}. I&rsquo;ll auto-buy
+                anything by {renderListSlot("authors", 2)}. Make it{" "}
+                {renderDialSlot("spice")}, {renderDialSlot("length")}, with{" "}
+                {renderDialSlot("pacing")}.
+              </p>
+            );
+          })()}
+
+          <div class="tp-ps">
+            <label class="field-label tp-ps-lbl" for="pref-notes">
+              P.S.
+            </label>
+            <textarea
+              id="pref-notes"
+              class="profile-notes-textarea tp-ps-ta"
+              rows={2}
+              placeholder="e.g. Love witty dialogue, strong female leads, and satisfying endings."
+              value={prefs.extraNotes}
+              onInput={(event) =>
+                setPrefs((current) => ({
+                  ...current,
+                  extraNotes: event.currentTarget.value,
+                }))
+              }
+            />
+          </div>
+
+          <div class="tp-sentence-foot">
+            <span class="tp-hint">
+              Tap any underlined phrase to change it.
+            </span>
+            <span class="small muted tp-saved-state">
+              {arePreferencesEqual(prefs, savedPrefs)
+                ? "✓ Saved"
+                : "Unsaved changes"}
+            </span>
+          </div>
+        </section>
+
+        {/* Anchored popover editor for the active underlined slot */}
+        {openSlot ? (
+          <div
+            ref={popRef}
+            class="tp-pop"
+            role="dialog"
+            aria-label={SLOT_LABELS[openSlot]}
+            style={
+              popPos
+                ? { left: `${popPos.left}px`, top: `${popPos.top}px` }
+                : undefined
+            }
+          >
+            <div class="tp-pop-head">
+              <span class="field-label">{SLOT_LABELS[openSlot]}</span>
+              <button
+                type="button"
+                class="link-btn small"
+                onClick={() => setOpenSlot(null)}
               >
-                {PACING_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                Done
+              </button>
             </div>
-            <div class="field-group">
-              <label class="field-label" for="pref-notes">
-                Extra Notes for Recommendations
-              </label>
-              <textarea
-                id="pref-notes"
-                class="profile-notes-textarea"
-                rows={5}
-                placeholder="e.g. Love witty dialogue, strong female leads, and satisfying endings."
-                value={prefs.extraNotes}
-                onInput={(event) =>
-                  setPrefs((current) => ({
-                    ...current,
-                    extraNotes: event.currentTarget.value,
-                  }))
+
+            {openSlot === "fav" ||
+            openSlot === "avoid" ||
+            openSlot === "authors" ? (
+              (() => {
+                const list =
+                  openSlot === "fav"
+                    ? prefs.favoriteTropes
+                    : openSlot === "avoid"
+                      ? prefs.avoidTropes
+                      : prefs.favoriteAuthors;
+                const existingLower = new Set(
+                  list.map((item) => item.trim().toLowerCase()),
+                );
+                const pool =
+                  openSlot === "fav"
+                    ? FAV_TROPE_SUGGESTIONS
+                    : openSlot === "avoid"
+                      ? AVOID_TROPE_SUGGESTIONS
+                      : topAuthors.map((a) => a.author);
+                const suggestions = pool
+                  .filter((item) => !existingLower.has(item.trim().toLowerCase()))
+                  .slice(0, 4);
+                const placeholder =
+                  openSlot === "fav"
+                    ? "Add a trope you love…"
+                    : openSlot === "avoid"
+                      ? "Add a hard no…"
+                      : "Add an author…";
+
+                const handleAdd = (event: Event): void => {
+                  event.preventDefault();
+                  if (!popDraft.trim()) return;
+                  addTagToSlot(openSlot, popDraft);
+                  setPopDraft("");
+                };
+
+                return (
+                  <div>
+                    <div class="tp-xchips">
+                      {list.length > 0 ? (
+                        list.map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            class={
+                              openSlot === "avoid"
+                                ? "tp-xchip no"
+                                : "tp-xchip"
+                            }
+                            title={`Remove ${value}`}
+                            onClick={() => removeTagFromSlot(openSlot, value)}
+                          >
+                            {value} <span class="x">×</span>
+                          </button>
+                        ))
+                      ) : (
+                        <span class="small muted" style={{ fontStyle: "italic" }}>
+                          Nothing here yet.
+                        </span>
+                      )}
+                    </div>
+                    <form class="tp-addrow" onSubmit={handleAdd}>
+                      <input
+                        ref={popInputRef}
+                        type="text"
+                        class="ol-field-input"
+                        placeholder={placeholder}
+                        value={popDraft}
+                        onInput={(event) =>
+                          setPopDraft(event.currentTarget.value)
+                        }
+                      />
+                      <button type="submit" class="btn btn-secondary btn-sm">
+                        Add
+                      </button>
+                    </form>
+                    {suggestions.length > 0 ? (
+                      <div class="tp-sugg">
+                        <span class="field-label">Try</span>
+                        {suggestions.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            class="quick-pick"
+                            onClick={() => addTagToSlot(openSlot, s)}
+                          >
+                            + {s}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()
+            ) : openSlot === "warnings" ? (
+              <div class="tp-xchips" id="pref-warning-chips">
+                {CONTENT_WARNINGS.map((warning) => {
+                  const activeWarn = warningSet.has(warning);
+                  return (
+                    <button
+                      key={warning}
+                      type="button"
+                      class={activeWarn ? "tp-xchip on-warn" : "tp-xchip off"}
+                      aria-pressed={activeWarn ? "true" : "false"}
+                      onClick={() => toggleWarning(warning)}
+                    >
+                      {warning}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              (() => {
+                const options =
+                  openSlot === "spice"
+                    ? SPICE_OPTIONS
+                    : openSlot === "length"
+                      ? LENGTH_OPTIONS
+                      : PACING_OPTIONS;
+                const current =
+                  openSlot === "spice"
+                    ? prefs.preferredSpice
+                    : openSlot === "length"
+                      ? prefs.preferredLength
+                      : prefs.preferredPacing;
+                return (
+                  <div class="tp-dial-opts" role="radiogroup">
+                    {options.map((opt) => {
+                      const selected = current === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected ? "true" : "false"}
+                          class={selected ? "tp-dial-btn on" : "tp-dial-btn"}
+                          onClick={() =>
+                            setPrefs((curr) =>
+                              openSlot === "spice"
+                                ? { ...curr, preferredSpice: opt.value }
+                                : openSlot === "length"
+                                  ? { ...curr, preferredLength: opt.value }
+                                  : { ...curr, preferredPacing: opt.value },
+                            )
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        ) : null}
+
+        {/* Two-column lower history & loved books grid */}
+        <div class="tp-lower-grid">
+          <section class="card">
+            <div class="eyebrow">From your history</div>
+            <h3>Your shelves say</h3>
+            <div class="tp-qtabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={historyTab === "authors" ? "true" : "false"}
+                class={historyTab === "authors" ? "tp-qtab on" : "tp-qtab"}
+                onClick={() => setHistoryTab("authors")}
+              >
+                Authors
+                <span class="n">{topAuthors.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={historyTab === "genres" ? "true" : "false"}
+                class={historyTab === "genres" ? "tp-qtab on" : "tp-qtab"}
+                onClick={() => setHistoryTab("genres")}
+              >
+                Genres &amp; shelves
+                <span class="n">{topGenres.length}</span>
+              </button>
+            </div>
+
+            {historyTab === "authors" ? (
+              (() => {
+                const visibleAuthors = showAllAuthors
+                  ? topAuthors
+                  : topAuthors.slice(0, 8);
+                const nudgeAuthor = topAuthors.find(
+                  (a) => a.count >= 3 && !isAutoBuyAuthor(a.author),
+                );
+                if (topAuthors.length === 0) {
+                  return (
+                    <p class="small muted" style={{ marginTop: "0.75rem" }}>
+                      Import your reading history to see your top authors.
+                    </p>
+                  );
                 }
-              />
-            </div>
-            <button type="submit" class="btn btn-primary" disabled={saveBusy}>
-              Save Preferences
-            </button>
-          </form>
-        </div>
+                return (
+                  <div id="profile-top-authors">
+                    <ul class="tp-ledger">
+                      {visibleAuthors.map((author, index) => {
+                        const inAuto = isAutoBuyAuthor(author.author);
+                        return (
+                          <li key={author.author}>
+                            <div class="tp-arow">
+                              <span class="rk">{padRank(index)}</span>
+                              <span class="nm" title={author.author}>
+                                {author.author}
+                              </span>
+                              <span class="dots" aria-hidden="true" />
+                              <span class="num">
+                                {author.count}
+                                {author.avg_rating
+                                  ? ` · ${author.avg_rating.toFixed(1)}★`
+                                  : ""}
+                              </span>
+                              <button
+                                type="button"
+                                class={inAuto ? "tp-ab-toggle on" : "tp-ab-toggle"}
+                                aria-pressed={inAuto ? "true" : "false"}
+                                onClick={() => toggleAutoBuyAuthor(author.author)}
+                              >
+                                {inAuto ? "✦ auto-buy" : "+ auto-buy"}
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {topAuthors.length > 8 ? (
+                      <button
+                        type="button"
+                        class="link-btn small"
+                        style={{ marginTop: "0.5rem" }}
+                        onClick={() => setShowAllAuthors((v) => !v)}
+                      >
+                        {showAllAuthors
+                          ? "Show fewer"
+                          : `Show all ${topAuthors.length}`}
+                      </button>
+                    ) : null}
+                    {nudgeAuthor ? (
+                      <div class="tp-nudge">
+                        <span class="ic" aria-hidden="true">
+                          ✦
+                        </span>
+                        <span>
+                          You&rsquo;ve read {nudgeAuthor.count} by{" "}
+                          <strong>{nudgeAuthor.author}</strong>
+                          {nudgeAuthor.avg_rating
+                            ? ` (avg ${nudgeAuthor.avg_rating.toFixed(1)}★)`
+                            : ""}{" "}
+                          — not on your auto-buy list yet.{" "}
+                          <button
+                            type="button"
+                            class="link-btn"
+                            onClick={() =>
+                              toggleAutoBuyAuthor(nudgeAuthor.author)
+                            }
+                          >
+                            Add them
+                          </button>
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()
+            ) : (
+              (() => {
+                if (topGenres.length === 0) {
+                  return (
+                    <p class="small muted" style={{ marginTop: "0.75rem" }}>
+                      Genres &amp; shelves will appear as you import or add
+                      books.
+                    </p>
+                  );
+                }
+                const maxGenreCount = Math.max(1, topGenres[0]?.count ?? 1);
+                return (
+                  <ul class="tp-ledger" id="profile-top-genres">
+                    {topGenres.map((genre) => {
+                      const isSelected = activeGenre === genre.name;
+                      const pct = Math.round(
+                        (genre.count / maxGenreCount) * 100,
+                      );
+                      return (
+                        <li key={genre.name}>
+                          <button
+                            type="button"
+                            class={isSelected ? "tp-grow g-on" : "tp-grow"}
+                            aria-pressed={isSelected ? "true" : "false"}
+                            onClick={() => void handleSelectGenre(genre.name)}
+                          >
+                            <span class="nm">{genre.name}</span>
+                            <span class="tp-gbar" aria-hidden="true">
+                              <i style={{ width: `${pct}%` }} />
+                            </span>
+                            <span class="num">{genre.count}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()
+            )}
+          </section>
 
-        <div class="stack">
-          <div class="card">
-            <h3>Top Authors From Your History</h3>
-            <div class="pill-list" id="profile-top-authors" style="margin-top:0.6rem;">
-              {topAuthors.length > 0 ? (
-                topAuthors.map((author) => (
-                  <span class="mini-pill" key={author.author}>
-                    {author.author} ({author.count}
-                    {author.avg_rating ? ` · ${author.avg_rating}★` : ""})
-                  </span>
-                ))
-              ) : (
-                <span class="small muted">
-                  Import your reading history to see your top authors.
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>Frequent Genres &amp; Shelves</h3>
-            <div class="pill-list" id="profile-top-genres" style="margin-top:0.6rem;">
-              {topGenres.length > 0 ? (
-                topGenres.map((genre) => (
-                  <span class="mini-pill" key={genre.name}>
-                    {genre.name} ({genre.count})
-                  </span>
-                ))
-              ) : (
-                <span class="small muted">
-                  Genres &amp; shelves will appear as you import or add books.
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div class="card">
+          <section class="card">
             <h3>{hasRatedLovedBooks ? "Books You Loved" : "Recently Read"}</h3>
-            {!hasRatedLovedBooks && lovedBooks.length > 0 ? (
+            {activeGenre ? (
+              <div class="tp-filter-note">
+                Shelved under <strong>{activeGenre}</strong>{" "}
+                <button
+                  type="button"
+                  class="link-btn small"
+                  onClick={() => setActiveGenre(null)}
+                >
+                  clear
+                </button>
+              </div>
+            ) : !hasRatedLovedBooks && lovedBooks.length > 0 ? (
               <p class="small muted loved-books-subtitle">
                 Star your favorites 4–5★ to curate your Loved Books
               </p>
             ) : null}
-            <ul id="profile-loved-books" class="compact-list">
-              {lovedBooks.length > 0 ? (
-                lovedBooks.slice(0, 10).map((book) => {
-                  const stars = formatCompactStars(book.rating);
-                  const isOpening = openingBookId === book.id;
-                  return (
-                    <li key={book.id} class="compact-list-row">
-                      <button
-                        type="button"
-                        class={
-                          isOpening
-                            ? "compact-list-btn is-loading"
-                            : "compact-list-btn"
-                        }
-                        disabled={openingBookId !== null}
-                        onClick={() => void handleOpenBook(book.id, book.title)}
-                      >
-                        <span class="compact-list-main">
-                          <strong>{book.title}</strong>{" "}
-                          <span class="muted">by {book.author || "Unknown"}</span>
-                        </span>
-                        <span class="compact-list-meta">
-                          {stars ? <span class="compact-list-stars">{stars}</span> : null}
-                          <span class="compact-list-chevron" aria-hidden="true">
-                            ›
-                          </span>
-                        </span>
-                      </button>
+
+            {(() => {
+              const filteredLoved = activeGenre
+                ? lovedBooks.filter((book) => {
+                    const tags = bookGenreIndex?.[book.id];
+                    if (!tags) return true;
+                    return tags.includes(activeGenre.trim().toLowerCase());
+                  })
+                : lovedBooks;
+              const shownBooks = filteredLoved.slice(0, 10);
+
+              return (
+                <ul id="profile-loved-books" class="compact-list">
+                  {shownBooks.length > 0 ? (
+                    shownBooks.map((book) => {
+                      const stars = formatCompactStars(book.rating);
+                      const isOpening = openingBookId === book.id;
+                      return (
+                        <li key={book.id} class="compact-list-row">
+                          <button
+                            type="button"
+                            class={
+                              isOpening
+                                ? "compact-list-btn is-loading"
+                                : "compact-list-btn"
+                            }
+                            disabled={openingBookId !== null}
+                            onClick={() =>
+                              void handleOpenBook(book.id, book.title)
+                            }
+                          >
+                            <span class="compact-list-main">
+                              <strong>{book.title}</strong>{" "}
+                              <span class="muted">
+                                by {book.author || "Unknown"}
+                              </span>
+                            </span>
+                            <span class="compact-list-meta">
+                              {stars ? (
+                                <span class="compact-list-stars">{stars}</span>
+                              ) : null}
+                              <span
+                                class="compact-list-chevron"
+                                aria-hidden="true"
+                              >
+                                ›
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })
+                  ) : (
+                    <li class="muted">
+                      {activeGenre
+                        ? `No books in this list tagged "${activeGenre}".`
+                        : "No rated or read books yet."}
                     </li>
-                  );
-                })
-              ) : (
-                <li class="muted">No rated or read books yet.</li>
-              )}
-            </ul>
-          </div>
+                  )}
+                </ul>
+              );
+            })()}
+          </section>
         </div>
       </div>
     </section>

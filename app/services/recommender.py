@@ -370,6 +370,24 @@ def _candidate_to_initial_recommendation(
     )
 
 
+def _record_catalog_book_safe(db: Database, data: dict[str, Any]) -> None:
+    """Quietly mirror enriched book metadata into the shared verified catalog."""
+    title = str(data.get("title") or "").strip()
+    if not title:
+        return
+    has_details = bool(
+        str(data.get("cover_url") or "").strip()
+        or str(data.get("description") or "").strip()
+        or (data.get("genres") or [])
+    )
+    if not has_details:
+        return
+    try:
+        db.central_db.upsert_catalog_book(data)
+    except Exception:
+        pass
+
+
 async def _enrich_candidate(
     client: httpx.AsyncClient, db: Database, cand: dict[str, Any]
 ) -> BookRecommendation:
@@ -402,6 +420,22 @@ async def _enrich_candidate(
             meta["genres"] = list(cand["genres"])[:6]
         if cand.get("verified"):
             meta["verified"] = True
+    description = meta["description"] or str(cand.get("blurb") or "").strip()
+    _record_catalog_book_safe(
+        db,
+        {
+            "title": meta["title"],
+            "author": meta["author"],
+            "isbn": meta["isbn"],
+            "cover_url": meta["cover_url"],
+            "description": description,
+            "published_year": meta["published_year"],
+            "page_count": meta["page_count"],
+            "genres": meta["genres"],
+            "verified": meta["verified"],
+            "source": "recommendation",
+        },
+    )
     sources = await find_all_options(
         BookQuery(
             title=meta["title"],
@@ -418,7 +452,7 @@ async def _enrich_candidate(
         published_year=meta["published_year"],
         page_count=meta["page_count"],
         cover_url=meta["cover_url"],
-        description=meta["description"] or str(cand.get("blurb") or "").strip(),
+        description=description,
         reason=str(cand.get("reason") or "").strip(),
         matched_tropes=[str(t) for t in (cand.get("matched_tropes") or [])][:6],
         genres=meta["genres"],
@@ -947,7 +981,28 @@ async def enrich_library_books(
                 or meta.get("genres")
                 or meta.get("page_count")
             ):
-                db.apply_book_enrichment(book["id"], meta)
+                updated = db.apply_book_enrichment(book["id"], meta)
+                if updated:
+                    _record_catalog_book_safe(
+                        db,
+                        {
+                            "title": updated.get("title") or book.get("title") or "",
+                            "author": updated.get("author") or book.get("author") or "",
+                            "isbn": updated.get("isbn") or meta.get("isbn") or "",
+                            "cover_url": updated.get("cover_url") or "",
+                            "description": updated.get("description") or "",
+                            "published_year": updated.get("published_year"),
+                            "page_count": updated.get("page_count"),
+                            "genres": updated.get("genres") or [],
+                            "tropes": updated.get("tropes") or [],
+                            "series_name": updated.get("series_name") or "",
+                            "series_position": updated.get("series_position"),
+                            "series_id": updated.get("series_id"),
+                            "series_total": updated.get("series_total"),
+                            "verified": bool(meta.get("verified")),
+                            "source": "library",
+                        },
+                    )
                 return True
             db.mark_book_enrichment_attempted(book["id"])
             return False

@@ -10,3 +10,172 @@
 @import "./index.css";
 
 /* No admin-specific <style> block existed in app/static/admin.html. */
+
+/* ---------- Readers & Friends (multi-user admin) ---------- */
+
+.admin-readers-header-actions,
+.admin-req-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.reader-count-pill,
+.pending-approval-pill {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--rule);
+  background: var(--page-tint);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.pending-approval-pill {
+  border-color: var(--euc);
+  background: var(--euc-tint);
+  color: var(--ink);
+}
+
+.reader-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--rule);
+  background: var(--page-tint);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.reader-badge.primary {
+  border-color: var(--euc);
+  background: var(--euc-tint);
+  color: var(--ink);
+}
+
+.change-req-meta .reader-badge {
+  margin-right: 0.35rem;
+}
+
+.reader-slug {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+  margin-left: 0.35rem;
+}
+
+.readers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.reader-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.reader-tile-head {
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.reader-tile-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.reader-meta {
+  margin-top: 0.3rem;
+}
+
+.reader-note {
+  margin-top: 0.3rem;
+  font-style: italic;
+}
+
+.reader-tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.reader-mode-btn {
+  flex-shrink: 0;
+}
+
+.add-reader-form {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+}
+
+.reader-created-banner {
+  margin: 0.25rem 0;
+}
+
+.reader-edit-form {
+  gap: 0.65rem;
+}
+
+.pair-code-row {
+  flex-wrap: wrap;
+}
+
+.pair-code-row select {
+  flex: 0 1 190px;
+  min-width: 140px;
+}
+
+.pair-code-row input {
+  flex: 1 1 200px;
+}
+
+.admin-req-approval-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px dashed var(--euc-rule);
+  border-radius: var(--radius);
+  background: var(--euc-tint);
+}
+
+.admin-req-approval-row input {
+  width: 100%;
+}
+
+.admin-req-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 640px) {
+  .reader-tile-head {
+    flex-direction: column;
+  }
+
+  .reader-mode-btn {
+    align-self: flex-start;
+  }
+
+  .pair-code-row select,
+  .pair-code-row input {
+    flex: 1 1 100%;
+  }
+}

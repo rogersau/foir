@@ -51,6 +51,8 @@
   font-weight: 600;
   color: var(--ink);
   line-height: 1.3;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .change-req-meta {
@@ -63,16 +65,21 @@
   font-size: 0.92rem;
   color: var(--ink-soft);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .change-req-reply {
-  padding: 0.6rem 0.75rem;
+  padding: 0.65rem 0.8rem;
   background: var(--euc-tint);
   border-left: 2px solid var(--euc);
   border-radius: 0 var(--radius) var(--radius) 0;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
   color: var(--ink);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .change-req-status {
@@ -121,6 +128,10 @@
   color: #e0765b;
 }
 
+.change-req-pending-note {
+  font-style: italic;
+}
+
 .change-req-followup {
   display: flex;
   gap: 0.45rem;
@@ -130,6 +141,139 @@
 .change-req-followup input {
   flex: 1;
   min-width: 0;
+}
+
+/* ---------- Admin Change Request Review & Git Controls ---------- */
+
+.admin-req-section-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  margin-bottom: 0.25rem;
+}
+
+.admin-req-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.admin-req-git-badge {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--rule);
+  background: var(--page-tint);
+  color: var(--ink-soft);
+}
+
+.admin-req-git-badge.live {
+  border-color: var(--euc);
+  color: var(--euc);
+}
+
+.admin-req-git-badge.merged {
+  background: var(--euc-tint);
+  border-color: var(--euc);
+  color: var(--ink);
+}
+
+.admin-req-git-badge.reverted {
+  border-color: #9e3b2e;
+  color: #9e3b2e;
+}
+
+[data-theme="dark"] .admin-req-git-badge.reverted {
+  border-color: #e0765b;
+  color: #e0765b;
+}
+
+.admin-req-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.admin-req-file-chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.14rem 0.45rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule-soft);
+  background: var(--page-tint);
+  color: var(--ink-soft);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.admin-req-details {
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+  padding: 0.5rem 0.7rem;
+}
+
+.admin-req-details summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  user-select: none;
+}
+
+.admin-req-tech-body {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule-soft);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-req-diff-pre {
+  margin: 0.5rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--ink);
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.admin-req-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.btn-danger-outline {
+  border-color: #9e3b2e;
+  color: #9e3b2e;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: rgba(158, 59, 46, 0.08);
+}
+
+[data-theme="dark"] .btn-danger-outline {
+  border-color: #e0765b;
+  color: #e0765b;
 }
 
 /* ---------- Random Kindle Highlight Card ---------- */

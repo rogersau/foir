@@ -1048,6 +1048,9 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
     """Build grouped series summaries from the user's library plus cached missing/next books."""
     all_books = db.list_books(limit=5000)
     caches = db.list_series_caches()
+    monitored_rows = db.list_monitored_series()
+    monitored_by_key = {m["series_key"]: m for m in monitored_rows}
+    monitored_by_id = {m["series_id"]: m for m in monitored_rows if m.get("series_id") is not None}
 
     by_series: dict[str, list[dict[str, Any]]] = {}
     for b in all_books:
@@ -1105,6 +1108,11 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
 
         from app.services.artwork import get_series_banner_url, series_slug
 
+        canon_key = _series_canonical_key(display_name) or display_name.strip().lower()
+        monitored_entry = (
+            monitored_by_id.get(series_id) if series_id is not None else None
+        ) or monitored_by_key.get(canon_key)
+
         groups.append(
             {
                 "series_name": display_name,
@@ -1122,6 +1130,8 @@ def build_series_overview(db: Database, shelf: str | None = None) -> list[dict[s
                 "missing_books": missing,
                 "next_book": next_book,
                 "has_catalog": bool(catalog_books),
+                "is_monitored": bool(monitored_entry and not monitored_entry.get("paused")),
+                "monitored_series_id": monitored_entry["id"] if monitored_entry else None,
             }
         )
 
