@@ -76,6 +76,8 @@ interface SettingsFormState {
   showRandomClipping: boolean;
   kindleEmail: string;
   amazonDomain: string;
+  shareFavoritesWithFriends: boolean;
+  shareNameOnFavorites: boolean;
 }
 
 function emptySettingsForm(): SettingsFormState {
@@ -87,6 +89,8 @@ function emptySettingsForm(): SettingsFormState {
     showRandomClipping: true,
     kindleEmail: "",
     amazonDomain: "amazon.com",
+    shareFavoritesWithFriends: true,
+    shareNameOnFavorites: false,
   };
 }
 
@@ -99,6 +103,8 @@ function settingsToForm(settings: ReaderSettings): SettingsFormState {
     showRandomClipping: settings.show_random_clipping !== false,
     kindleEmail: settings.kindle_email || "",
     amazonDomain: settings.amazon_domain || "amazon.com",
+    shareFavoritesWithFriends: settings.share_favorites_with_friends !== false,
+    shareNameOnFavorites: settings.share_name_on_favorites === true,
   };
 }
 
@@ -712,6 +718,8 @@ export function SettingsView() {
       show_random_clipping: form.showRandomClipping,
       kindle_email: form.kindleEmail.trim(),
       amazon_domain: form.amazonDomain.trim(),
+      share_favorites_with_friends: form.shareFavoritesWithFriends,
+      share_name_on_favorites: form.shareNameOnFavorites,
     };
 
     clippingDismissed.value = false;
@@ -932,6 +940,56 @@ export function SettingsView() {
               }
             />
             <span>Show a random Kindle clipping each time I open FOIR</span>
+          </label>
+        </div>
+
+        <div class="card stack full-span settings-friend-circle" id="friend-circle-card">
+          <h3>Friend Circle</h3>
+          <p class="muted small">
+            Only books you finish and rate 4.5–5★ are ever shared with other
+            readers on this FOIR. Your TBR, lower ratings, notes, and clippings
+            always stay private.
+          </p>
+          <label class="checkbox-pill">
+            <input
+              type="checkbox"
+              id="set-share-favorites"
+              checked={form.shareFavoritesWithFriends}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setForm((current) => ({
+                  ...current,
+                  shareFavoritesWithFriends: checked,
+                }));
+              }}
+            />
+            <span>
+              Share my 4.5–5★ favorites with friends in this bookshop
+            </span>
+          </label>
+          <label
+            class={
+              form.shareFavoritesWithFriends
+                ? "checkbox-pill"
+                : "checkbox-pill is-disabled"
+            }
+          >
+            <input
+              type="checkbox"
+              id="set-share-name-favorites"
+              checked={form.shareNameOnFavorites}
+              disabled={!form.shareFavoritesWithFriends}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  shareNameOnFavorites: event.currentTarget.checked,
+                }))
+              }
+            />
+            <span>
+              Show my name on my 5★ picks (off = anonymous &apos;Loved by a
+              friend&apos;)
+            </span>
           </label>
         </div>
 

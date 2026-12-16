@@ -42,6 +42,7 @@ import type {
   DetectSeriesResult,
   EnrichResult,
   FetchEpubParams,
+  FriendFavorite,
   GenerateCoverInput,
   GenerateCoverResponse,
   HardcoverStatus,
@@ -89,6 +90,8 @@ import type {
   SwipeDeckResponse,
   SwipeSynthesizeRequest,
   SwipeSynthesizeResponse,
+  SwipeSuperFetchInput,
+  SwipeSuperFetchResponse,
   SwipeVoteRecordInput,
   SwipeVoteRecordResponse,
   TbrPickRequest,
@@ -469,6 +472,12 @@ export const apiClient = {
       return api<DeletedResponse>(`${bookPath(bookId)}/epub`, { method: "DELETE" });
     },
 
+    sendToKindle(bookId: number): Promise<SendToKindleResponse> {
+      return api<SendToKindleResponse>(`${bookPath(bookId)}/send-to-kindle`, {
+        method: "POST",
+      });
+    },
+
     wordStats(bookId: number): Promise<WordStatsResponse> {
       return api<WordStatsResponse>(`${bookPath(bookId)}/word-stats`);
     },
@@ -642,6 +651,26 @@ export const apiClient = {
         method: "POST",
         body: payload,
       });
+    },
+
+    superFetch(payload: SwipeSuperFetchInput): Promise<SwipeSuperFetchResponse> {
+      return api<SwipeSuperFetchResponse>("/api/swipe/super-fetch", {
+        method: "POST",
+        body: payload,
+      });
+    },
+  },
+
+  friends: {
+    favorites(
+      options: { includeRead?: boolean; limit?: number } = {},
+    ): Promise<FriendFavorite[]> {
+      return api<FriendFavorite[]>(
+        `/api/friends/favorites${buildQuery({
+          include_read: options.includeRead,
+          limit: options.limit,
+        })}`,
+      );
     },
   },
 

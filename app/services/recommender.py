@@ -737,6 +737,32 @@ async def run_recommendations_pipeline(
                 *(_enrich_indexed(client, i, c) for i, c in enumerate(filtered))
             )
 
+    if recommendations:
+        try:
+            if db.central_db.count_users() > 1:
+                from app.services.friend_signals import (
+                    collect_friend_favorites,
+                    lookup_friend_signal,
+                )
+
+                by_norm, by_isbn = collect_friend_favorites(
+                    db.central_db,
+                    exclude_user_id=int(getattr(db, "user_id", 1) or 1),
+                )
+                if by_norm or by_isbn:
+                    for rec in recommendations:
+                        count, label = lookup_friend_signal(
+                            by_norm,
+                            by_isbn,
+                            title=rec.title,
+                            author=rec.author,
+                            isbn=rec.isbn,
+                        )
+                        rec.friend_loved_count = count
+                        rec.friend_loved_label = label
+        except Exception:
+            pass
+
     response = RecommendationResponse(
         provider_used=provider,
         recommendations=recommendations,

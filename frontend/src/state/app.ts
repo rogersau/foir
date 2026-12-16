@@ -387,6 +387,7 @@ export function initThemeListener(): () => void {
 
 export interface ToastAction {
   label: string;
+  pendingLabel?: string;
   onClick: () => void | Promise<void>;
 }
 

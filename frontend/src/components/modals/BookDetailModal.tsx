@@ -35,6 +35,7 @@ import type {
 import { SPICE_SHORT_LABELS, TEARS_SHORT_LABELS } from "../../lib/constants";
 import { clothThemeFor } from "../../lib/format";
 import { cachedCoverUrl, cleanAuthorDisplay } from "../BookCover";
+import FormattedBlurb from "../FormattedBlurb";
 import {
   bookDetailJustFinished,
   bookDetailState,
@@ -1167,7 +1168,9 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             style={{ marginTop: "0.75rem" }}
           >
             <summary>Book Blurb</summary>
-            <p id="bd-blurb-text">{book.description}</p>
+            <p id="bd-blurb-text">
+              <FormattedBlurb text={book.description} />
+            </p>
           </details>
 
           {/* EPUB Word Stats */}

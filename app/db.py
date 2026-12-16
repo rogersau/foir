@@ -390,9 +390,21 @@ class Database:
                     display_name TEXT NOT NULL,
                     is_primary INTEGER NOT NULL DEFAULT 0,
                     change_requests_require_approval INTEGER NOT NULL DEFAULT 1,
+                    daily_auto_fetch_limit INTEGER NOT NULL DEFAULT 3,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS auto_fetch_usage (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    book_title TEXT NOT NULL DEFAULT '',
+                    source_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_auto_fetch_usage_user_date
+                    ON auto_fetch_usage(user_id, created_at DESC);
 
                 CREATE TABLE IF NOT EXISTS shared_epubs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -545,6 +557,17 @@ class Database:
                     conn.execute(
                         f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1"
                     )
+            user_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "daily_auto_fetch_limit" not in user_cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN daily_auto_fetch_limit INTEGER NOT NULL DEFAULT 3"
+                )
+                conn.execute(
+                    "UPDATE users SET daily_auto_fetch_limit = 0 WHERE is_primary = 1"
+                )
             if self.is_primary:
                 user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                 if user_count == 0:
@@ -553,8 +576,9 @@ class Database:
                         """
                         INSERT INTO users (
                             slug, display_name, is_primary,
-                            change_requests_require_approval, created_at, updated_at
-                        ) VALUES ('primary', ?, 1, 0, ?, ?)
+                            change_requests_require_approval, daily_auto_fetch_limit,
+                            created_at, updated_at
+                        ) VALUES ('primary', ?, 1, 0, 0, ?, ?)
                         """,
                         (display_name, now, now),
                     )
@@ -1669,6 +1693,13 @@ class Database:
 
     @staticmethod
     def _row_to_user(row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
+        default_limit = 0 if bool(row["is_primary"]) else 3
+        limit_val = (
+            int(row["daily_auto_fetch_limit"])
+            if "daily_auto_fetch_limit" in keys and row["daily_auto_fetch_limit"] is not None
+            else default_limit
+        )
         return {
             "id": int(row["id"]),
             "slug": row["slug"],
@@ -1677,6 +1708,7 @@ class Database:
             "change_requests_require_approval": bool(
                 row["change_requests_require_approval"]
             ),
+            "daily_auto_fetch_limit": max(0, limit_val),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -1697,8 +1729,9 @@ class Database:
                     """
                     INSERT INTO users (
                         slug, display_name, is_primary,
-                        change_requests_require_approval, created_at, updated_at
-                    ) VALUES ('primary', ?, 1, 0, ?, ?)
+                        change_requests_require_approval, daily_auto_fetch_limit,
+                        created_at, updated_at
+                    ) VALUES ('primary', ?, 1, 0, 0, ?, ?)
                     """,
                     (display_name, now, now),
                 )
@@ -1748,24 +1781,32 @@ class Database:
         display_name: str,
         is_primary: bool = False,
         change_requests_require_approval: bool = True,
+        daily_auto_fetch_limit: int | None = None,
     ) -> dict[str, Any]:
         central = self.central_db
         now = _now_iso()
         clean_slug = (slug or "").strip()
         clean_name = (display_name or "").strip() or clean_slug or "Reader"
+        resolved_limit = (
+            max(0, int(daily_auto_fetch_limit))
+            if daily_auto_fetch_limit is not None
+            else (0 if is_primary else 3)
+        )
         with central.connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO users (
                     slug, display_name, is_primary,
-                    change_requests_require_approval, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    change_requests_require_approval, daily_auto_fetch_limit,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_slug,
                     clean_name,
                     1 if is_primary else 0,
                     1 if change_requests_require_approval else 0,
+                    resolved_limit,
                     now,
                     now,
                 ),
@@ -1781,6 +1822,7 @@ class Database:
         *,
         display_name: str | None = None,
         change_requests_require_approval: bool | None = None,
+        daily_auto_fetch_limit: int | None = None,
     ) -> dict[str, Any] | None:
         central = self.central_db
         fields: list[str] = []
@@ -1793,6 +1835,9 @@ class Database:
         if change_requests_require_approval is not None:
             fields.append("change_requests_require_approval = ?")
             params.append(1 if change_requests_require_approval else 0)
+        if daily_auto_fetch_limit is not None:
+            fields.append("daily_auto_fetch_limit = ?")
+            params.append(max(0, int(daily_auto_fetch_limit)))
         if not fields:
             return self.get_user(user_id)
         fields.append("updated_at = ?")
@@ -1808,6 +1853,51 @@ class Database:
                 "SELECT * FROM users WHERE id = ?", (int(user_id),)
             ).fetchone()
             return self._row_to_user(row) if row else None
+
+    def record_auto_fetch_usage(
+        self,
+        *,
+        user_id: int,
+        book_title: str = "",
+        source_id: str = "",
+    ) -> dict[str, Any]:
+        central = self.central_db
+        now = _now_iso()
+        with central.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO auto_fetch_usage (user_id, book_title, source_id, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    int(user_id),
+                    (book_title or "").strip()[:200],
+                    (source_id or "").strip()[:64],
+                    now,
+                ),
+            )
+            return {
+                "id": int(cur.lastrowid),
+                "user_id": int(user_id),
+                "book_title": (book_title or "").strip()[:200],
+                "source_id": (source_id or "").strip()[:64],
+                "created_at": now,
+            }
+
+    def count_auto_fetches_today(self, user_id: int) -> int:
+        central = self.central_db
+        start_of_day = datetime.now(timezone.utc).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ).isoformat()
+        with central.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) FROM auto_fetch_usage
+                WHERE user_id = ? AND created_at >= ?
+                """,
+                (int(user_id), start_of_day),
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
 
     def delete_user(self, user_id: int) -> bool:
         central = self.central_db
@@ -3873,8 +3963,19 @@ USER_SCOPED_SETTING_KEYS = frozenset(
         "gift_note_from",
         "christmas_greeting_enabled",
         "show_random_clipping",
+        "share_favorites_with_friends",
+        "share_name_on_favorites",
         "kindle_email",
         "amazon_domain",
+    }
+)
+
+_USER_BOOL_SETTING_KEYS = frozenset(
+    {
+        "christmas_greeting_enabled",
+        "show_random_clipping",
+        "share_favorites_with_friends",
+        "share_name_on_favorites",
     }
 )
 
@@ -3895,7 +3996,7 @@ def get_effective_setting(db: Database, key: str) -> Any:
         overrides = db.get_settings_overrides()
         if key in overrides and str(overrides[key]) != "":
             raw = overrides[key]
-            if key in ("christmas_greeting_enabled", "show_random_clipping"):
+            if key in _USER_BOOL_SETTING_KEYS:
                 return _parse_bool_setting(raw)
             return raw
         if db.is_primary:
@@ -3905,8 +4006,14 @@ def get_effective_setting(db: Database, key: str) -> Any:
             return (user or {}).get("display_name") or ""
         if key in ("gift_note", "gift_note_from", "kindle_email"):
             return ""
-        if key in ("christmas_greeting_enabled", "show_random_clipping"):
+        if key in (
+            "christmas_greeting_enabled",
+            "show_random_clipping",
+            "share_favorites_with_friends",
+        ):
             return True
+        if key in ("share_name_on_favorites",):
+            return False
         if key == "amazon_domain":
             return "amazon.com"
         return ""

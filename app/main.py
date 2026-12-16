@@ -38,6 +38,7 @@ from app.models import (
     ChangeRequestFollowUp,
     ChangeRequestGitActionOut,
     ChangeRequestOut,
+    FriendFavoriteOut,
     ImportResult,
     MonitoredSeriesCreate,
     MonitoredSeriesOut,
@@ -60,6 +61,8 @@ from app.models import (
     SwipeDeckRequest,
     SwipeDeckResponse,
     SwipeMoodProfileOut,
+    SwipeSuperFetchOut,
+    SwipeSuperFetchRequest,
     SwipeSynthesizeRequest,
     SwipeVoteRecordRequest,
     TasteProfileOut,
@@ -130,6 +133,7 @@ from app.services.ebook_library import (
     saved_epub_path,
     sync_shared_epubs,
 )
+from app.services.friend_signals import list_loved_by_friends
 from app.services.users import (
     build_admin_user_summary,
     create_reader_user,
@@ -155,7 +159,12 @@ from app.services.hardcover import (
     sync_hardcover_library,
     test_hardcover_connection,
 )
-from app.services.kindle_delivery import _sanitize_filename, send_epub_to_kindle
+from app.services.kindle_delivery import (
+    _sanitize_filename,
+    get_kindle_sender_email,
+    is_kindle_delivery_configured,
+    send_epub_to_kindle,
+)
 from app.services.matching import match_score
 from app.services.metadata import search_catalog
 from app.services.profile import build_taste_profile, compute_trope_counts
@@ -220,6 +229,7 @@ SECRET_KEYS = {
     "gemini_api_key",
     "hardcover_api_key",
     "opds_password",
+    "nightmail_api_key",
     "smtp_password",
     "mirror_cookie",
     "mirror_password",
@@ -234,6 +244,8 @@ READER_PREFERENCE_KEYS = frozenset(
         "gift_note_from",
         "christmas_greeting_enabled",
         "show_random_clipping",
+        "share_favorites_with_friends",
+        "share_name_on_favorites",
         "kindle_email",
         "amazon_domain",
     }
@@ -245,6 +257,8 @@ ALL_SETTING_KEYS = [
     "gift_note_from",
     "christmas_greeting_enabled",
     "show_random_clipping",
+    "share_favorites_with_friends",
+    "share_name_on_favorites",
     "llm_provider",
     "openai_api_key",
     "openai_base_url",
@@ -276,6 +290,9 @@ ALL_SETTING_KEYS = [
     "zlib_cli_language",
     "web_search_enabled",
     "kindle_email",
+    "nightmail_api_key",
+    "nightmail_base_url",
+    "nightmail_from_email",
     "smtp_host",
     "smtp_port",
     "smtp_username",
@@ -508,6 +525,9 @@ async def auth_status(request: Request) -> dict[str, Any]:
                 "is_primary": bool(user.get("is_primary")),
                 "change_requests_require_approval": bool(
                     user.get("change_requests_require_approval")
+                ),
+                "daily_auto_fetch_limit": int(
+                    user.get("daily_auto_fetch_limit", 0 if user.get("is_primary") else 3)
                 ),
                 "created_at": user.get("created_at") or "",
                 "updated_at": user.get("updated_at") or "",
@@ -965,6 +985,33 @@ async def download_book_epub(book_id: int) -> FileResponse:
         filename=book.get("epub_filename") or path.name,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.post("/api/books/{book_id}/send-to-kindle")
+async def send_saved_book_to_kindle(book_id: int) -> dict[str, Any]:
+    """Send a library book's already-saved EPUB straight to the reader's Kindle."""
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book or not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+    path = saved_epub_path(book.get("epub_path") or "")
+    if not path or not path.is_file():
+        udb.clear_book_epub(book_id)
+        raise HTTPException(
+            status_code=404,
+            detail="The saved EPUB file is missing from the books directory.",
+        )
+    epub_bytes = await asyncio.to_thread(path.read_bytes)
+    try:
+        return await send_epub_to_kindle(
+            udb,
+            epub_bytes=epub_bytes,
+            title=str(book.get("title") or "").strip() or path.stem,
+            author=str(book.get("author") or "").strip(),
+            filename=book.get("epub_filename") or path.name,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/books/{book_id}/epub")
@@ -1473,6 +1520,16 @@ async def swipe_deck(req: SwipeDeckRequest) -> SwipeDeckResponse:
     return await generate_swipe_deck(_user_db(), req)
 
 
+@app.get("/api/friends/favorites", response_model=list[FriendFavoriteOut])
+async def friends_favorites(
+    include_read: bool = Query(default=False),
+    limit: int = Query(default=40, ge=1, le=100),
+) -> list[dict[str, Any]]:
+    return list_loved_by_friends(
+        _user_db(), limit=limit, include_read=include_read
+    )
+
+
 @app.post("/api/swipe/synthesize", response_model=SwipeMoodProfileOut)
 async def swipe_synthesize(req: SwipeSynthesizeRequest) -> SwipeMoodProfileOut:
     return await synthesize_swipe_mood(_user_db(), req)
@@ -1503,6 +1560,189 @@ async def record_swipe_vote(payload: SwipeVoteRecordRequest) -> dict[str, Any]:
             },
         )
     return {"ok": True, "id": event["id"], "decision": event["decision"]}
+
+
+@app.post("/api/swipe/super-fetch", response_model=SwipeSuperFetchOut)
+async def swipe_super_fetch(
+    payload: SwipeSuperFetchRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Super-Like action: ensure book is on TBR, link from Shared Library or auto-fetch EPUB."""
+    central = _central_db()
+    udb = _user_db()
+    user = _current_user(request)
+    user_id = int(user["id"])
+    daily_limit = int(
+        user.get("daily_auto_fetch_limit", 0 if user.get("is_primary") else 3)
+    )
+    used_today = central.count_auto_fetches_today(user_id)
+
+    def _remaining(used: int) -> int | None:
+        return None if daily_limit <= 0 else max(0, daily_limit - used)
+
+    # 1. Resolve or create the book on the reader's TBR shelf.
+    book = udb.get_book(payload.book_id) if payload.book_id else None
+    if not book:
+        book = udb.find_book_by_title_author(payload.title, payload.author)
+    if not book and payload.isbn:
+        book = udb.find_book_by_isbn(payload.isbn)
+    if not book:
+        book, _ = udb.upsert_book(
+            {
+                "title": payload.title.strip(),
+                "author": payload.author.strip(),
+                "isbn": payload.isbn.strip(),
+                "shelf": "to-read",
+                "cover_url": payload.cover_url.strip(),
+                "description": payload.description.strip(),
+                "published_year": payload.published_year,
+                "page_count": payload.page_count,
+                "tropes": list(payload.tropes or []),
+                "series_name": payload.series_name.strip(),
+                "series_position": payload.series_position,
+                "series_total": payload.series_total,
+                "source_origin": "mood-swipe",
+            }
+        )
+    book_id = int(book["id"])
+
+    # 2. Already linked to an on-disk EPUB?
+    existing_rel = str(book.get("epub_path") or "").strip()
+    existing_path = saved_epub_path(existing_rel) if existing_rel else None
+    if book.get("has_epub") and existing_path and existing_path.is_file():
+        return {
+            "status": "already_owned",
+            "book": book,
+            "has_epub": True,
+            "source_name": "Your Library",
+            "filename": existing_path.name,
+            "used_quota": False,
+            "daily_limit": daily_limit,
+            "remaining_today": _remaining(used_today),
+            "message": f'"{book["title"]}" already has a saved EPUB — ready for Kindle!',
+        }
+
+    # 3. Check Shared Library (/books) FIRST — instant & zero quota!
+    shared = central.find_shared_epub(
+        title=book["title"],
+        author=book.get("author") or payload.author,
+        isbn=book.get("isbn") or payload.isbn,
+    )
+    shared_rel = str((shared or {}).get("rel_path") or "").strip()
+    shared_path = saved_epub_path(shared_rel) if shared_rel else None
+    if shared and shared_path and shared_path.is_file():
+        udb.set_book_epub(book_id, shared_rel)
+        udb.reconcile_watchlist_with_library()
+        updated = udb.get_book(book_id) or book
+        return {
+            "status": "linked_shared",
+            "book": updated,
+            "has_epub": True,
+            "source_name": "Shared Library",
+            "filename": shared_path.name,
+            "used_quota": False,
+            "daily_limit": daily_limit,
+            "remaining_today": _remaining(used_today),
+            "message": f'"{book["title"]}" is already in the Shared Library — ready for Kindle!',
+        }
+
+    # 4. Enforce per-reader daily external auto-fetch limit before hitting Z-Lib/mirrors.
+    if daily_limit > 0 and used_today >= daily_limit:
+        return {
+            "status": "quota_reached",
+            "book": book,
+            "has_epub": False,
+            "source_name": "",
+            "filename": "",
+            "used_quota": False,
+            "daily_limit": daily_limit,
+            "remaining_today": 0,
+            "message": (
+                f'Saved "{book["title"]}" to TBR! '
+                f"You've used today's {daily_limit} auto-fetch"
+                f"{'' if daily_limit == 1 else 'es'} — try again tomorrow or grab from Shelves."
+            ),
+        }
+
+    # 5. Auto-fetch from configured downloadable EPUB sources with strict validation.
+    title = str(book.get("title") or payload.title).strip()
+    author = str(book.get("author") or payload.author).strip()
+    isbn = str(book.get("isbn") or payload.isbn).strip()
+    query = BookQuery(title=title, author=author, isbn=isbn)
+    ordered = fetch_order_sources(udb)
+
+    async with httpx.AsyncClient() as client:
+        for src in ordered:
+            try:
+                options = await src.find_options(query, client, udb)
+            except Exception:
+                continue
+            epub_opts = [opt for opt in (options or []) if opt.kind == "epub"]
+            for opt in epub_opts[:3]:
+                try:
+                    epub_bytes, filename = await src.fetch_epub(
+                        opt.file_id, opt.url, client, udb
+                    )
+                except Exception:
+                    continue
+                validation = validate_epub(epub_bytes)
+                if not validation.valid:
+                    continue
+                cand_title = validation.title or opt.details or title
+                cand_author = validation.creator or ""
+                if match_score(title, author, cand_title, cand_author) < 0.65:
+                    continue
+                if validation.title and match_score(
+                    title, author, validation.title, validation.creator
+                ) < 0.65:
+                    continue
+
+                epub_bytes, _ = maybe_patch_epub_for_book(
+                    udb,
+                    epub_bytes,
+                    title=validation.title or title,
+                    author=validation.creator or author,
+                )
+                saved_info = save_epub_to_library(
+                    udb,
+                    book,
+                    epub_bytes,
+                    title=validation.title or title,
+                    author=validation.creator or author,
+                    fallback_filename=filename or "book.epub",
+                )
+                is_external = src.source_id != "local_folder"
+                if is_external:
+                    central.record_auto_fetch_usage(
+                        user_id=user_id,
+                        book_title=title,
+                        source_id=src.source_id,
+                    )
+                    used_today += 1
+                updated = udb.get_book(book_id) or book
+                return {
+                    "status": "fetched" if is_external else "linked_shared",
+                    "book": updated,
+                    "has_epub": True,
+                    "source_name": src.display_name,
+                    "filename": saved_info["filename"],
+                    "used_quota": is_external,
+                    "daily_limit": daily_limit,
+                    "remaining_today": _remaining(used_today),
+                    "message": f'EPUB ready for "{title}"!',
+                }
+
+    return {
+        "status": "not_found",
+        "book": book,
+        "has_epub": False,
+        "source_name": "",
+        "filename": "",
+        "used_quota": False,
+        "daily_limit": daily_limit,
+        "remaining_today": _remaining(used_today),
+        "message": f'Saved "{title}" to TBR — no downloadable EPUB found right now.',
+    }
 
 
 @app.get("/api/moods", response_model=list[SavedMoodOut])
@@ -2302,11 +2542,7 @@ def _serialize_settings(
     current_user: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     keys = ALL_SETTING_KEYS if include_admin else sorted(READER_PREFERENCE_KEYS)
-    smtp_host = str(get_effective_setting(central, "smtp_host") or "").strip()
-    smtp_username = str(get_effective_setting(central, "smtp_username") or "").strip()
-    smtp_from_email = str(
-        get_effective_setting(central, "smtp_from_email") or smtp_username or ""
-    ).strip()
+    smtp_from_email = get_kindle_sender_email(central)
     if current_user is None:
         current_user = (
             central.get_user(int(getattr(udb, "user_id", 1) or 1))
@@ -2316,8 +2552,9 @@ def _serialize_settings(
         "effective_llm_provider": resolve_llm_provider(udb),
         "hardcover_configured": is_hardcover_configured(central),
         "t3_configured": is_t3_configured(central),
-        "kindle_configured": bool(smtp_host),
+        "kindle_configured": is_kindle_delivery_configured(central),
         "clippings_count": udb.count_clippings(),
+        "friend_count": max(0, central.count_users() - 1),
         "admin_name": str(get_effective_setting(central, "admin_name") or "").strip(),
         "smtp_from_email": smtp_from_email,
         "current_user": {
@@ -2338,7 +2575,8 @@ def _serialize_settings(
             out[f"{k}_set"] = bool(str(val).strip())
         else:
             out[k] = val
-    out["smtp_from_email"] = smtp_from_email
+    if not include_admin:
+        out["smtp_from_email"] = smtp_from_email
     return out
 
 
@@ -2538,6 +2776,7 @@ async def admin_create_user(
         gift_note=payload.gift_note,
         gift_note_from=payload.gift_note_from,
         change_requests_require_approval=payload.change_requests_require_approval,
+        daily_auto_fetch_limit=payload.daily_auto_fetch_limit,
     )
     return build_admin_user_summary(central, user)
 
@@ -2558,6 +2797,7 @@ async def admin_update_user(
         user_id,
         display_name=payload.display_name,
         change_requests_require_approval=payload.change_requests_require_approval,
+        daily_auto_fetch_limit=payload.daily_auto_fetch_limit,
         gift_note=payload.gift_note,
         gift_note_from=payload.gift_note_from,
     )

@@ -18,6 +18,7 @@ import type {
   CatalogSearchHit,
   DirectSearchBook,
   DiscoveryDial,
+  FriendFavorite,
   LovedBook,
   Recommendation,
   RecommendationFeedbackInput,
@@ -194,6 +195,11 @@ export const quickPicks = signal<DiscoverQuickPicks>({
   topAuthors: [],
 });
 
+/* Friends' 4.5–5★ favorites (Friend Circle lane) */
+export const friendFavorites = signal<FriendFavorite[]>([]);
+export const friendFavoritesLoading = signal<boolean>(false);
+export const friendFavoritesLoaded = signal<boolean>(false);
+
 /* ------------------------------------------------------------------ */
 /* Mode & mood-builder helpers                                          */
 /* ------------------------------------------------------------------ */
@@ -277,6 +283,79 @@ export function setQuickPicksFromProfile(profile: TasteProfileResponse | null): 
     lovedBooks: (profile.loved_books ?? []).slice(0, 5),
     topAuthors: (profile.top_authors ?? []).slice(0, 5),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Friends' 5★ favorites                                               */
+/* ------------------------------------------------------------------ */
+
+export async function loadFriendFavorites(
+  options: { quiet?: boolean } = {},
+): Promise<FriendFavorite[]> {
+  friendFavoritesLoading.value = true;
+  try {
+    const items = await apiClient.friends.favorites({ limit: 24 });
+    friendFavorites.value = Array.isArray(items) ? items : [];
+    friendFavoritesLoaded.value = true;
+    return friendFavorites.value;
+  } catch (err) {
+    if (!options.quiet) {
+      showToast(errorMessage(err, "Couldn't load friends' favorites."), true);
+    }
+    return friendFavorites.value;
+  } finally {
+    friendFavoritesLoading.value = false;
+  }
+}
+
+export async function addFriendFavoriteToTbr(
+  item: FriendFavorite,
+): Promise<Book | null> {
+  if (!item?.title) return null;
+
+  const payload: BookCreate = {
+    title: item.title,
+    author: item.author,
+    isbn: item.isbn,
+    shelf: "to-read",
+    cover_url: item.cover_url,
+    description: item.description,
+    published_year: item.published_year,
+    page_count: item.page_count,
+    genres: item.genres,
+    tropes: item.tropes,
+    series_name: item.series_name,
+    series_position: item.series_position,
+    series_total: item.series_total,
+    source_origin: "friends",
+  };
+
+  try {
+    const book = await apiClient.books.create(payload);
+
+    const matches = (entry: FriendFavorite): boolean => {
+      if (item.isbn && entry.isbn) return entry.isbn === item.isbn;
+      return normTitleKey(entry.title) === normTitleKey(item.title);
+    };
+
+    friendFavorites.value = friendFavorites.value.map((entry) =>
+      matches(entry)
+        ? {
+            ...entry,
+            in_my_library: true,
+            my_book_id: book.id,
+            my_shelf: "to-read",
+          }
+        : entry,
+    );
+
+    showToast(`★ Saved "${item.title}" to your To Be Read shelf!`);
+    void refreshHeaderStats();
+    return book;
+  } catch (err) {
+    showToast(errorMessage(err, "Couldn't add that book to your TBR."), true);
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */

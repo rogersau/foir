@@ -70,6 +70,8 @@ def multi_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_module.settings, "t3_provider", "")
     monkeypatch.setattr(main_module.settings, "t3_model", "")
     monkeypatch.setattr(main_module.settings, "llm_provider", "none")
+    monkeypatch.setattr(main_module.settings, "nightmail_api_key", "")
+    monkeypatch.setattr(main_module.settings, "nightmail_from_email", "")
     monkeypatch.setattr(main_module.settings, "smtp_host", "")
     monkeypatch.setattr(main_module.settings, "smtp_username", "")
     monkeypatch.setattr(main_module.settings, "smtp_from_email", "")

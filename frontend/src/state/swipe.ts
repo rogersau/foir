@@ -40,7 +40,7 @@ import {
   SWIPE_MIN_VOTES,
 } from "../lib/constants";
 import { formatElapsed, normTitleKey } from "../lib/format";
-import { activeTab, refreshHeaderStats, showToast, switchTab } from "./app";
+import { activeTab, readerSettings, refreshHeaderStats, showToast, switchTab } from "./app";
 import {
   loadRecommendationHistory,
   loadSavedMoods,
@@ -60,6 +60,9 @@ export interface SwipeHangoverBook {
 export interface SwipeHistoryEntry {
   card: SwipeCard;
   decision: SwipeHistoryDecision;
+  mode?: SwipeMode;
+  createdBookPromise?: Promise<Book | null>;
+  cancelSuperFetch?: () => void;
 }
 
 export type SwipeTropePreference = "boost" | "avoid";
@@ -311,7 +314,7 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
     seed_book_id:
       mode === "discover" ? (swipeHangoverBook.value?.id ?? null) : null,
     exclude_tbr: mode === "discover",
-    count: mode === "tbr" ? 10 : 6,
+    count: mode === "discover" ? 6 : 10,
   };
 
   const promise = (async () => {
@@ -409,6 +412,128 @@ export function toggleSwipeRibbon(): boolean {
   return swipeRibbonExpanded.value;
 }
 
+const SUPER_FETCH_CANCEL_WINDOW_MS = 2500;
+
+async function runSuperFetchForCard(
+  card: SwipeCard,
+  bookId: number | null,
+): Promise<void> {
+  try {
+    const res = await apiClient.swipe.superFetch({
+      book_id: bookId,
+      title: card.title,
+      author: card.author || "",
+      isbn: card.isbn || "",
+      cover_url: card.cover_url || "",
+      description: card.blurb || "",
+      published_year: card.published_year ?? null,
+      page_count: card.page_count ?? null,
+      tropes: card.tropes || [],
+      series_name: card.series_name || "",
+      series_position: card.series_position ?? null,
+      series_total: card.series_total ?? null,
+    });
+    void refreshHeaderStats();
+
+    if (res.has_epub && res.book?.id) {
+      const targetBookId = res.book.id;
+      const kindleReady =
+        !readerSettings.value || readerSettings.value.kindle_configured !== false;
+      const readyLabel =
+        res.status === "linked_shared"
+          ? `✓ Shared EPUB linked for "${card.title}"!`
+          : `✓ EPUB ready for "${card.title}"!`;
+
+      showToast(
+        readyLabel,
+        false,
+        kindleReady
+          ? {
+              durationMs: 6500,
+              action: {
+                label: "Send to Kindle →",
+                pendingLabel: "Sending…",
+                onClick: async () => {
+                  try {
+                    const sent = await apiClient.books.sendToKindle(targetBookId);
+                    showToast(sent.message || `Sent "${card.title}" to Kindle!`);
+                  } catch (err) {
+                    const msg = errorMessage(err, "Could not send to Kindle.");
+                    showToast(
+                      msg.toLowerCase().includes("kindle email")
+                        ? "Set your Kindle email in Preferences first."
+                        : msg,
+                      true,
+                    );
+                  }
+                },
+              },
+            }
+          : { durationMs: 4500 },
+      );
+      return;
+    }
+
+    showToast(res.message || `Saved "${card.title}" to TBR.`, false, {
+      durationMs: 4500,
+    });
+  } catch (err) {
+    showToast(
+      errorMessage(err, `Saved "${card.title}" to TBR — couldn't auto-fetch EPUB.`),
+      true,
+    );
+  }
+}
+
+function scheduleSuperFetch(
+  card: SwipeCard,
+  bookPromise: Promise<Book | null>,
+): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancel = (): void => {
+    cancelled = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const kickOff = async (): Promise<void> => {
+    const saved = await bookPromise;
+    if (cancelled) return;
+    await runSuperFetchForCard(card, saved?.id ?? card.book_id ?? null);
+  };
+
+  // Shared Library EPUBs are already on disk (instant & 0 quota): link immediately.
+  if (card.has_epub) {
+    showToast(`★ Linking EPUB for "${card.title}"…`);
+    void kickOff();
+    return cancel;
+  }
+
+  // External auto-fetch: give a 2.5s cancel/undo window before hitting Z-Lib/mirrors.
+  showToast(`★ Saved & grabbing EPUB for "${card.title}"…`, false, {
+    durationMs: SUPER_FETCH_CANCEL_WINDOW_MS + 350,
+    action: {
+      label: "Cancel fetch",
+      pendingLabel: "Cancelling…",
+      onClick: () => {
+        cancel();
+        showToast(`Cancelled EPUB fetch — "${card.title}" stays on your TBR.`);
+      },
+    },
+  });
+  timer = setTimeout(() => {
+    timer = null;
+    if (cancelled) return;
+    void kickOff();
+  }, SUPER_FETCH_CANCEL_WINDOW_MS);
+
+  return cancel;
+}
+
 /**
  * Commit a decision on the active card. Waves 3/4 should animate the fly-out
  * first if desired, then call this; the card advances immediately.
@@ -417,11 +542,13 @@ export function commitSwipe(decision: SwipeHistoryDecision): boolean {
   const card = activeSwipeCard.value;
   if (!card || swipeSynthesized.value) return false;
 
-  swipeHistory.value = [...swipeHistory.value, { card, decision }];
+  const mode = swipeMode.value;
+  const entry: SwipeHistoryEntry = { card, decision, mode };
+  swipeHistory.value = [...swipeHistory.value, entry];
   swipeIndex.value += 1;
   swipeCardFlipped.value = false;
 
-  if (swipeMode.value === "discover") {
+  if (mode === "discover" || mode === "friends") {
     void apiClient.swipe
       .vote({
         title: card.title,
@@ -433,12 +560,18 @@ export function commitSwipe(decision: SwipeHistoryDecision): boolean {
       })
       .catch(() => {});
 
-    if (decision === "hide") {
-      showToast(`Hid "${card.title}" — won't show up again.`);
+    if (decision === "yes") {
+      entry.createdBookPromise = saveSwipeCardToTbr(card, {
+        toastMessage: `♥ Saved "${card.title}" to your TBR`,
+      });
     } else if (decision === "super") {
-      void saveSwipeCardToTbr(card);
+      const bookPromise = saveSwipeCardToTbr(card, { silent: true });
+      entry.createdBookPromise = bookPromise;
+      entry.cancelSuperFetch = scheduleSuperFetch(card, bookPromise);
     } else if (decision === "skip-read") {
-      void markSwipeCardAsRead(card);
+      entry.createdBookPromise = markSwipeCardAsRead(card);
+    } else if (decision === "hide") {
+      showToast(`Hid "${card.title}" — won't show up again.`);
     }
   } else {
     if (decision === "super") {
@@ -460,13 +593,57 @@ export function commitSwipe(decision: SwipeHistoryDecision): boolean {
   return true;
 }
 
-/** Undo the most recent decision and bring its card back on top. */
+/** Undo the most recent decision, roll back shelf changes / pending fetch, and bring its card back on top. */
 export function undoLastSwipe(): boolean {
-  if (!swipeHistory.value.length) return false;
+  const history = swipeHistory.value;
+  if (!history.length) return false;
 
-  swipeHistory.value = swipeHistory.value.slice(0, -1);
+  const last = history[history.length - 1];
+  last.cancelSuperFetch?.();
+
+  swipeHistory.value = history.slice(0, -1);
   swipeIndex.value = Math.max(0, swipeIndex.value - 1);
   swipeCardFlipped.value = false;
+
+  const entryMode = last.mode ?? swipeMode.value;
+  if (entryMode === "tbr") {
+    const bookId = last.card.book_id;
+    if (
+      bookId !== null &&
+      bookId !== undefined &&
+      (last.decision === "super" || last.decision === "skip-read" || last.decision === "hide")
+    ) {
+      if (swipeTbrPickedCard.value?.book_id === bookId) {
+        swipeTbrPickedCard.value = null;
+      }
+      void apiClient.books
+        .update(bookId, { shelf: "to-read" })
+        .then(() => {
+          void refreshHeaderStats();
+          showToast(`↩ Moved "${last.card.title}" back to TBR.`);
+        })
+        .catch(() => {});
+    }
+  } else if (
+    last.createdBookPromise &&
+    (last.decision === "yes" || last.decision === "super" || last.decision === "skip-read")
+  ) {
+    const key = cardSavedKey(last.card);
+    if (key && swipeSavedToTbrTitles.value.has(key)) {
+      const next = new Set(swipeSavedToTbrTitles.value);
+      next.delete(key);
+      swipeSavedToTbrTitles.value = next;
+    }
+    void last.createdBookPromise
+      .then(async (book) => {
+        if (!book?.id) return;
+        await apiClient.books.remove(book.id);
+        void refreshHeaderStats();
+        showToast(`↩ Undid "${last.card.title}" — removed from shelf.`);
+      })
+      .catch(() => {});
+  }
+
   return true;
 }
 
@@ -479,11 +656,19 @@ export function isSwipeCardSavedToTbr(card: SwipeCard): boolean {
   return Boolean(key) && swipeSavedToTbrTitles.value.has(key);
 }
 
+export interface SaveSwipeTbrOptions {
+  silent?: boolean;
+  toastMessage?: string;
+}
+
 /**
  * Save a swipe card to TBR. Marks it locally immediately (optimistic) and
  * rolls the marker back if the request fails.
  */
-export async function saveSwipeCardToTbr(card: SwipeCard): Promise<Book | null> {
+export async function saveSwipeCardToTbr(
+  card: SwipeCard,
+  options: SaveSwipeTbrOptions = {},
+): Promise<Book | null> {
   if (!card?.title) return null;
 
   const key = cardSavedKey(card);
@@ -501,12 +686,19 @@ export async function saveSwipeCardToTbr(card: SwipeCard): Promise<Book | null> 
     published_year: card.published_year ?? null,
     page_count: card.page_count ?? null,
     tropes: card.tropes || [],
+    series_name: card.series_name || "",
+    series_position: card.series_position ?? null,
+    series_total: card.series_total ?? null,
     source_origin: "mood-swipe",
   };
 
   try {
     const book = await apiClient.books.create(payload);
-    showToast(`★ Saved "${card.title}" to your To Be Read shelf!`);
+    if (!options.silent) {
+      showToast(
+        options.toastMessage || `♥ Saved "${card.title}" to your To Be Read shelf!`,
+      );
+    }
     void refreshHeaderStats();
     return book;
   } catch (err) {
@@ -1180,11 +1372,11 @@ export function resetSwipeSession(): Promise<void> {
   return loadSwipeDeck({ initial: true });
 }
 
-/** Switch between Discover and TBR Swipe modes with a fresh deck. */
+/** Switch between Discover, TBR, and Friends' 5★ Swipe modes with a fresh deck. */
 export function setSwipeMode(mode: SwipeMode): void {
   if (mode === swipeMode.value) return;
   swipeMode.value = mode;
-  if (mode === "tbr") {
+  if (mode !== "discover") {
     swipeHangoverBook.value = null;
   }
   bumpSwipeSessionVersion();

@@ -620,6 +620,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/{book_id}/send-to-kindle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Saved Book To Kindle
+         * @description Send a library book's already-saved EPUB straight to the reader's Kindle.
+         */
+        post: operations["send_saved_book_to_kindle_api_books__book_id__send_to_kindle_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/{book_id}/word-stats": {
         parameters: {
             query?: never;
@@ -824,6 +844,23 @@ export interface paths {
          *     the single-button "try another" flow.
          */
         get: operations["fetch_epub_api_fetch_epub_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/friends/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Friends Favorites */
+        get: operations["friends_favorites_api_friends_favorites_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1597,6 +1634,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/swipe/super-fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Swipe Super Fetch
+         * @description Super-Like action: ensure book is on TBR, link from Shared Library or auto-fetch EPUB.
+         */
+        post: operations["swipe_super_fetch_api_swipe_super_fetch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/swipe/synthesize": {
         parameters: {
             query?: never;
@@ -1959,6 +2016,11 @@ export interface components {
              * @default true
              */
             change_requests_require_approval: boolean;
+            /**
+             * Daily Auto Fetch Limit
+             * @default 3
+             */
+            daily_auto_fetch_limit: number;
             /** Display Name */
             display_name: string;
             /**
@@ -1980,6 +2042,11 @@ export interface components {
         /** AdminUserOut */
         AdminUserOut: {
             /**
+             * Auto Fetches Today
+             * @default 0
+             */
+            auto_fetches_today: number;
+            /**
              * Book Count
              * @default 0
              */
@@ -1988,6 +2055,11 @@ export interface components {
             change_requests_require_approval: boolean;
             /** Created At */
             created_at: string;
+            /**
+             * Daily Auto Fetch Limit
+             * @default 0
+             */
+            daily_auto_fetch_limit: number;
             /**
              * Device Count
              * @default 0
@@ -2033,6 +2105,8 @@ export interface components {
         AdminUserUpdate: {
             /** Change Requests Require Approval */
             change_requests_require_approval?: boolean | null;
+            /** Daily Auto Fetch Limit */
+            daily_auto_fetch_limit?: number | null;
             /** Display Name */
             display_name?: string | null;
             /** Gift Note */
@@ -2078,6 +2152,12 @@ export interface components {
             mirror_urls?: string | null;
             /** Mirror Username */
             mirror_username?: string | null;
+            /** Nightmail Api Key */
+            nightmail_api_key?: string | null;
+            /** Nightmail Base Url */
+            nightmail_base_url?: string | null;
+            /** Nightmail From Email */
+            nightmail_from_email?: string | null;
             /** Ollama Base Url */
             ollama_base_url?: string | null;
             /** Ollama Model */
@@ -2104,6 +2184,10 @@ export interface components {
             opencode_model?: string | null;
             /** Reader Name */
             reader_name?: string | null;
+            /** Share Favorites With Friends */
+            share_favorites_with_friends?: boolean | null;
+            /** Share Name On Favorites */
+            share_name_on_favorites?: boolean | null;
             /** Show Random Clipping */
             show_random_clipping?: boolean | null;
             /** Smtp From Email */
@@ -2472,6 +2556,16 @@ export interface components {
              * @default false
              */
             enriching: boolean;
+            /**
+             * Friend Loved Count
+             * @default 0
+             */
+            friend_loved_count: number;
+            /**
+             * Friend Loved Label
+             * @default
+             */
+            friend_loved_label: string;
             /** Genres */
             genres?: string[];
             /**
@@ -2686,6 +2780,80 @@ export interface components {
              * @default
              */
             user_name: string;
+        };
+        /** FriendFavoriteOut */
+        FriendFavoriteOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Avg Rating
+             * @default 5
+             */
+            avg_rating: number;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Friend Count
+             * @default 1
+             */
+            friend_count: number;
+            /**
+             * Friend Label
+             * @default
+             */
+            friend_label: string;
+            /** Genres */
+            genres?: string[];
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /**
+             * In My Library
+             * @default false
+             */
+            in_my_library: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** My Book Id */
+            my_book_id?: number | null;
+            /**
+             * My Shelf
+             * @default
+             */
+            my_shelf: string;
+            /** Page Count */
+            page_count?: number | null;
+            /** Published Year */
+            published_year?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Series Total */
+            series_total?: number | null;
+            /** Title */
+            title: string;
+            /** Tropes */
+            tropes?: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3339,6 +3507,16 @@ export interface components {
              */
             cover_url: string;
             /**
+             * Friend Loved Count
+             * @default 0
+             */
+            friend_loved_count: number;
+            /**
+             * Friend Loved Label
+             * @default
+             */
+            friend_loved_label: string;
+            /**
              * Has Epub
              * @default false
              */
@@ -3421,7 +3599,7 @@ export interface components {
              * @default discover
              * @enum {string}
              */
-            mode: "discover" | "tbr";
+            mode: "discover" | "tbr" | "friends";
             /** Pinned Tropes */
             pinned_tropes?: string[];
             /** Seed Book Id */
@@ -3440,7 +3618,7 @@ export interface components {
              * @default discover
              * @enum {string}
              */
-            mode: "discover" | "tbr";
+            mode: "discover" | "tbr" | "friends";
             /** Provider Used */
             provider_used: string;
             /**
@@ -3497,6 +3675,89 @@ export interface components {
             tropes?: string[];
             /** Vibe Summary */
             vibe_summary: string;
+        };
+        /** SwipeSuperFetchOut */
+        SwipeSuperFetchOut: {
+            book: components["schemas"]["BookOut"];
+            /**
+             * Daily Limit
+             * @default 0
+             */
+            daily_limit: number;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Remaining Today */
+            remaining_today?: number | null;
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "already_owned" | "linked_shared" | "fetched" | "quota_reached" | "not_found";
+            /**
+             * Used Quota
+             * @default false
+             */
+            used_quota: boolean;
+        };
+        /** SwipeSuperFetchRequest */
+        SwipeSuperFetchRequest: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** Page Count */
+            page_count?: number | null;
+            /** Published Year */
+            published_year?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Series Total */
+            series_total?: number | null;
+            /** Title */
+            title: string;
+            /** Tropes */
+            tropes?: string[];
         };
         /** SwipeSynthesizeRequest */
         SwipeSynthesizeRequest: {
@@ -5146,6 +5407,39 @@ export interface operations {
             };
         };
     };
+    send_saved_book_to_kindle_api_books__book_id__send_to_kindle_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_book_word_stats_api_books__book_id__word_stats_get: {
         parameters: {
             query?: never;
@@ -5532,6 +5826,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    friends_favorites_api_friends_favorites_get: {
+        parameters: {
+            query?: {
+                include_read?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendFavoriteOut"][];
                 };
             };
             /** @description Validation Error */
@@ -6911,6 +7237,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SwipeDeckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    swipe_super_fetch_api_swipe_super_fetch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwipeSuperFetchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SwipeSuperFetchOut"];
                 };
             };
             /** @description Validation Error */

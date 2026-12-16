@@ -29,6 +29,7 @@ import { showToast } from "../state/app";
 import { swipeMatchRecommendationId } from "../state/swipe";
 import BookCover from "./BookCover";
 import EpubGrabPanel from "./EpubGrabPanel";
+import FormattedBlurb from "./FormattedBlurb";
 
 export type RecBookCardVariant = "discover" | "swipe";
 export type RecBookCardShelf =
@@ -183,6 +184,14 @@ export function RecBookCard({
     </span>
   ));
 
+  const friendLovedLabel =
+    (book.friend_loved_label || "").trim() ||
+    ((book.friend_loved_count ?? 0) > 0
+      ? `Loved by ${book.friend_loved_count} friend${
+          book.friend_loved_count === 1 ? "" : "s"
+        }`
+      : "");
+
   const allSources = Array.isArray(book.sources) ? book.sources : [];
   const epubSources = allSources.filter((source) => source.can_send_to_kindle);
   const linkSources = allSources.filter((source) => !source.can_send_to_kindle);
@@ -277,6 +286,9 @@ export function RecBookCard({
         <div class="rec-meta">
           <h3>{book.title}</h3>
           <div class="rec-author">{book.author || "Unknown author"}</div>
+          {friendLovedLabel ? (
+            <div class="friend-loved-badge">★ {friendLovedLabel}</div>
+          ) : null}
           <RecSubmeta book={book} />
           <div class="pill-list" style={{ marginTop: "0.5rem" }}>
             {tropes}
@@ -289,7 +301,9 @@ export function RecBookCard({
           <div class="rec-blurb-wrap">
             <div class="blurb-label">Blurb</div>
             <p class="rec-desc" id={blurbId}>
-              {blurbExpanded || !blurb.isLong ? blurb.full : blurb.preview}
+              <FormattedBlurb
+                text={blurbExpanded || !blurb.isLong ? blurb.full : blurb.preview}
+              />
             </p>
             {blurb.isLong ? (
               <button

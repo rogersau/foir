@@ -115,6 +115,9 @@ interface SettingsFormState {
   zlib_cli_path: string;
   zlib_cli_language: string;
   kindle_email: string;
+  nightmail_api_key: string;
+  nightmail_base_url: string;
+  nightmail_from_email: string;
   smtp_host: string;
   smtp_port: string;
   smtp_username: string;
@@ -145,6 +148,9 @@ const EMPTY_SETTINGS_FORM: SettingsFormState = {
   zlib_cli_path: "",
   zlib_cli_language: "",
   kindle_email: "",
+  nightmail_api_key: "",
+  nightmail_base_url: "https://nightmail.dev",
+  nightmail_from_email: "",
   smtp_host: "",
   smtp_port: "587",
   smtp_username: "",
@@ -176,6 +182,9 @@ function settingsToForm(settings: AdminSettings): SettingsFormState {
     zlib_cli_path: settings.zlib_cli_path || "",
     zlib_cli_language: settings.zlib_cli_language || "",
     kindle_email: settings.kindle_email || "",
+    nightmail_api_key: "",
+    nightmail_base_url: settings.nightmail_base_url || "https://nightmail.dev",
+    nightmail_from_email: settings.nightmail_from_email || "",
     smtp_host: settings.smtp_host || "",
     smtp_port: String(settings.smtp_port || 587),
     smtp_username: settings.smtp_username || "",
@@ -236,12 +245,14 @@ export function AdminApp() {
   const [newReaderNote, setNewReaderNote] = useState("");
   const [newReaderFrom, setNewReaderFrom] = useState("");
   const [newReaderNeedsApproval, setNewReaderNeedsApproval] = useState(true);
+  const [newReaderDailyLimit, setNewReaderDailyLimit] = useState("3");
   const [creatingReader, setCreatingReader] = useState(false);
   const [createdReader, setCreatedReader] = useState<AdminUser | null>(null);
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editGiftNote, setEditGiftNote] = useState("");
   const [editGiftNoteFrom, setEditGiftNoteFrom] = useState("");
+  const [editDailyLimit, setEditDailyLimit] = useState("3");
   const [readerBusyId, setReaderBusyId] = useState<number | null>(null);
 
   const [approvalBusy, setApprovalBusy] = useState<{
@@ -551,6 +562,9 @@ export function AdminApp() {
       zlib_cli_path: form.zlib_cli_path.trim(),
       zlib_cli_language: form.zlib_cli_language.trim(),
       kindle_email: form.kindle_email.trim(),
+      nightmail_api_key: form.nightmail_api_key,
+      nightmail_base_url: form.nightmail_base_url.trim(),
+      nightmail_from_email: form.nightmail_from_email.trim(),
       smtp_host: form.smtp_host.trim(),
       smtp_port: parseInt(form.smtp_port, 10) || 587,
       smtp_username: form.smtp_username.trim(),
@@ -570,6 +584,7 @@ export function AdminApp() {
         gemini_api_key: "",
         hardcover_api_key: "",
         opds_password: "",
+        nightmail_api_key: "",
         smtp_password: "",
         t3_bridge_token: "",
       }));
@@ -642,16 +657,19 @@ export function AdminApp() {
     if (!name || creatingReader) return;
     setCreatingReader(true);
     try {
+      const parsedLimit = Math.max(0, Math.min(100, Number.parseInt(newReaderDailyLimit, 10) || 0));
       const created = await apiClient.admin.createUser({
         display_name: name,
         gift_note: newReaderNote.trim(),
         gift_note_from: newReaderFrom.trim(),
         change_requests_require_approval: newReaderNeedsApproval,
+        daily_auto_fetch_limit: parsedLimit,
       });
       setNewReaderName("");
       setNewReaderNote("");
       setNewReaderFrom("");
       setNewReaderNeedsApproval(true);
+      setNewReaderDailyLimit("3");
       setAddReaderOpen(false);
       setCreatedReader(created);
       await loadUsers();
@@ -692,6 +710,7 @@ export function AdminApp() {
     setEditDisplayName(user.display_name);
     setEditGiftNote(user.gift_note || "");
     setEditGiftNoteFrom(user.gift_note_from || "");
+    setEditDailyLimit(String(user.daily_auto_fetch_limit ?? (user.is_primary ? 0 : 3)));
   };
 
   const handleSaveReader = async (event: Event, user: AdminUser) => {
@@ -703,10 +722,12 @@ export function AdminApp() {
     }
     setReaderBusyId(user.id);
     try {
+      const parsedLimit = Math.max(0, Math.min(100, Number.parseInt(editDailyLimit, 10) || 0));
       const updated = await apiClient.admin.updateUser(user.id, {
         display_name: name,
         gift_note: editGiftNote.trim(),
         gift_note_from: editGiftNoteFrom.trim(),
+        daily_auto_fetch_limit: parsedLimit,
       });
       setUsers((prev) =>
         prev ? prev.map((row) => (row.id === updated.id ? updated : row)) : prev,
@@ -1247,6 +1268,21 @@ export function AdminApp() {
                   Searches and downloads EPUBs through the <code>zlib</code> CLI using the
                   session saved by <code>zlib login</code>.
                 </p>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label" for="new-reader-daily-limit">
+                      Daily Swipe Auto-Fetches (0 = unlimited)
+                    </label>
+                    <input
+                      type="number"
+                      id="new-reader-daily-limit"
+                      min={0}
+                      max={100}
+                      value={newReaderDailyLimit}
+                      onInput={(event) => setNewReaderDailyLimit(event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
                 <label class="checkbox-pill">
                   <input
                     type="checkbox"
@@ -1288,9 +1324,10 @@ export function AdminApp() {
               </div>
 
               <div class="card stack">
-                <h3>Send-to-Kindle (SMTP)</h3>
+                <h3>Send-to-Kindle (Nightmail / SMTP)</h3>
                 <p class="muted small">
-                  Approve the sender email inside Amazon Personal Document Settings.
+                  Approve the sender email inside Amazon Personal Document Settings. Nightmail is
+                  used automatically when an API key is configured; otherwise SMTP is used.
                 </p>
                 <div class="field-group">
                   <label class="field-label">Default Kindle Email</label>
@@ -1300,6 +1337,49 @@ export function AdminApp() {
                     placeholder="yourname_123@kindle.com"
                     value={form.kindle_email}
                     onInput={(event) => updateForm("kindle_email", event.currentTarget.value)}
+                  />
+                </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">
+                      Nightmail API Key{" "}
+                      <span class="secret-badge" id="badge-nightmail_api_key">
+                        {settingsSnapshot?.nightmail_api_key_set ? "✓ configured" : ""}
+                      </span>
+                    </label>
+                    <input
+                      type="password"
+                      id="set-nightmail-key"
+                      placeholder="nm_..."
+                      value={form.nightmail_api_key}
+                      onInput={(event) =>
+                        updateForm("nightmail_api_key", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Nightmail From Email</label>
+                    <input
+                      type="email"
+                      id="set-nightmail-from"
+                      placeholder="books@foir.maybalco.com"
+                      value={form.nightmail_from_email}
+                      onInput={(event) =>
+                        updateForm("nightmail_from_email", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Nightmail Base URL</label>
+                  <input
+                    type="url"
+                    id="set-nightmail-url"
+                    placeholder="https://nightmail.dev"
+                    value={form.nightmail_base_url}
+                    onInput={(event) =>
+                      updateForm("nightmail_base_url", event.currentTarget.value)
+                    }
                   />
                 </div>
                 <div class="two-col">
@@ -1792,6 +1872,21 @@ export function AdminApp() {
                     />
                   </div>
                 </div>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label" for="new-reader-daily-limit">
+                      Daily Swipe Auto-Fetches (0 = unlimited)
+                    </label>
+                    <input
+                      type="number"
+                      id="new-reader-daily-limit"
+                      min={0}
+                      max={100}
+                      value={newReaderDailyLimit}
+                      onInput={(event) => setNewReaderDailyLimit(event.currentTarget.value)}
+                    />
+                  </div>
+                </div>
                 <label class="checkbox-pill">
                   <input
                     type="checkbox"
@@ -1897,6 +1992,20 @@ export function AdminApp() {
                               }
                             />
                           </div>
+                          <div class="field-group">
+                            <label class="field-label">
+                              Daily Swipe Auto-Fetches (0 = unlimited)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={editDailyLimit}
+                              onInput={(event) =>
+                                setEditDailyLimit(event.currentTarget.value)
+                              }
+                            />
+                          </div>
                           <div class="reader-tile-actions">
                             <button
                               type="submit"
@@ -1934,7 +2043,10 @@ export function AdminApp() {
                                 {user.book_count === 1 ? "book" : "books"} ·{" "}
                                 {user.device_count}{" "}
                                 {user.device_count === 1 ? "device" : "devices"} · Kindle{" "}
-                                {user.kindle_email_set ? "configured" : "not set"}
+                                {user.kindle_email_set ? "configured" : "not set"} ·{" "}
+                                {(user.daily_auto_fetch_limit ?? 0) === 0
+                                  ? "Auto-fetch: unlimited"
+                                  : `Auto-fetch: ${user.auto_fetches_today ?? 0}/${user.daily_auto_fetch_limit}/day`}
                                 {user.pending_wish_count > 0
                                   ? ` · ${user.pending_wish_count} pending ${
                                       user.pending_wish_count === 1 ? "wish" : "wishes"

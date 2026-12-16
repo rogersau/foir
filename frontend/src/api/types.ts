@@ -374,6 +374,8 @@ export interface Recommendation {
   verified: boolean;
   sources: SourceOption[];
   enriching: boolean;
+  friend_loved_count?: number;
+  friend_loved_label?: string;
 }
 
 export interface RecommendationResponse {
@@ -457,7 +459,7 @@ export interface TbrPickRequest {
 }
 
 export type SwipeDecision = "yes" | "no" | "super" | "hide";
-export type SwipeMode = "discover" | "tbr";
+export type SwipeMode = "discover" | "tbr" | "friends";
 export type SwipeEventDecision = "yes" | "no" | "super" | "hide" | "skip-read";
 
 export interface SwipeVote {
@@ -506,6 +508,30 @@ export interface SwipeCard {
   community_rating?: number | null;
   book_id?: number | null;
   has_epub?: boolean;
+  friend_loved_count?: number;
+  friend_loved_label?: string;
+}
+
+export interface FriendFavorite {
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  description: string;
+  published_year: number | null;
+  page_count: number | null;
+  genres: string[];
+  tropes: string[];
+  series_name: string;
+  series_position: number | null;
+  series_total: number | null;
+  friend_count: number;
+  avg_rating: number;
+  friend_label: string;
+  has_epub: boolean;
+  in_my_library: boolean;
+  my_book_id: number | null;
+  my_shelf: string;
 }
 
 export interface SwipeDeckRequest {
@@ -532,6 +558,40 @@ export interface SwipeDeckResponse {
   warning: string;
   mode?: SwipeMode;
   seed_book_title?: string;
+}
+
+export interface SwipeSuperFetchInput {
+  book_id?: number | null;
+  title: string;
+  author?: string;
+  isbn?: string;
+  cover_url?: string;
+  description?: string;
+  published_year?: number | null;
+  page_count?: number | null;
+  tropes?: string[];
+  series_name?: string;
+  series_position?: number | null;
+  series_total?: number | null;
+}
+
+export type SwipeSuperFetchStatus =
+  | "already_owned"
+  | "linked_shared"
+  | "fetched"
+  | "quota_reached"
+  | "not_found";
+
+export interface SwipeSuperFetchResponse {
+  status: SwipeSuperFetchStatus;
+  book: Book;
+  has_epub: boolean;
+  source_name: string;
+  filename: string;
+  used_quota: boolean;
+  daily_limit: number;
+  remaining_today: number | null;
+  message: string;
 }
 
 export interface SwipeSynthesizeResponse {
@@ -875,6 +935,9 @@ export interface ReaderSettings {
   amazon_domain: string;
   smtp_from_email?: string;
   current_user?: UserSummary;
+  share_favorites_with_friends?: boolean;
+  share_name_on_favorites?: boolean;
+  friend_count?: number;
 }
 
 /** Full admin settings payload from `/api/admin/settings`. */
@@ -916,6 +979,10 @@ export interface AdminSettings extends ReaderSettings {
   zlib_cli_path: string;
   zlib_cli_language: string;
   web_search_enabled: boolean;
+  nightmail_api_key: string;
+  nightmail_api_key_set: boolean;
+  nightmail_base_url: string;
+  nightmail_from_email: string;
   smtp_host: string;
   smtp_port: number | null;
   smtp_username: string;
@@ -931,7 +998,10 @@ export interface AdminSettings extends ReaderSettings {
 }
 
 /** Every writable setting key, all optional (`AppSettingsUpdate`). */
-export type SettingsUpdate = components["schemas"]["AppSettingsUpdate"];
+export type SettingsUpdate = components["schemas"]["AppSettingsUpdate"] & {
+  share_favorites_with_friends?: boolean | null;
+  share_name_on_favorites?: boolean | null;
+};
 
 export interface AdminStatus {
   password_configured: boolean;
@@ -955,6 +1025,7 @@ export interface UserSummary {
   display_name: string;
   is_primary: boolean;
   change_requests_require_approval: boolean;
+  daily_auto_fetch_limit?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -963,6 +1034,7 @@ export interface AdminUser extends UserSummary {
   book_count: number;
   device_count: number;
   pending_wish_count: number;
+  auto_fetches_today?: number;
   kindle_email_set: boolean;
   kindle_email: string;
   gift_note: string;
@@ -975,6 +1047,7 @@ export interface AdminUserCreate {
   gift_note?: string;
   gift_note_from?: string;
   change_requests_require_approval?: boolean;
+  daily_auto_fetch_limit?: number;
 }
 
 export interface AdminUserUpdate {
@@ -982,6 +1055,7 @@ export interface AdminUserUpdate {
   gift_note?: string | null;
   gift_note_from?: string | null;
   change_requests_require_approval?: boolean | null;
+  daily_auto_fetch_limit?: number | null;
 }
 
 export interface PairedDevice {

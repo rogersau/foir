@@ -180,6 +180,13 @@
             "title": "Change Requests Require Approval",
             "type": "boolean"
           },
+          "daily_auto_fetch_limit": {
+            "default": 3,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Daily Auto Fetch Limit",
+            "type": "integer"
+          },
           "display_name": {
             "maxLength": 80,
             "minLength": 1,
@@ -213,6 +220,11 @@
       },
       "AdminUserOut": {
         "properties": {
+          "auto_fetches_today": {
+            "default": 0,
+            "title": "Auto Fetches Today",
+            "type": "integer"
+          },
           "book_count": {
             "default": 0,
             "title": "Book Count",
@@ -225,6 +237,11 @@
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "daily_auto_fetch_limit": {
+            "default": 0,
+            "title": "Daily Auto Fetch Limit",
+            "type": "integer"
           },
           "device_count": {
             "default": 0,
@@ -301,6 +318,19 @@
               }
             ],
             "title": "Change Requests Require Approval"
+          },
+          "daily_auto_fetch_limit": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Auto Fetch Limit"
           },
           "display_name": {
             "anyOf": [
@@ -542,6 +572,39 @@
             ],
             "title": "Mirror Username"
           },
+          "nightmail_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightmail Api Key"
+          },
+          "nightmail_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightmail Base Url"
+          },
+          "nightmail_from_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightmail From Email"
+          },
           "ollama_base_url": {
             "anyOf": [
               {
@@ -684,6 +747,28 @@
               }
             ],
             "title": "Reader Name"
+          },
+          "share_favorites_with_friends": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Favorites With Friends"
+          },
+          "share_name_on_favorites": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Name On Favorites"
           },
           "show_random_clipping": {
             "anyOf": [
@@ -1532,6 +1617,16 @@
             "title": "Enriching",
             "type": "boolean"
           },
+          "friend_loved_count": {
+            "default": 0,
+            "title": "Friend Loved Count",
+            "type": "integer"
+          },
+          "friend_loved_label": {
+            "default": "",
+            "title": "Friend Loved Label",
+            "type": "string"
+          },
           "genres": {
             "items": {
               "type": "string"
@@ -2128,6 +2223,143 @@
           "updated_at"
         ],
         "title": "ChangeRequestOut",
+        "type": "object"
+      },
+      "FriendFavoriteOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "avg_rating": {
+            "default": 5.0,
+            "title": "Avg Rating",
+            "type": "number"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "friend_count": {
+            "default": 1,
+            "title": "Friend Count",
+            "type": "integer"
+          },
+          "friend_label": {
+            "default": "",
+            "title": "Friend Label",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "in_my_library": {
+            "default": false,
+            "title": "In My Library",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "my_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Book Id"
+          },
+          "my_shelf": {
+            "default": "",
+            "title": "My Shelf",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "FriendFavoriteOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3335,6 +3567,16 @@
             "title": "Cover Url",
             "type": "string"
           },
+          "friend_loved_count": {
+            "default": 0,
+            "title": "Friend Loved Count",
+            "type": "integer"
+          },
+          "friend_loved_label": {
+            "default": "",
+            "title": "Friend Loved Label",
+            "type": "string"
+          },
           "has_epub": {
             "default": false,
             "title": "Has Epub",
@@ -3477,7 +3719,8 @@
             "default": "discover",
             "enum": [
               "discover",
-              "tbr"
+              "tbr",
+              "friends"
             ],
             "title": "Mode",
             "type": "string"
@@ -3531,7 +3774,8 @@
             "default": "discover",
             "enum": [
               "discover",
-              "tbr"
+              "tbr",
+              "friends"
             ],
             "title": "Mode",
             "type": "string"
@@ -3638,6 +3882,172 @@
           "vibe_summary"
         ],
         "title": "SwipeMoodProfileOut",
+        "type": "object"
+      },
+      "SwipeSuperFetchOut": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/BookOut"
+          },
+          "daily_limit": {
+            "default": 0,
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "remaining_today": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Today"
+          },
+          "source_name": {
+            "default": "",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "already_owned",
+              "linked_shared",
+              "fetched",
+              "quota_reached",
+              "not_found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_quota": {
+            "default": false,
+            "title": "Used Quota",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "book"
+        ],
+        "title": "SwipeSuperFetchOut",
+        "type": "object"
+      },
+      "SwipeSuperFetchRequest": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "series_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Total"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tropes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SwipeSuperFetchRequest",
         "type": "object"
       },
       "SwipeSynthesizeRequest": {
@@ -6010,6 +6420,48 @@
         "summary": "Restore Book Cover"
       }
     },
+    "/api/books/{book_id}/send-to-kindle": {
+      "post": {
+        "description": "Send a library book's already-saved EPUB straight to the reader's Kindle.",
+        "operationId": "send_saved_book_to_kindle_api_books__book_id__send_to_kindle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Send Saved Book To Kindle Api Books  Book Id  Send To Kindle Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Saved Book To Kindle"
+      }
+    },
     "/api/books/{book_id}/word-stats": {
       "get": {
         "description": "Return most-mentioned words for a book's saved EPUB, generating on demand if missing.",
@@ -6697,6 +7149,62 @@
           }
         },
         "summary": "Fetch Epub"
+      }
+    },
+    "/api/friends/favorites": {
+      "get": {
+        "operationId": "friends_favorites_api_friends_favorites_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_read",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Read",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 40,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FriendFavoriteOut"
+                  },
+                  "title": "Response Friends Favorites Api Friends Favorites Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Friends Favorites"
       }
     },
     "/api/hardcover/status": {
@@ -8383,6 +8891,45 @@
           }
         },
         "summary": "Swipe Deck"
+      }
+    },
+    "/api/swipe/super-fetch": {
+      "post": {
+        "description": "Super-Like action: ensure book is on TBR, link from Shared Library or auto-fetch EPUB.",
+        "operationId": "swipe_super_fetch_api_swipe_super_fetch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwipeSuperFetchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwipeSuperFetchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Swipe Super Fetch"
       }
     },
     "/api/swipe/synthesize": {

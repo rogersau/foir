@@ -479,6 +479,136 @@
   opacity: 0.88;
 }
 
+/* ---------- Loved by Friends · 5★ Picks lane ---------- */
+
+.friend-loves-section {
+  margin-top: 1.9rem;
+}
+
+.friend-lane-head {
+  align-items: baseline;
+}
+
+.friend-lane {
+  display: flex;
+  gap: 0.85rem;
+  overflow-x: auto;
+  padding: 0.15rem 0.1rem 0.7rem;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.friend-lane::-webkit-scrollbar {
+  height: 6px;
+}
+
+.friend-lane::-webkit-scrollbar-thumb {
+  background: var(--rule);
+  border-radius: var(--pill);
+}
+
+.friend-pick-card {
+  flex: 0 0 292px;
+  min-width: 0;
+  display: flex;
+  gap: 0.8rem;
+  padding: 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  box-shadow: var(--sheet-shadow);
+  scroll-snap-align: start;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.friend-pick-card:hover {
+  box-shadow: var(--sheet-shadow-lift);
+  transform: translateY(-1px);
+}
+
+.friend-pick-cover {
+  flex-shrink: 0;
+}
+
+.friend-pick-cover .cover-wrap {
+  width: 64px;
+  min-width: 64px;
+  height: 96px;
+  padding: 0.45rem 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.15;
+}
+
+.friend-pick-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.friend-pick-meta {
+  min-width: 0;
+}
+
+.friend-pick-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.friend-pick-author {
+  margin-top: 0.16rem;
+  font-size: 0.86rem;
+  font-style: italic;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-pick-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.friend-pick-action {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  padding-top: 0.15rem;
+}
+
+.friend-pick-action .btn-sm {
+  padding: 0.26rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.friend-shelf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border: 1px solid var(--euc-rule);
+  border-radius: var(--pill);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-family: var(--font-mono);
+  font-size: 0.53rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 /* ---------- Sticky summary bar (Results phase) ---------- */
 
 .ol-summary-bar {
@@ -1038,6 +1168,10 @@ input[type="search"]::-webkit-search-cancel-button:hover {
 
   .ol-tiles {
     grid-template-columns: 1fr;
+  }
+
+  .friend-pick-card {
+    flex-basis: 264px;
   }
 
   .ol-summary-bar {

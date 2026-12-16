@@ -23,6 +23,7 @@ import apiClient from "../api/client";
 import type {
   DirectSearchBook,
   DiscoveryDial,
+  FriendFavorite,
   Recommendation,
   RecommendationHistoryItem,
   RecommendationRequest,
@@ -49,6 +50,7 @@ import {
   activeTab,
   latestProfile,
   openSaveMoodModal,
+  readerSettings,
   refreshHeaderStats,
   showToast,
   switchTab,
@@ -57,6 +59,7 @@ import {
   activeSavedMoodId,
   activeTropeTab,
   addCustomTrope,
+  addFriendFavoriteToTbr,
   addSimilarAuthor,
   addSimilarBook,
   applyMoodToDiscover,
@@ -78,8 +81,12 @@ import {
   dismissRestoredHistory,
   doomScrollActive,
   doomScrollExhausted,
+  friendFavorites,
+  friendFavoritesLoaded,
+  friendFavoritesLoading,
   lastRecPayload,
   lengthPref,
+  loadFriendFavorites,
   loadMoreRecommendations,
   moodText,
   newReleasesOnly,
@@ -123,6 +130,7 @@ import {
   useTasteProfile,
   type DiscoverMode,
 } from "../state/discover";
+import { setSwipeMode } from "../state/swipe";
 import { addToWatchlist, findWatchedItem } from "../state/watchlist";
 
 /* ------------------------------------------------------------------ */
@@ -817,6 +825,87 @@ function TbrPickCard({ book, index }: TbrPickCardProps) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Friends' 5★ favorite card                                          */
+/* ------------------------------------------------------------------ */
+
+function friendShelfLabel(shelf: string): string {
+  switch (shelf) {
+    case "to-read":
+      return "On your TBR";
+    case "currently-reading":
+      return "Currently Reading";
+    case "read":
+      return "On your Read shelf";
+    case "dnf":
+      return "Set aside (DNF)";
+    case "dismissed":
+      return "Dismissed";
+    default:
+      return "In your library";
+  }
+}
+
+function FriendFavoriteCard({ item }: { item: FriendFavorite }) {
+  const [busy, setBusy] = useState(false);
+
+  const handleAdd = async (): Promise<void> => {
+    if (busy || item.in_my_library) return;
+    setBusy(true);
+    try {
+      await addFriendFavoriteToTbr(item);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <article class="friend-pick-card">
+      <div class="friend-pick-cover">
+        <BookCover
+          title={item.title}
+          author={item.author}
+          coverUrl={item.cover_url}
+          variant="card"
+          fallback="text"
+          alt={item.title}
+          loading="lazy"
+        />
+      </div>
+      <div class="friend-pick-body">
+        <div class="friend-pick-meta">
+          <h4 class="friend-pick-title">{item.title}</h4>
+          <div class="friend-pick-author">
+            {item.author || "Unknown author"}
+          </div>
+        </div>
+        <div class="friend-pick-badges">
+          <span class="friend-loved-badge">★ {item.friend_label}</span>
+          {item.has_epub ? (
+            <span class="swipe-epub-badge">↓ EPUB ready</span>
+          ) : null}
+        </div>
+        <div class="friend-pick-action">
+          {item.in_my_library ? (
+            <span class="friend-shelf-badge">
+              {friendShelfLabel(item.my_shelf)}
+            </span>
+          ) : (
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm friend-add-tbr-btn"
+              disabled={busy}
+              onClick={() => void handleAdd()}
+            >
+              {busy ? "Adding…" : "+ Add to TBR"}
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Bottom sheets: Browse Tropes & Fine-tune                            */
 /* ------------------------------------------------------------------ */
 
@@ -1384,10 +1473,25 @@ export function DiscoverView() {
   const moods = savedMoods.value;
   const activeMoodId = activeSavedMoodId.value;
   const tbrCount = latestProfile.value?.stats?.to_read ?? 0;
+  const friendPicks = friendFavorites.value;
+  const friendCount = readerSettings.value?.friend_count ?? 0;
 
   const showLoadMore = doomScrollActive.value || recLoadingMore.value;
   const recCount = recs.length;
   const hasAnyResults = recCount > 0 || tbrRecs.length > 0;
+
+  /* Lazily load friends' 4.5–5★ favorites when Discover opens (quietly). */
+  useEffect(() => {
+    if (!isActiveTab) return;
+    if (friendCount <= 0) return;
+    if (friendFavoritesLoaded.value || friendFavoritesLoading.value) return;
+    void loadFriendFavorites({ quiet: true });
+  }, [
+    isActiveTab,
+    friendCount,
+    friendFavoritesLoaded.value,
+    friendFavoritesLoading.value,
+  ]);
 
   /* Auto-enter results phase if a recommendation job is resumed on boot. */
   const didCheckBootJob = useRef(false);
@@ -2351,6 +2455,37 @@ export function DiscoverView() {
                   </p>
                 </div>
               </Fragment>
+            ) : null}
+
+            {friendPicks.length > 0 ? (
+              <section
+                class="ol-quiet-section friend-loves-section"
+                aria-label="Loved by Friends"
+              >
+                <div class="ol-section-row friend-lane-head">
+                  <span class="field-label">
+                    Loved by Friends · 5★ Picks
+                  </span>
+                  <button
+                    type="button"
+                    class="link-btn small friend-lane-swipe-link"
+                    onClick={() => {
+                      setSwipeMode("friends");
+                      switchTab("swipe");
+                    }}
+                  >
+                    Swipe Friends&apos; 5★ →
+                  </button>
+                </div>
+                <div class="friend-lane" id="friend-favorites-lane">
+                  {friendPicks.slice(0, 12).map((item, index) => (
+                    <FriendFavoriteCard
+                      key={`${item.isbn || item.title}:${index}`}
+                      item={item}
+                    />
+                  ))}
+                </div>
+              </section>
             ) : null}
           </div>
 

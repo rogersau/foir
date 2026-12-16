@@ -85,6 +85,7 @@ def create_reader_user(
     gift_note: str = "",
     gift_note_from: str = "",
     change_requests_require_approval: bool = True,
+    daily_auto_fetch_limit: int = 3,
 ) -> dict[str, Any]:
     """Create a secondary reader and seed their personal DB settings."""
     clean_name = (display_name or "").strip() or "Reader"
@@ -102,6 +103,7 @@ def create_reader_user(
         display_name=clean_name,
         is_primary=False,
         change_requests_require_approval=change_requests_require_approval,
+        daily_auto_fetch_limit=daily_auto_fetch_limit,
     )
     user_db = get_user_db(central_db, int(user["id"]))
     updates: dict[str, Any] = {"reader_name": clean_name}
@@ -119,6 +121,7 @@ def update_reader_user(
     *,
     display_name: str | None = None,
     change_requests_require_approval: bool | None = None,
+    daily_auto_fetch_limit: int | None = None,
     gift_note: str | None = None,
     gift_note_from: str | None = None,
 ) -> dict[str, Any] | None:
@@ -130,6 +133,7 @@ def update_reader_user(
         int(user_id),
         display_name=display_name,
         change_requests_require_approval=change_requests_require_approval,
+        daily_auto_fetch_limit=daily_auto_fetch_limit,
     )
     if not updated:
         return None
@@ -206,4 +210,8 @@ def build_admin_user_summary(
     summary["gift_note_from"] = str(
         get_effective_setting(user_db, "gift_note_from") or ""
     )
+    summary["daily_auto_fetch_limit"] = int(
+        user.get("daily_auto_fetch_limit", 0 if user.get("is_primary") else 3)
+    )
+    summary["auto_fetches_today"] = central_db.count_auto_fetches_today(int(user["id"]))
     return summary

@@ -482,3 +482,76 @@ select:where(:not(.oc-pill-select)):focus {
   margin: 0.25rem 0 0;
   font-style: italic;
 }
+
+/* ---------- Friend Circle: friend-loved badge & privacy card ---------- */
+
+.friend-loved-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.12rem 0.48rem;
+  border: 1px solid #d9bfa3;
+  border-radius: var(--pill);
+  background: #f6ead9;
+  color: #7a4f2a;
+  font-family: var(--font-mono);
+  font-size: 0.57rem;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .friend-loved-badge {
+  border-color: #5a4634;
+  background: #2b231b;
+  color: #d9b38c;
+}
+
+.rec-meta .friend-loved-badge {
+  margin-top: 0.42rem;
+}
+
+.settings-friend-circle {
+  border-color: var(--euc-rule);
+  border-left: 3px solid var(--euc);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, #f6ead9 22%, transparent),
+      transparent 62%
+    ),
+    var(--page);
+}
+
+[data-theme="dark"] .settings-friend-circle {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, #2b231b 42%, transparent),
+      transparent 62%
+    ),
+    var(--page);
+}
+
+.settings-friend-circle .checkbox-pill {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 0.25rem;
+  line-height: 1.4;
+}
+
+.settings-friend-circle .checkbox-pill input {
+  margin-top: 0.2rem;
+  accent-color: var(--euc);
+}
+
+.checkbox-pill.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.checkbox-pill.is-disabled:hover {
+  color: var(--ink-soft);
+}

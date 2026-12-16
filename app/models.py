@@ -10,7 +10,7 @@ ShelfType = Literal["read", "to-read", "currently-reading", "dnf", "dismissed"]
 DnfType = Literal["", "soft", "hard"]
 BookFormatType = Literal["", "kindle", "physical", "audiobook", "library"]
 DiscoveryDialType = Literal["comfort", "balanced", "hidden_gems"]
-SwipeModeType = Literal["discover", "tbr"]
+SwipeModeType = Literal["discover", "tbr", "friends"]
 SwipeEventDecisionType = Literal["yes", "no", "super", "hide", "skip-read"]
 
 
@@ -383,6 +383,8 @@ class BookRecommendation(BaseModel):
     verified: bool = False
     sources: list[SourceOption] = Field(default_factory=list)
     enriching: bool = False
+    friend_loved_count: int = 0
+    friend_loved_label: str = ""
 
 
 class RecommendationResponse(BaseModel):
@@ -463,6 +465,30 @@ class SwipeCard(BaseModel):
     community_rating: float | None = None
     book_id: int | None = None
     has_epub: bool = False
+    friend_loved_count: int = 0
+    friend_loved_label: str = ""
+
+
+class FriendFavoriteOut(BaseModel):
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    description: str = ""
+    published_year: int | None = None
+    page_count: int | None = None
+    genres: list[str] = Field(default_factory=list)
+    tropes: list[str] = Field(default_factory=list)
+    series_name: str = ""
+    series_position: float | None = None
+    series_total: int | None = None
+    friend_count: int = 1
+    avg_rating: float = 5.0
+    friend_label: str = ""
+    has_epub: bool = False
+    in_my_library: bool = False
+    my_book_id: int | None = None
+    my_shelf: str = ""
 
 
 class SwipeDeckRequest(BaseModel):
@@ -483,6 +509,35 @@ class SwipeDeckResponse(BaseModel):
     warning: str = ""
     mode: SwipeModeType = "discover"
     seed_book_title: str = ""
+
+
+class SwipeSuperFetchRequest(BaseModel):
+    book_id: int | None = None
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    description: str = ""
+    published_year: int | None = None
+    page_count: int | None = None
+    tropes: list[str] = Field(default_factory=list)
+    series_name: str = ""
+    series_position: float | None = None
+    series_total: int | None = None
+
+
+class SwipeSuperFetchOut(BaseModel):
+    status: Literal[
+        "already_owned", "linked_shared", "fetched", "quota_reached", "not_found"
+    ]
+    book: BookOut
+    has_epub: bool = False
+    source_name: str = ""
+    filename: str = ""
+    used_quota: bool = False
+    daily_limit: int = 0
+    remaining_today: int | None = None
+    message: str = ""
 
 
 class SwipeSynthesizeRequest(BaseModel):
@@ -533,6 +588,8 @@ class AppSettingsUpdate(BaseModel):
     gift_note_from: str | None = None
     christmas_greeting_enabled: bool | None = None
     show_random_clipping: bool | None = None
+    share_favorites_with_friends: bool | None = None
+    share_name_on_favorites: bool | None = None
     llm_provider: str | None = None
     openai_api_key: str | None = None
     openai_base_url: str | None = None
@@ -564,6 +621,9 @@ class AppSettingsUpdate(BaseModel):
     zlib_cli_language: str | None = None
     web_search_enabled: bool | None = None
     kindle_email: str | None = None
+    nightmail_api_key: str | None = None
+    nightmail_base_url: str | None = None
+    nightmail_from_email: str | None = None
     smtp_host: str | None = None
     smtp_port: int | None = None
     smtp_username: str | None = None
@@ -588,6 +648,7 @@ class UserSummaryOut(BaseModel):
     display_name: str
     is_primary: bool
     change_requests_require_approval: bool
+    daily_auto_fetch_limit: int = 0
     created_at: str
     updated_at: str
 
@@ -596,6 +657,7 @@ class AdminUserOut(UserSummaryOut):
     book_count: int = 0
     device_count: int = 0
     pending_wish_count: int = 0
+    auto_fetches_today: int = 0
     kindle_email_set: bool = False
     kindle_email: str = ""
     gift_note: str = ""
@@ -608,6 +670,7 @@ class AdminUserCreate(BaseModel):
     gift_note: str = Field(default="", max_length=1000)
     gift_note_from: str = Field(default="", max_length=80)
     change_requests_require_approval: bool = True
+    daily_auto_fetch_limit: int = Field(default=3, ge=0, le=100)
 
 
 class AdminUserUpdate(BaseModel):
@@ -615,6 +678,7 @@ class AdminUserUpdate(BaseModel):
     gift_note: str | None = Field(default=None, max_length=1000)
     gift_note_from: str | None = Field(default=None, max_length=80)
     change_requests_require_approval: bool | None = None
+    daily_auto_fetch_limit: int | None = Field(default=None, ge=0, le=100)
 
 
 class PairRedeemRequest(BaseModel):

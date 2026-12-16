@@ -22,6 +22,11 @@ from app.models import (
     SwipeVote,
 )
 from app.services.ebook_library import saved_epub_path
+from app.services.friend_signals import (
+    collect_friend_favorites,
+    list_loved_by_friends,
+    lookup_friend_signal,
+)
 from app.services.hardcover import is_hardcover_configured, search_hardcover_books
 from app.services.metadata import _is_same_work, search_catalog, verify_and_enrich_book
 from app.services.profile import (
@@ -109,9 +114,19 @@ def _pick_richer_blurb(
     return current
 
 
+def _strip_inline_markdown(text: str) -> str:
+    """Strip inline Markdown markers (**bold**, *italic*, __bold__) for 1-line hooks/quotes."""
+    clean = re.sub(r"\*\*\*([^*]+)\*\*\*", r"\1", text or "")
+    clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", clean)
+    clean = re.sub(r"__([^_]+)__", r"\1", clean)
+    clean = re.sub(r"\*([^*\n]+)\*", r"\1", clean)
+    clean = clean.replace("**", "").replace("__", "")
+    return clean
+
+
 def _first_sentence(text: str, max_chars: int = 140) -> str:
     """Return one crisp sentence (or a clean truncation) for comp hooks."""
-    clean = " ".join((text or "").split()).strip()
+    clean = " ".join(_strip_inline_markdown(text or "").split()).strip()
     if not clean:
         return ""
     match = re.search(r"(.+?[.!?])(?:\s|$)", clean)
@@ -884,12 +899,166 @@ async def _generate_tbr_swipe_deck(
     )
 
 
+def _annotate_cards_with_friend_signals(
+    db: Database, cards: list[SwipeCard]
+) -> list[SwipeCard]:
+    """Attach fresh friend-circle favorite badges to deck cards (no-op single-reader)."""
+    if not cards:
+        return cards
+    try:
+        if db.central_db.count_users() <= 1:
+            return cards
+    except Exception:
+        return cards
+    exclude_uid = int(getattr(db, "user_id", 1) or 1)
+    by_norm, by_isbn = collect_friend_favorites(
+        db.central_db, exclude_user_id=exclude_uid
+    )
+    if not by_norm and not by_isbn:
+        return cards
+    for card in cards:
+        count, label = lookup_friend_signal(
+            by_norm,
+            by_isbn,
+            title=card.title,
+            author=card.author,
+            isbn=card.isbn,
+        )
+        card.friend_loved_count = count
+        card.friend_loved_label = label
+    return cards
+
+
+async def _generate_friends_swipe_deck(
+    db: Database, req: SwipeDeckRequest
+) -> SwipeDeckResponse:
+    """Swipe through 5-star favorites shared by other readers — instant, zero LLM."""
+    loved = list_loved_by_friends(db, limit=100, include_read=False)
+    if not loved:
+        return SwipeDeckResponse(
+            provider_used="friends-shelf",
+            mode="friends",
+            cards=[],
+            warning="",
+        )
+
+    excluded_titles = {
+        _norm_title(t) for t in (req.exclude_titles or []) if str(t).strip()
+    } | {_norm_title(v.title) for v in req.votes if v.title.strip()}
+    excluded_titles.discard("")
+    excluded_keys = {
+        normalize_key(t, "")
+        for t in (req.exclude_titles or [])
+        if str(t).strip()
+    }
+    for vote in req.votes:
+        if vote.title.strip():
+            excluded_keys.add(normalize_key(vote.title, vote.author))
+
+    pinned_lower = {t.strip().lower() for t in req.pinned_tropes if t.strip()}
+    veto_lower = {t.strip().lower() for t in req.vetoed_tropes if t.strip()}
+    yes_tropes: Counter[str] = Counter()
+    no_tropes: Counter[str] = Counter()
+    for vote in req.votes:
+        vote_tropes = [str(t).strip().lower() for t in vote.tropes if str(t).strip()]
+        if vote.decision == "super":
+            for tag in vote_tropes:
+                yes_tropes[tag] += 2.5
+        elif vote.decision == "yes":
+            for tag in vote_tropes:
+                yes_tropes[tag] += 1.5
+        elif vote.decision == "no":
+            for tag in vote_tropes:
+                no_tropes[tag] += 1.0
+
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for item in loved:
+        title = str(item.get("title") or "").strip()
+        author = str(item.get("author") or "").strip()
+        if not title:
+            continue
+        if _norm_title(title) in excluded_titles:
+            continue
+        if normalize_key(title, author) in excluded_keys:
+            continue
+        tags = {
+            str(t).strip().lower()
+            for t in (
+                list(item.get("tropes") or [])
+                + list(item.get("genres") or [])
+            )
+            if str(t).strip()
+        }
+        score = float(item.get("friend_count") or 0) * 2.0
+        score += float(item.get("avg_rating") or 0.0) * 0.5
+        if item.get("has_epub"):
+            score += 1.0
+        for tag in tags:
+            if tag in pinned_lower:
+                score += 3.0
+            if tag in veto_lower:
+                score -= 4.0
+            score += yes_tropes.get(tag, 0.0)
+            score -= no_tropes.get(tag, 0.0)
+        scored.append((score, item))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    cards: list[SwipeCard] = []
+    for _, item in scored[: req.count]:
+        title = str(item.get("title") or "").strip()
+        author = str(item.get("author") or "").strip()
+        description = str(item.get("description") or "").strip()
+        genres = [str(g).strip() for g in (item.get("genres") or []) if str(g).strip()]
+        tropes = [str(t).strip() for t in (item.get("tropes") or []) if str(t).strip()]
+        series_name = str(item.get("series_name") or "").strip()
+        label = str(item.get("friend_label") or "")
+        cards.append(
+            SwipeCard(
+                title=title,
+                author=author,
+                isbn=str(item.get("isbn") or ""),
+                cover_url=str(item.get("cover_url") or ""),
+                quote="",
+                blurb=_short_blurb(description),
+                comp_hook=_first_sentence(description, 140),
+                why_for_you=label,
+                tropes=(tropes or genres)[:5],
+                vibe="Loved by friends",
+                spice_level="any",
+                published_year=item.get("published_year"),
+                page_count=item.get("page_count"),
+                verified=True,
+                series_name=series_name,
+                series_position=_coerce_float(item.get("series_position")),
+                series_total=_coerce_int(item.get("series_total")),
+                series_status="standalone" if not series_name else "",
+                community_rating=None,
+                has_epub=bool(item.get("has_epub")),
+                friend_loved_count=int(item.get("friend_count") or 0),
+                friend_loved_label=label,
+            )
+        )
+    return SwipeDeckResponse(
+        provider_used="friends-shelf",
+        mode="friends",
+        cards=cards,
+        warning="",
+    )
+
+
 async def generate_swipe_deck(
     db: Database, req: SwipeDeckRequest
 ) -> SwipeDeckResponse:
     """Return an instant pre-warmed pile on round 1, or an adaptive live deck on round 2+."""
+    if req.mode == "friends":
+        resp = await _generate_friends_swipe_deck(db, req)
+        resp.cards = _annotate_cards_with_friend_signals(db, resp.cards)
+        return resp
+
     if req.mode == "tbr":
-        return await _generate_tbr_swipe_deck(db, req)
+        resp = await _generate_tbr_swipe_deck(db, req)
+        resp.cards = _annotate_cards_with_friend_signals(db, resp.cards)
+        return resp
 
     seed_book: dict[str, Any] | None = None
     if req.seed_book_id:
@@ -935,6 +1104,7 @@ async def generate_swipe_deck(
             if len(usable) - len(picked) < SWIPE_POOL_MIN_READY:
                 schedule_swipe_pool_topup(db)
 
+            cards = _annotate_cards_with_friend_signals(db, cards)
             return SwipeDeckResponse(
                 provider_used=f"{provider_base}+pool",
                 cards=cards,
@@ -943,6 +1113,7 @@ async def generate_swipe_deck(
 
         # Pool wasn't ready yet — generate live now and seed the pool in the background
         live = await _generate_live_swipe_deck(db, req, seed_book=seed_book)
+        live.cards = _annotate_cards_with_friend_signals(db, live.cards)
         if live.cards:
             db.add_swipe_pool_cards(
                 [c.model_dump() for c in live.cards],
@@ -951,7 +1122,9 @@ async def generate_swipe_deck(
             schedule_swipe_pool_topup(db)
         return live
 
-    return await _generate_live_swipe_deck(db, req, seed_book=seed_book)
+    live = await _generate_live_swipe_deck(db, req, seed_book=seed_book)
+    live.cards = _annotate_cards_with_friend_signals(db, live.cards)
+    return live
 
 
 def _heuristic_mood_profile(

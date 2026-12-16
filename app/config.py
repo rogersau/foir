@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     admin_name: str = ""
     christmas_greeting_enabled: bool = True
     show_random_clipping: bool = True
+    share_favorites_with_friends: bool = True
+    share_name_on_favorites: bool = False
     data_dir: Path = Path("./data")
     books_dir: Path = Path("./books")
     host: str = "0.0.0.0"
@@ -87,8 +89,11 @@ class Settings(BaseSettings):
     # direct .epub links. Disabled by default.
     web_search_enabled: bool = False
 
-    # Send-to-Kindle SMTP
+    # Send-to-Kindle delivery (Nightmail API or SMTP)
     kindle_email: str = ""
+    nightmail_api_key: str = ""
+    nightmail_base_url: str = "https://nightmail.dev"
+    nightmail_from_email: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

@@ -33,7 +33,7 @@ export function Toast() {
           disabled={toast.actionPending}
           onClick={() => void triggerToastAction()}
         >
-          {toast.actionPending ? "Undoing…" : toast.action.label}
+          {toast.actionPending ? toast.action.pendingLabel || "Working…" : toast.action.label}
         </button>
       ) : null}
     </div>
