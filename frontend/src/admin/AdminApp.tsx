@@ -111,6 +111,9 @@ interface SettingsFormState {
   opds_url: string;
   opds_username: string;
   opds_password: string;
+  annas_archive_enabled: boolean;
+  annas_archive_secret_key: string;
+  annas_archive_url: string;
   zlib_cli_enabled: boolean;
   zlib_cli_path: string;
   zlib_cli_language: string;
@@ -144,6 +147,9 @@ const EMPTY_SETTINGS_FORM: SettingsFormState = {
   opds_url: "",
   opds_username: "",
   opds_password: "",
+  annas_archive_enabled: false,
+  annas_archive_secret_key: "",
+  annas_archive_url: "https://annas-archive.gd",
   zlib_cli_enabled: true,
   zlib_cli_path: "",
   zlib_cli_language: "",
@@ -178,6 +184,9 @@ function settingsToForm(settings: AdminSettings): SettingsFormState {
     opds_url: settings.opds_url || "",
     opds_username: settings.opds_username || "",
     opds_password: "",
+    annas_archive_enabled: settings.annas_archive_enabled === true,
+    annas_archive_secret_key: "",
+    annas_archive_url: settings.annas_archive_url || "https://annas-archive.gd",
     zlib_cli_enabled: settings.zlib_cli_enabled !== false,
     zlib_cli_path: settings.zlib_cli_path || "",
     zlib_cli_language: settings.zlib_cli_language || "",
@@ -558,6 +567,9 @@ export function AdminApp() {
       opds_url: form.opds_url.trim(),
       opds_username: form.opds_username.trim(),
       opds_password: form.opds_password,
+      annas_archive_enabled: form.annas_archive_enabled,
+      annas_archive_secret_key: form.annas_archive_secret_key,
+      annas_archive_url: form.annas_archive_url.trim(),
       zlib_cli_enabled: form.zlib_cli_enabled,
       zlib_cli_path: form.zlib_cli_path.trim(),
       zlib_cli_language: form.zlib_cli_language.trim(),
@@ -584,6 +596,7 @@ export function AdminApp() {
         gemini_api_key: "",
         hardcover_api_key: "",
         opds_password: "",
+        annas_archive_secret_key: "",
         nightmail_api_key: "",
         smtp_password: "",
         t3_bridge_token: "",
@@ -1259,6 +1272,55 @@ export function AdminApp() {
                       onInput={(event) => updateForm("opds_password", event.currentTarget.value)}
                     />
                   </div>
+                </div>
+              </div>
+
+              <div class="card stack">
+                <h3>Anna's Archive</h3>
+                <p class="muted small">
+                  Searches Anna's Archive and resolves fast downloads with your account
+                  secret key from the site's account page. The key is sent only to the
+                  configured HTTPS mirror and is never stored in the page after saving.
+                </p>
+                <label class="checkbox-pill">
+                  <input
+                    type="checkbox"
+                    id="set-annas-archive-enabled"
+                    checked={form.annas_archive_enabled}
+                    onChange={(event) =>
+                      updateForm("annas_archive_enabled", event.currentTarget.checked)
+                    }
+                  />
+                  <span>Use Anna's Archive as a book source</span>
+                </label>
+                <div class="field-group">
+                  <label class="field-label">Mirror URL</label>
+                  <input
+                    type="url"
+                    id="set-annas-archive-url"
+                    placeholder="https://annas-archive.gd"
+                    value={form.annas_archive_url}
+                    onInput={(event) =>
+                      updateForm("annas_archive_url", event.currentTarget.value)
+                    }
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label">
+                    Account Secret Key{" "}
+                    <span class="secret-badge" id="badge-annas_archive_secret_key">
+                      {settingsSnapshot?.annas_archive_secret_key_set ? "✓ configured" : ""}
+                    </span>
+                  </label>
+                  <input
+                    type="password"
+                    id="set-annas-archive-key"
+                    placeholder="Paste your Anna's Archive secret key (leave blank to keep existing)"
+                    value={form.annas_archive_secret_key}
+                    onInput={(event) =>
+                      updateForm("annas_archive_secret_key", event.currentTarget.value)
+                    }
+                  />
                 </div>
               </div>
 

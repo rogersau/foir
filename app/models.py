@@ -618,6 +618,9 @@ class AppSettingsUpdate(BaseModel):
     mirror_password: str | None = None
     mirror_api_key: str | None = None
     mirror_search_path: str | None = None
+    annas_archive_enabled: bool | None = None
+    annas_archive_secret_key: str | None = None
+    annas_archive_url: str | None = None
     zlib_cli_enabled: bool | None = None
     zlib_cli_path: str | None = None
     zlib_cli_language: str | None = None

@@ -977,6 +977,10 @@ export interface AdminSettings extends ReaderSettings {
   mirror_api_key: string;
   mirror_api_key_set: boolean;
   mirror_search_path: string;
+  annas_archive_enabled: boolean;
+  annas_archive_secret_key: string;
+  annas_archive_secret_key_set: boolean;
+  annas_archive_url: string;
   zlib_cli_enabled: boolean;
   zlib_cli_path: string;
   zlib_cli_language: string;

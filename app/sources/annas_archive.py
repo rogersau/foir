@@ -368,7 +368,7 @@ def parse_search_results(
                 for node in _walk(card)
                 if node.tag == "div"
                 and "font-semibold" in (node.attrs.get("class") or "")
-                and "text-sm" in classes_of(node)
+                and "text-sm" in node.classes
                 and "leading-[1.2]" in (node.attrs.get("class") or "")
             ),
             None,
@@ -397,10 +397,6 @@ def parse_search_results(
             }
         )
     return results
-
-
-def classes_of(node: _Node) -> set[str]:
-    return node.classes
 
 
 # ---------------------------------------------------------------------------

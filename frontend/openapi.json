@@ -385,6 +385,39 @@
             ],
             "title": "Amazon Domain"
           },
+          "annas_archive_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annas Archive Enabled"
+          },
+          "annas_archive_secret_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annas Archive Secret Key"
+          },
+          "annas_archive_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annas Archive Url"
+          },
           "anthropic_api_key": {
             "anyOf": [
               {

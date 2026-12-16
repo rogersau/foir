@@ -2142,6 +2142,12 @@ export interface components {
         AppSettingsUpdate: {
             /** Amazon Domain */
             amazon_domain?: string | null;
+            /** Annas Archive Enabled */
+            annas_archive_enabled?: boolean | null;
+            /** Annas Archive Secret Key */
+            annas_archive_secret_key?: string | null;
+            /** Annas Archive Url */
+            annas_archive_url?: string | null;
             /** Anthropic Api Key */
             anthropic_api_key?: string | null;
             /** Anthropic Model */

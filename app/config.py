@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     # When empty, common search paths are probed in order.
     mirror_search_path: str = ""
 
+    # Anna's Archive (https://annas-archive.org) native source. Opt-in: needs
+    # an account secret key from the site's account page (used to log in for
+    # searches and to authorize fast downloads). Leave disabled to skip it.
+    annas_archive_enabled: bool = False
+    annas_archive_secret_key: str = ""
+    annas_archive_url: str = "https://annas-archive.gd"
+
     # Z-Library through the `zlib` CLI (https://github.com/heartleo/zlib).
     # The CLI holds the account session in ~/.config/zlib; FOIR only runs it.
     # Active whenever the binary is found and enabled here.

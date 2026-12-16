@@ -235,6 +235,7 @@ SECRET_KEYS = {
     "mirror_cookie",
     "mirror_password",
     "mirror_api_key",
+    "annas_archive_secret_key",
     "t3_bridge_token",
 }
 
@@ -286,6 +287,9 @@ ALL_SETTING_KEYS = [
     "mirror_password",
     "mirror_api_key",
     "mirror_search_path",
+    "annas_archive_enabled",
+    "annas_archive_secret_key",
+    "annas_archive_url",
     "zlib_cli_enabled",
     "zlib_cli_path",
     "zlib_cli_language",
