@@ -26,6 +26,14 @@ import type {
   ZlibCliStatus,
 } from "../api/types";
 import {
+  canNativeInstall,
+  detectPwaPlatform,
+  openInstallModal,
+  pwaInstalled,
+  triggerNativeInstall,
+} from "../lib/pwa";
+import { InstallAppIcon } from "../components/PwaInstallSteps";
+import {
   activeTab,
   applyTheme,
   clippingDismissed,
@@ -834,6 +842,59 @@ export function SettingsView() {
             >
               ◐ Device
             </button>
+          </div>
+        </div>
+
+        <div class="card stack full-span pwa-pref-card" id="pref-install-app-card">
+          <div class="pwa-pref-head">
+            <div>
+              <h3>Home Screen App</h3>
+              <p class="muted small" style={{ margin: "0.2rem 0 0" }}>
+                {pwaInstalled.value
+                  ? "You're reading in the installed FOIR app — full-screen with no browser bars."
+                  : canNativeInstall.value
+                    ? "Install FOIR on your Home Screen for one-tap, full-screen reading."
+                    : detectPwaPlatform().os === "ios"
+                      ? "Add FOIR to your iPhone or iPad Home Screen so it opens like a native app."
+                      : "Install FOIR as an app for a clean, full-screen reading window."}
+              </p>
+            </div>
+            {pwaInstalled.value ? (
+              <span class="pwa-installed-badge" aria-label="App installed">
+                ✓ Installed
+              </span>
+            ) : (
+              <div class="pwa-pref-actions">
+                {canNativeInstall.value ? (
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    id="pref-install-app-btn"
+                    onClick={async () => {
+                      const outcome = await triggerNativeInstall();
+                      if (outcome === "accepted") {
+                        showToast("FOIR is installing to your Home Screen!");
+                      } else if (outcome === "unavailable") {
+                        openInstallModal();
+                      }
+                    }}
+                  >
+                    <InstallAppIcon />
+                    <span>Install FOIR App</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    id="pref-install-guide-btn"
+                    onClick={openInstallModal}
+                  >
+                    <InstallAppIcon />
+                    <span>How to Install</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

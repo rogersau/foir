@@ -44,6 +44,7 @@ from app.models import (
     MonitoredSeriesOut,
     MonitoredSeriesUpdate,
     PairCodeCreateRequest,
+    SelfPairCodeCreateRequest,
     PairRedeemRequest,
     RecommendationFeedbackCreate,
     RecommendationJobOut,
@@ -603,6 +604,38 @@ async def list_devices(request: Request) -> dict[str, Any]:
         "devices": central.list_paired_devices(),
         "active_codes": central.list_active_pair_codes(),
     }
+
+
+@app.post("/api/auth/self-pair-code")
+async def create_self_pair_code_endpoint(
+    request: Request,
+    payload: SelfPairCodeCreateRequest | None = None,
+) -> dict[str, Any]:
+    """Mint a short-lived, single-use code strictly for the signed-in reader.
+
+    Lets a reader who already paired in a mobile browser (especially iOS Safari,
+    whose cookies are isolated from Home Screen PWAs) transfer their session to
+    the installed Home Screen app without needing an admin.
+    """
+    via = getattr(request.state, "auth_via", "open")
+    if settings.device_auth_enabled and via not in ("device", "localhost", "admin"):
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in or pair this device first.",
+        )
+    central = _central_db()
+    user = _current_user(request)
+    label = ((payload.label if payload else "") or "Home Screen app").strip() or "Home Screen app"
+    created = generate_pair_code(
+        central,
+        label=label,
+        ttl_minutes=15,
+        user_id=int(user["id"]),
+    )
+    created["user_name"] = user.get("display_name") or ""
+    base = settings.public_url.rstrip("/") or str(request.base_url).rstrip("/")
+    created["pair_url"] = f"{base}/pair?code={created['code']}"
+    return created
 
 
 @app.post("/api/auth/pair-codes")

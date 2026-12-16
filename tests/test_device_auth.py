@@ -157,3 +157,61 @@ def test_pair_cli(tmp_path, monkeypatch, capsys):
     # List when empty
     assert pair_cli.main(["--list"]) == 0
     assert "No paired devices." in capsys.readouterr().out
+
+
+def test_self_pair_code_transfers_session_for_non_primary_reader(auth_client):
+    client, test_db = auth_client
+
+    # Unpaired remote client is rejected
+    assert (
+        client.post("/api/auth/self-pair-code", json={}, headers=CF_HEADERS).status_code
+        == 401
+    )
+
+    # Create a secondary reader and pair their Safari session
+    friend = test_db.create_user(display_name="Sarah", slug="sarah")
+    friend_code = generate_pair_code(
+        test_db,
+        label="Sarah Safari",
+        user_id=int(friend["id"]),
+    )
+    r_pair = client.post(
+        "/api/auth/pair",
+        json={"code": friend_code["code"]},
+        headers=CF_HEADERS,
+    )
+    assert r_pair.status_code == 200
+    assert r_pair.json()["user"]["id"] == int(friend["id"])
+
+    # Secondary reader cannot call the admin/primary pair-codes endpoint
+    assert (
+        client.post(
+            "/api/auth/pair-codes",
+            json={"label": "Sneaky", "user_id": 1},
+            headers=CF_HEADERS,
+        ).status_code
+        == 403
+    )
+
+    # Secondary reader CAN mint a short-lived self-transfer code for their own Home Screen app
+    r_self = client.post(
+        "/api/auth/self-pair-code",
+        json={"label": "Home Screen app"},
+        headers=CF_HEADERS,
+    )
+    assert r_self.status_code == 200
+    body = r_self.json()
+    assert body["user_name"] == "Sarah"
+    assert int(body["user_id"]) == int(friend["id"])
+    assert "-" in body["code"]
+
+    # Redeeming that code on a fresh client pairs strictly as Sarah
+    with TestClient(main_module.app, base_url="https://books.example.com") as pwa_client:
+        r_pwa = pwa_client.post(
+            "/api/auth/pair",
+            json={"code": body["code"]},
+            headers=CF_HEADERS,
+        )
+        assert r_pwa.status_code == 200
+        assert r_pwa.json()["user"]["id"] == int(friend["id"])
+        assert r_pwa.json()["device"]["name"] == "Home Screen app"

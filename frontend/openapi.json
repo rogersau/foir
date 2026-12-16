@@ -3233,6 +3233,18 @@
         "title": "SavedMoodOut",
         "type": "object"
       },
+      "SelfPairCodeCreateRequest": {
+        "properties": {
+          "label": {
+            "default": "Home Screen app",
+            "maxLength": 80,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "title": "SelfPairCodeCreateRequest",
+        "type": "object"
+      },
       "SendToKindleRequest": {
         "properties": {
           "author": {
@@ -3587,6 +3599,11 @@
             "title": "Isbn",
             "type": "string"
           },
+          "opening_line": {
+            "default": "",
+            "title": "Opening Line",
+            "type": "string"
+          },
           "page_count": {
             "anyOf": [
               {
@@ -3612,6 +3629,11 @@
           "quote": {
             "default": "",
             "title": "Quote",
+            "type": "string"
+          },
+          "red_flag": {
+            "default": "",
+            "title": "Red Flag",
             "type": "string"
           },
           "series_name": {
@@ -3688,7 +3710,7 @@
         "properties": {
           "count": {
             "default": 6,
-            "maximum": 10.0,
+            "maximum": 12.0,
             "minimum": 2.0,
             "title": "Count",
             "type": "integer"
@@ -5742,6 +5764,54 @@
           }
         },
         "summary": "Delete Pair Code"
+      }
+    },
+    "/api/auth/self-pair-code": {
+      "post": {
+        "description": "Mint a short-lived, single-use code strictly for the signed-in reader.\n\nLets a reader who already paired in a mobile browser (especially iOS Safari,\nwhose cookies are isolated from Home Screen PWAs) transfer their session to\nthe installed Home Screen app without needing an admin.",
+        "operationId": "create_self_pair_code_endpoint_api_auth_self_pair_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SelfPairCodeCreateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Self Pair Code Endpoint Api Auth Self Pair Code Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Self Pair Code Endpoint"
       }
     },
     "/api/auth/status": {

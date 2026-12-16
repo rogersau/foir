@@ -8,7 +8,11 @@
 import { render } from "preact";
 
 import "../styles/pair.css";
+import { initPwaInstallListener, registerPwa } from "../lib/pwa";
 import { PairApp } from "../pair/PairApp";
+
+initPwaInstallListener();
+registerPwa();
 
 const container = document.getElementById("app");
 

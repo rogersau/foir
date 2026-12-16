@@ -398,6 +398,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/self-pair-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Self Pair Code Endpoint
+         * @description Mint a short-lived, single-use code strictly for the signed-in reader.
+         *
+         *     Lets a reader who already paired in a mobile browser (especially iOS Safari,
+         *     whose cookies are isolated from Home Screen PWAs) transfer their session to
+         *     the installed Home Screen app without needing an admin.
+         */
+        post: operations["create_self_pair_code_endpoint_api_auth_self_pair_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/status": {
         parameters: {
             query?: never;
@@ -3318,6 +3342,14 @@ export interface components {
             /** Tropes */
             tropes?: string[];
         };
+        /** SelfPairCodeCreateRequest */
+        SelfPairCodeCreateRequest: {
+            /**
+             * Label
+             * @default Home Screen app
+             */
+            label: string;
+        };
         /** SendToKindleRequest */
         SendToKindleRequest: {
             /**
@@ -3526,6 +3558,11 @@ export interface components {
              * @default
              */
             isbn: string;
+            /**
+             * Opening Line
+             * @default
+             */
+            opening_line: string;
             /** Page Count */
             page_count?: number | null;
             /** Published Year */
@@ -3535,6 +3572,11 @@ export interface components {
              * @default
              */
             quote: string;
+            /**
+             * Red Flag
+             * @default
+             */
+            red_flag: string;
             /**
              * Series Name
              * @default
@@ -4913,6 +4955,41 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_self_pair_code_endpoint_api_auth_self_pair_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SelfPairCodeCreateRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
                     };
                 };
             };

@@ -501,6 +501,8 @@ export interface SwipeCard {
   verified: boolean;
   comp_hook?: string;
   why_for_you?: string;
+  opening_line?: string;
+  red_flag?: string;
   series_name?: string;
   series_position?: number | null;
   series_total?: number | null;

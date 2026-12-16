@@ -458,6 +458,8 @@ class SwipeCard(BaseModel):
     verified: bool = False
     comp_hook: str = ""
     why_for_you: str = ""
+    opening_line: str = ""
+    red_flag: str = ""
     series_name: str = ""
     series_position: float | None = None
     series_total: int | None = None
@@ -500,7 +502,7 @@ class SwipeDeckRequest(BaseModel):
     discovery_dial: DiscoveryDialType = "balanced"
     seed_book_id: int | None = None
     exclude_tbr: bool = True
-    count: int = Field(default=6, ge=2, le=10)
+    count: int = Field(default=6, ge=2, le=12)
 
 
 class SwipeDeckResponse(BaseModel):
@@ -640,6 +642,10 @@ class PairCodeCreateRequest(BaseModel):
     label: str = Field(default="", max_length=80)
     ttl_minutes: int | None = Field(default=None, ge=1, le=1440)
     user_id: int = Field(default=1, ge=1)
+
+
+class SelfPairCodeCreateRequest(BaseModel):
+    label: str = Field(default="Home Screen app", max_length=80)
 
 
 class UserSummaryOut(BaseModel):

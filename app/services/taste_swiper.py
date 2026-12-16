@@ -22,6 +22,7 @@ from app.models import (
     SwipeVote,
 )
 from app.services.ebook_library import saved_epub_path
+from app.services.epub_words import extract_epub_opening_excerpt
 from app.services.friend_signals import (
     collect_friend_favorites,
     list_loved_by_friends,
@@ -50,8 +51,8 @@ VALID_SPICE_LEVELS = (
 )
 VALID_LENGTH_PREFS = ("any", "short", "medium", "long")
 
-SWIPE_POOL_TARGET = 12
-SWIPE_POOL_MIN_READY = 8
+SWIPE_POOL_TARGET = 24
+SWIPE_POOL_MIN_READY = 14
 SWIPE_POOL_REFRESH_SECONDS = 6 * 3600
 SWIPE_POOL_MAX_AGE_HOURS = 48.0
 
@@ -359,6 +360,9 @@ async def _generate_live_swipe_deck(
             '"comp_hook" (crisp 1-line "X meets Y" or punchy premise hook, <=140 chars, always populated), '
             '"why_for_you" (short 1-line personalized bridge tying to her loved books/tropes or the seed '
             'book, <=140 chars), '
+            '"red_flag" (honest 1-line heads-up or potential dealbreaker a blunt bookish friend would '
+            'warn about, e.g. "Slow first 80 pages", "Ends on a cliffhanger", "Heavy angst", '
+            '"Insta-love" — <=90 chars, or "" if none obvious), '
             '"tropes" (array of 3-4 crisp trope tags), '
             '"vibe" (2-4 word vibe tag, e.g. "Witty slow-burn", "Dark gothic intrigue", "Cozy rainy-day"), '
             '"series_name" (string, "" if standalone), '
@@ -520,6 +524,8 @@ async def _generate_live_swipe_deck(
         quote = _clean_quote(str(cand.get("quote") or ""))
         comp_hook = _first_sentence(str(cand.get("comp_hook") or ""), 140)
         why_for_you = _first_sentence(str(cand.get("why_for_you") or ""), 140)
+        red_flag = _first_sentence(str(cand.get("red_flag") or ""), 95)
+        opening_line = _clean_quote(str(cand.get("opening_line") or ""), max_chars=230)
         series_name = str(cand.get("series_name") or "").strip()
         series_position = _coerce_float(cand.get("series_position"))
         series_total = _coerce_int(cand.get("series_total"))
@@ -619,6 +625,8 @@ async def _generate_live_swipe_deck(
             shared = None
         shared_path = saved_epub_path(shared.get("rel_path") or "") if shared else None
         has_epub = bool(shared_path and shared_path.is_file())
+        if has_epub and not opening_line:
+            opening_line = extract_epub_opening_excerpt(shared_path)
 
         if not comp_hook and blurb:
             comp_hook = _first_sentence(blurb, 140)
@@ -638,6 +646,8 @@ async def _generate_live_swipe_deck(
             verified=verified,
             comp_hook=comp_hook,
             why_for_you=why_for_you,
+            opening_line=opening_line,
+            red_flag=red_flag,
             series_name=series_name,
             series_position=series_position,
             series_total=series_total,
@@ -698,7 +708,7 @@ async def refresh_swipe_pool(db: Database, *, force: bool = False) -> int:
     _, exclude_keys, lib_titles_norm, _ = _library_exclusion_sets(db)
     db.prune_swipe_pool(max_age_hours=SWIPE_POOL_MAX_AGE_HOURS, exclude_keys=exclude_keys)
 
-    existing_rows = db.list_swipe_pool_cards(limit=36)
+    existing_rows = db.list_swipe_pool_cards(limit=60)
     usable = [
         r
         for r in existing_rows
@@ -709,7 +719,7 @@ async def refresh_swipe_pool(db: Database, *, force: bool = False) -> int:
         return 0
 
     existing_titles = [str(r["card"].get("title") or "").strip() for r in usable]
-    needed = min(10, max(6, SWIPE_POOL_TARGET - len(usable)))
+    needed = min(12, max(8, SWIPE_POOL_TARGET - len(usable)))
     resp = await _generate_live_swipe_deck(
         db,
         SwipeDeckRequest(
@@ -781,10 +791,14 @@ def _tbr_card_from_book(db: Database, book: dict[str, Any], shared_cache: dict[i
     tropes = [str(t).strip() for t in (book.get("tropes") or []) if str(t).strip()]
 
     book_id = int(book["id"])
-    has_epub = bool(book.get("has_epub"))
+    local_epub_path = saved_epub_path(str(book.get("epub_path") or ""))
+    resolved_epub_path = (
+        local_epub_path if (local_epub_path and local_epub_path.is_file()) else None
+    )
+    has_epub = bool(book.get("has_epub") or resolved_epub_path)
     if not has_epub and book_id in shared_cache:
         has_epub = shared_cache[book_id]
-    if not has_epub:
+    if not resolved_epub_path:
         try:
             shared = db.central_db.find_shared_epub(
                 title=title, author=author, isbn=str(book.get("isbn") or "")
@@ -792,8 +806,16 @@ def _tbr_card_from_book(db: Database, book: dict[str, Any], shared_cache: dict[i
         except Exception:
             shared = None
         shared_path = saved_epub_path(shared.get("rel_path") or "") if shared else None
-        has_epub = bool(shared_path and shared_path.is_file())
+        if shared_path and shared_path.is_file():
+            resolved_epub_path = shared_path
+            has_epub = True
         shared_cache[book_id] = has_epub
+
+    opening_line = (
+        extract_epub_opening_excerpt(resolved_epub_path)
+        if resolved_epub_path
+        else ""
+    )
 
     return SwipeCard(
         title=title,
@@ -804,6 +826,7 @@ def _tbr_card_from_book(db: Database, book: dict[str, Any], shared_cache: dict[i
         blurb=_short_blurb(description),
         comp_hook=_first_sentence(notes or description, 140),
         why_for_you="Already waiting on your To Be Read shelf.",
+        opening_line=opening_line,
         tropes=(tropes or genres)[:5],
         vibe=series_name if series_name else (genres[0] if genres else "On your TBR"),
         spice_level="any",
@@ -1012,6 +1035,20 @@ async def _generate_friends_swipe_deck(
         tropes = [str(t).strip() for t in (item.get("tropes") or []) if str(t).strip()]
         series_name = str(item.get("series_name") or "").strip()
         label = str(item.get("friend_label") or "")
+        friend_has_epub = bool(item.get("has_epub"))
+        friend_opening = ""
+        if friend_has_epub:
+            try:
+                shared = db.central_db.find_shared_epub(
+                    title=title, author=author, isbn=str(item.get("isbn") or "")
+                )
+            except Exception:
+                shared = None
+            shared_path = (
+                saved_epub_path(shared.get("rel_path") or "") if shared else None
+            )
+            if shared_path and shared_path.is_file():
+                friend_opening = extract_epub_opening_excerpt(shared_path)
         cards.append(
             SwipeCard(
                 title=title,
@@ -1022,6 +1059,7 @@ async def _generate_friends_swipe_deck(
                 blurb=_short_blurb(description),
                 comp_hook=_first_sentence(description, 140),
                 why_for_you=label,
+                opening_line=friend_opening,
                 tropes=(tropes or genres)[:5],
                 vibe="Loved by friends",
                 spice_level="any",
@@ -1033,7 +1071,7 @@ async def _generate_friends_swipe_deck(
                 series_total=_coerce_int(item.get("series_total")),
                 series_status="standalone" if not series_name else "",
                 community_rating=None,
-                has_epub=bool(item.get("has_epub")),
+                has_epub=friend_has_epub,
                 friend_loved_count=int(item.get("friend_count") or 0),
                 friend_loved_label=label,
             )
@@ -1083,7 +1121,7 @@ async def generate_swipe_deck(
         }
         blocked_norm = lib_titles_norm | session_excl_norm
 
-        pool_rows = db.list_swipe_pool_cards(limit=36)
+        pool_rows = db.list_swipe_pool_cards(limit=60)
         usable = [
             r
             for r in pool_rows

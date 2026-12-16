@@ -34,6 +34,7 @@ import type {
   SwipeVote,
 } from "../api/types";
 import {
+  BLIND_DATE_STORAGE_KEY,
   MAX_AUTO_DOOM_SCROLL_BATCHES,
   SWIPE_DECK_PREFETCH_THRESHOLD,
   SWIPE_MATCH_MAX_POLL_FAILURES,
@@ -66,6 +67,20 @@ export interface SwipeHistoryEntry {
 }
 
 export type SwipeTropePreference = "boost" | "avoid";
+
+export interface SwipeCalibrationPulse {
+  id: number;
+  message: string;
+  trope?: string;
+}
+
+function readInitialBlindDate(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(BLIND_DATE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** Swipe match job polling cadence (legacy: 950ms / 850–900ms first poll). */
 const SWIPE_MATCH_POLL_INTERVAL_MS = 950;
@@ -109,6 +124,10 @@ export const swipeHistory = signal<SwipeHistoryEntry[]>([]);
 export const swipeTropePrefs = signal<Record<string, SwipeTropePreference>>({});
 export const swipeCardFlipped = signal<boolean>(false);
 export const swipeRibbonExpanded = signal<boolean>(false);
+/** Blind Date Mode: hides cover art under kraft paper so you judge by Page 1 & tropes. */
+export const swipeBlindDate = signal<boolean>(readInitialBlindDate());
+/** Transient calibration pulse shown after passing a book to make learning visible. */
+export const swipeCalibrationPulse = signal<SwipeCalibrationPulse | null>(null);
 
 /** Titles already saved to TBR from the deck (prevents duplicate quick-saves). */
 export const swipeSavedToTbrTitles = signal<ReadonlySet<string>>(new Set<string>());
@@ -246,6 +265,74 @@ export const swipeCanReveal = computed<boolean>(() => {
   return votes >= SWIPE_MIN_VOTES || (votes >= 1 && hasExplicit);
 });
 
+/** Live 0–100% "Mood Lock" progress toward confident recommendations. */
+export const swipeMoodLockPct = computed<number>(() => {
+  const votes = swipeVotes.value.length;
+  const explicitCount = swipePinnedTropes.value.length + swipeVetoedTropes.value.length;
+  if (votes === 0 && explicitCount === 0) return 0;
+  const raw = Math.round((votes / SWIPE_MIN_VOTES) * 85 + explicitCount * 15);
+  if (swipeCanReveal.value) {
+    return Math.min(100, Math.max(85, raw));
+  }
+  return Math.min(82, raw);
+});
+
+/**
+ * Estimate a live client-side Match % (62–98%) for the active card once the
+ * reader has given at least a few signals. Returns null during cold calibration.
+ */
+export function computeCardMatchPct(card: SwipeCard | null): number | null {
+  if (!card) return null;
+  const votes = swipeVotes.value;
+  const pinned = swipePinnedTropes.value;
+  const vetoed = swipeVetoedTropes.value;
+  if (votes.length < SWIPE_MIN_VOTES && pinned.length === 0) return null;
+
+  const yesWeights = new Map<string, number>();
+  const noWeights = new Map<string, number>();
+  const likedSpices = new Map<string, number>();
+
+  for (const trope of pinned) {
+    const k = trope.trim().toLowerCase();
+    if (k) yesWeights.set(k, (yesWeights.get(k) ?? 0) + 3);
+  }
+  for (const trope of vetoed) {
+    const k = trope.trim().toLowerCase();
+    if (k) noWeights.set(k, (noWeights.get(k) ?? 0) + 3);
+  }
+  for (const vote of votes) {
+    const weight = vote.decision === "super" ? 2 : 1;
+    const bucket = vote.decision === "no" ? noWeights : yesWeights;
+    for (const trope of vote.tropes || []) {
+      const k = trope.trim().toLowerCase();
+      if (k) bucket.set(k, (bucket.get(k) ?? 0) + weight);
+    }
+    const sp = (vote.spice_level || "").trim().toLowerCase();
+    if (vote.decision !== "no" && sp && sp !== "any") {
+      likedSpices.set(sp, (likedSpices.get(sp) ?? 0) + weight);
+    }
+  }
+
+  let positiveHits = 0;
+  let negativeHits = 0;
+  for (const trope of card.tropes || []) {
+    const k = trope.trim().toLowerCase();
+    if (!k) continue;
+    const pos = yesWeights.get(k) ?? 0;
+    const neg = noWeights.get(k) ?? 0;
+    if (pos > neg) positiveHits += Math.min(3, pos - neg);
+    else if (neg > pos) negativeHits += Math.min(3, neg - pos);
+  }
+
+  const cardSpice = (card.spice_level || "").trim().toLowerCase();
+  const spiceBonus = cardSpice && cardSpice !== "any" && likedSpices.has(cardSpice) ? 5 : 0;
+  const friendBonus = (card.friend_loved_count ?? 0) > 0 ? 4 : 0;
+
+  // Base 74% for adaptive cards, nudged cleanly by trope/spice alignment.
+  const score = Math.round(74 + positiveHits * 4.5 - negativeHits * 7 + spiceBonus + friendBonus);
+  return Math.max(54, Math.min(98, score));
+}
+
 /* ------------------------------------------------------------------ */
 /* Deck loading                                                         */
 /* ------------------------------------------------------------------ */
@@ -314,7 +401,7 @@ export function loadSwipeDeck(opts: LoadSwipeDeckOptions = {}): Promise<void> {
     seed_book_id:
       mode === "discover" ? (swipeHangoverBook.value?.id ?? null) : null,
     exclude_tbr: mode === "discover",
-    count: mode === "discover" ? 6 : 10,
+    count: mode === "discover" ? 8 : 10,
   };
 
   const promise = (async () => {
@@ -410,6 +497,74 @@ export function toggleActiveCardFlip(): boolean {
 export function toggleSwipeRibbon(): boolean {
   swipeRibbonExpanded.value = !swipeRibbonExpanded.value;
   return swipeRibbonExpanded.value;
+}
+
+/** Toggle Blind Date Mode (kraft-paper cover wrap). */
+export function toggleSwipeBlindDate(): boolean {
+  const next = !swipeBlindDate.value;
+  swipeBlindDate.value = next;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(BLIND_DATE_STORAGE_KEY, next ? "1" : "0");
+    }
+  } catch {
+    // Ignore storage errors in private mode.
+  }
+  return next;
+}
+
+let calibrationPulseCounter = 0;
+let calibrationPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearCalibrationPulse(): void {
+  if (calibrationPulseTimer !== null) {
+    clearTimeout(calibrationPulseTimer);
+    calibrationPulseTimer = null;
+  }
+  swipeCalibrationPulse.value = null;
+}
+
+function triggerPassCalibrationPulse(card: SwipeCard): void {
+  clearCalibrationPulse();
+  const prefs = swipeTropePrefs.value;
+  const candidateTrope = (card.tropes || []).find((t) => {
+    const clean = t.trim();
+    return clean && prefs[clean] !== "boost" && prefs[clean] !== "avoid";
+  });
+  const label = candidateTrope || card.vibe || "";
+  if (!label) return;
+  calibrationPulseCounter += 1;
+  const id = calibrationPulseCounter;
+  swipeCalibrationPulse.value = {
+    id,
+    message: candidateTrope
+      ? `Calibrated · dialing down ${candidateTrope}`
+      : `Calibrated · steering away from ${label}`,
+    trope: candidateTrope || undefined,
+  };
+  calibrationPulseTimer = setTimeout(() => {
+    calibrationPulseTimer = null;
+    if (swipeCalibrationPulse.value?.id === id) {
+      swipeCalibrationPulse.value = null;
+    }
+  }, 5000);
+}
+
+/** Explicitly veto a trope (e.g. from the post-pass calibration chip). */
+export function vetoSwipeTrope(trope: string): void {
+  const clean = trope.trim();
+  if (!clean) return;
+  swipeTropePrefs.value = { ...swipeTropePrefs.value, [clean]: "avoid" };
+  clearCalibrationPulse();
+  showToast(`× Vetoed "${clean}" for this session.`);
+  if (
+    swipeMode.value === "discover" &&
+    swipeVotes.value.length >= 1 &&
+    swipeDeck.value.length - swipeIndex.value <= SWIPE_DECK_PREFETCH_THRESHOLD &&
+    !swipeSynthesized.value
+  ) {
+    void loadSwipeDeck({ prefetch: true });
+  }
 }
 
 const SUPER_FETCH_CANCEL_WINDOW_MS = 2500;
@@ -547,6 +702,11 @@ export function commitSwipe(decision: SwipeHistoryDecision): boolean {
   swipeHistory.value = [...swipeHistory.value, entry];
   swipeIndex.value += 1;
   swipeCardFlipped.value = false;
+  if (decision === "no") {
+    triggerPassCalibrationPulse(card);
+  } else {
+    clearCalibrationPulse();
+  }
 
   if (mode === "discover" || mode === "friends") {
     void apiClient.swipe
@@ -604,6 +764,7 @@ export function undoLastSwipe(): boolean {
   swipeHistory.value = history.slice(0, -1);
   swipeIndex.value = Math.max(0, swipeIndex.value - 1);
   swipeCardFlipped.value = false;
+  clearCalibrationPulse();
 
   const entryMode = last.mode ?? swipeMode.value;
   if (entryMode === "tbr") {
@@ -1211,12 +1372,138 @@ export function autoLoadMoreSwipeMatches(): void {
 /* Synthesize / save mood                                               */
 /* ------------------------------------------------------------------ */
 
+/** Build an immediate local heuristic mood readout so Reveal feels instant (<10ms). */
+function buildLocalHeuristicMoodProfile(): SwipeSynthesizeResponse {
+  const votes = swipeVotes.value;
+  const pinned = swipePinnedTropes.value;
+  const vetoed = swipeVetoedTropes.value;
+  const vetoLower = new Set(vetoed.map((t) => t.trim().toLowerCase()).filter(Boolean));
+
+  const yesCounts = new Map<string, number>();
+  const noCounts = new Map<string, number>();
+  const spiceCounts = new Map<string, number>();
+  const yesVibes: string[] = [];
+  const likedBooks: string[] = [];
+  const likedAuthors: string[] = [];
+
+  for (const t of pinned) {
+    const clean = t.trim();
+    if (clean) yesCounts.set(clean, (yesCounts.get(clean) ?? 0) + 3);
+  }
+  for (const t of vetoed) {
+    const clean = t.trim();
+    if (clean) noCounts.set(clean, (noCounts.get(clean) ?? 0) + 3);
+  }
+
+  const orderedYes = votes
+    .filter((v) => v.decision === "yes" || v.decision === "super")
+    .sort((a, b) => (a.decision === "super" ? 0 : 1) - (b.decision === "super" ? 0 : 1));
+
+  for (const v of orderedYes) {
+    const weight = v.decision === "super" ? 2 : 1;
+    const title = (v.title || "").trim();
+    const author = (v.author || "").trim();
+    const vibe = (v.vibe || "").trim();
+    if (title && !likedBooks.includes(title)) likedBooks.push(title);
+    if (author && !likedAuthors.includes(author)) {
+      likedAuthors.push(author);
+    }
+    if (vibe && !yesVibes.includes(vibe)) yesVibes.push(vibe);
+    for (const t of v.tropes || []) {
+      const clean = t.trim();
+      if (clean) yesCounts.set(clean, (yesCounts.get(clean) ?? 0) + weight);
+    }
+    const sp = (v.spice_level || "").trim().toLowerCase();
+    if (sp && sp !== "any") spiceCounts.set(sp, (spiceCounts.get(sp) ?? 0) + weight);
+  }
+
+  for (const v of votes) {
+    if (v.decision !== "no") continue;
+    for (const t of v.tropes || []) {
+      const clean = t.trim();
+      if (clean) noCounts.set(clean, (noCounts.get(clean) ?? 0) + 1);
+    }
+  }
+
+  const winningTropes = Array.from(yesCounts.entries())
+    .filter(([t, c]) => c > (noCounts.get(t) ?? 0) && !vetoLower.has(t.toLowerCase()))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([t]) => t);
+
+  const avoidTropes = Array.from(
+    new Set([
+      ...vetoed.map((t) => t.trim()).filter(Boolean),
+      ...Array.from(noCounts.entries())
+        .filter(([t, c]) => c > (yesCounts.get(t) ?? 0))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([t]) => t),
+    ]),
+  ).slice(0, 5);
+
+  const topSpice =
+    Array.from(spiceCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || "any";
+
+  const suggestedName = winningTropes.length
+    ? winningTropes.slice(0, 2).join(" · ").slice(0, 55)
+    : avoidTropes.length
+      ? `Anything But ${avoidTropes[0]}`.slice(0, 55)
+      : "Tonight's Swipe Mood";
+
+  const summaryBits: string[] = [];
+  if (winningTropes.length) {
+    summaryBits.push(`You're leaning into ${winningTropes.slice(0, 3).join(", ")}`);
+  } else if (yesVibes.length) {
+    summaryBits.push(`You're gravitating toward ${yesVibes.slice(0, 2).join(", ")}`);
+  } else {
+    summaryBits.push("You're in a selective mood tonight");
+  }
+  if (avoidTropes.length) {
+    summaryBits.push(`and steering clear of ${avoidTropes.slice(0, 3).join(", ")}`);
+  }
+
+  const promptBits: string[] = [];
+  if (winningTropes.length) promptBits.push(`In the mood for ${winningTropes.join(", ")}.`);
+  if (yesVibes.length) promptBits.push(`Vibe: ${yesVibes.slice(0, 3).join(", ")}.`);
+  if (avoidTropes.length) promptBits.push(`Skip/avoid: ${avoidTropes.join(", ")}.`);
+
+  return {
+    provider_used: "instant-preview",
+    suggested_name: suggestedName,
+    vibe_summary: `${summaryBits.join(" ")}.`,
+    tropes: winningTropes,
+    avoid_tropes: avoidTropes,
+    avoid_warnings: [],
+    mood_prompt: promptBits.join(" ").trim(),
+    spice_level: topSpice,
+    length_pref: "any",
+    similar_books: likedBooks.slice(0, 4),
+    similar_authors: likedAuthors.slice(0, 4),
+    standalone_only: false,
+    completed_series_only: false,
+  };
+}
+
 /** Decode the swipes into a mood profile, then immediately fetch matches. */
 export async function runSwipeSynthesize(): Promise<SwipeSynthesizeResponse | null> {
   if (swipeSynthesizing.value || !swipeVotes.value.length) return null;
 
+  const version = sessionVersion;
+  clearCalibrationPulse();
   swipeSynthesizing.value = true;
   swipeMatchError.value = "";
+
+  // Show an immediate client-side mood preview so the user never hits a dead spinner.
+  const preview = buildLocalHeuristicMoodProfile();
+  swipeSynthesized.value = preview;
+  swipeMatchName.value = preview.suggested_name || "Tonight's Book Mood";
+  swipeMoodPrompt.value = preview.mood_prompt || "";
+  swipeMoodSpice.value = preview.spice_level || "any";
+  swipeMoodLength.value = preview.length_pref || "any";
+  swipeRibbonExpanded.value = false;
+  swipeMatchLoading.value = true;
+  swipeMatchStatus.value = "Decoding your exact mood & pulling matches…";
 
   try {
     const raw = await apiClient.swipe.synthesize({
@@ -1224,6 +1511,7 @@ export async function runSwipeSynthesize(): Promise<SwipeSynthesizeResponse | nu
       pinned_tropes: swipePinnedTropes.value,
       vetoed_tropes: swipeVetoedTropes.value,
     });
+    if (version !== sessionVersion || !swipeSynthesized.value) return null;
 
     const profile: SwipeSynthesizeResponse = {
       ...raw,
@@ -1242,11 +1530,15 @@ export async function runSwipeSynthesize(): Promise<SwipeSynthesizeResponse | nu
     void startSwipeMatchRecommendations();
     return profile;
   } catch (err) {
-    swipeMatchError.value = errorMessage(err, "Couldn't decode mood right now.");
-    showToast(swipeMatchError.value, true);
-    return null;
+    if (version !== sessionVersion || !swipeSynthesized.value) return null;
+    // Keep the instant heuristic mood profile usable even if LLM synthesis fails!
+    void startSwipeMatchRecommendations();
+    showToast(errorMessage(err, "Used instant mood readout — AI refinement unavailable."));
+    return preview;
   } finally {
-    swipeSynthesizing.value = false;
+    if (version === sessionVersion) {
+      swipeSynthesizing.value = false;
+    }
   }
 }
 
@@ -1340,6 +1632,7 @@ function clearSwipeSessionData(): void {
   seenTitles.clear();
   swipeCardFlipped.value = false;
   swipeRibbonExpanded.value = false;
+  clearCalibrationPulse();
   swipeSynthesized.value = null;
   swipeWarning.value = "";
 

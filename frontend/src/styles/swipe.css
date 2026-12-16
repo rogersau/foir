@@ -228,6 +228,12 @@
   pointer-events: none;
 }
 
+.swipe-card-fly-down {
+  transform: translate3d(0, 115%, 0) scale(0.92) !important;
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
 /* Front face: cover in radial well + taped quote slip */
 .dj-front {
   position: relative;
@@ -643,6 +649,13 @@
   top: 44%;
   color: var(--euc-deep);
   transform: translate(-50%, -50%) rotate(-4deg);
+}
+
+.swipe-stamp-read {
+  left: 50%;
+  top: 52%;
+  color: var(--ink-soft);
+  transform: translate(-50%, -50%) rotate(3deg);
 }
 
 /* Title, author, vibe & wrapped tropes below the jacket */
@@ -1813,4 +1826,351 @@
   .swipe-tbr-row-actions {
     margin-left: auto;
   }
+}
+
+/* ---------- Mood Swipe v2: Blind Date, Page-1 Prose, Mood Lock, Calibration & Trio Dock ---------- */
+
+.swipe-subcontrols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+}
+
+.swipe-blind-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.2rem 0.56rem;
+  border-radius: var(--pill);
+  border: 1px dashed var(--rule);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.swipe-blind-toggle:hover {
+  border-color: var(--euc);
+  color: var(--ink);
+}
+
+.swipe-blind-toggle.is-active {
+  border-style: solid;
+  border-color: var(--euc-rule);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+  font-weight: 500;
+}
+
+/* Live Mood Lock confidence meter in top bar */
+.dj-mood-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--rule-soft);
+  background: var(--page-tint);
+  color: var(--ink-muted);
+  font-size: 0.54rem;
+  letter-spacing: 0.06em;
+}
+
+.dj-mood-lock.is-ready {
+  border-color: var(--euc-rule);
+  background: var(--euc-tint);
+  color: var(--euc-deep);
+}
+
+.dj-mood-lock-bar {
+  display: inline-block;
+  width: 34px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.dj-mood-lock-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--euc);
+  transition: width 0.25s ease;
+}
+
+/* Match % pill on top-right of front cover */
+.dj-match-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  padding: 0.22rem 0.55rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--euc-rule);
+  background: color-mix(in srgb, var(--euc-tint) 92%, var(--page));
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--euc-deep);
+}
+
+/* Blind Date kraft-paper parcel cover wrap */
+.dj-blind-wrap {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(120, 88, 52, 0.04) 0px,
+      rgba(120, 88, 52, 0.04) 3px,
+      transparent 3px,
+      transparent 8px
+    ),
+    linear-gradient(155deg, #d8c3a5 0%, #c6aa84 100%);
+  border: 1px solid rgba(92, 66, 38, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-theme="dark"] .dj-blind-wrap {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 232, 200, 0.04) 0px,
+      rgba(255, 232, 200, 0.04) 3px,
+      transparent 3px,
+      transparent 8px
+    ),
+    linear-gradient(155deg, #4b3d2e 0%, #372c21 100%);
+  border-color: rgba(215, 185, 145, 0.28);
+}
+
+.dj-blind-twine-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(95, 68, 42, 0.52) 0 5px,
+    rgba(244, 234, 214, 0.45) 5px 8px
+  );
+  pointer-events: none;
+}
+
+.dj-blind-twine-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 46%;
+  height: 2px;
+  background: repeating-linear-gradient(
+    to right,
+    rgba(95, 68, 42, 0.52) 0 5px,
+    rgba(244, 234, 214, 0.45) 5px 8px
+  );
+  pointer-events: none;
+}
+
+.dj-blind-tag {
+  position: relative;
+  z-index: 3;
+  max-width: 84%;
+  padding: 0.65rem 0.72rem;
+  border-radius: 3px;
+  background: var(--page);
+  border: 1px solid var(--rule);
+  box-shadow: 0 3px 10px rgba(20, 16, 10, 0.16);
+  transform: rotate(-2deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.22rem;
+}
+
+.dj-blind-stamp {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--euc-deep);
+}
+
+.dj-blind-sub {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.84rem;
+  line-height: 1.24;
+  color: var(--ink);
+}
+
+.dj-blind-hint {
+  font-family: var(--font-mono);
+  font-size: 0.48rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* Real Page-1 prose slip styling */
+.dj-slip-prose {
+  border-left-color: var(--euc-deep);
+}
+
+.dj-slip-opening {
+  font-style: normal;
+  font-size: clamp(0.86rem, 3.4vw, 0.96rem);
+  line-height: 1.38;
+  -webkit-line-clamp: 4;
+}
+
+/* Honest red-flag / heads-up line */
+.swipe-card-redflag {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.dj-back-why {
+  margin: 0;
+  padding: 0.42rem 0.6rem;
+  border-radius: var(--radius);
+  background: var(--euc-tint);
+  border: 1px solid var(--euc-rule);
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+  line-height: 1.38;
+  color: var(--euc-deep);
+}
+
+.dj-back-redflag {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.38;
+  color: var(--ink-muted);
+}
+
+/* Rewarding post-pass calibration pulse */
+.dj-calibration-pulse {
+  margin-top: 0.45rem;
+  padding: 0.36rem 0.58rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--euc-rule);
+  background: var(--euc-tint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  animation: calibration-pop 0.22s ease-out;
+}
+
+.dj-calibration-text {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  color: var(--euc-deep);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dj-calibration-veto {
+  flex-shrink: 0;
+  padding: 0.16rem 0.48rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--euc-rule);
+  background: var(--page);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.dj-calibration-veto:hover {
+  border-color: var(--euc);
+  color: var(--euc-deep);
+}
+
+@keyframes calibration-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Balanced 3-button thumb dock + compact utility bar */
+.dj-dock-trio {
+  margin-top: 0.75rem;
+  padding: 0 0.5rem 1.05rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 0.9rem;
+}
+
+.dj-super-btn {
+  width: 58px;
+  height: 58px;
+  font-size: 1.25rem;
+  background: var(--euc-tint);
+  border-color: var(--euc-rule);
+  color: var(--euc-deep);
+}
+
+.dj-super-btn:hover {
+  border-color: var(--euc);
+  background: color-mix(in srgb, var(--euc) 18%, var(--page));
+}
+
+.dj-super-btn.has-epub {
+  border-width: 1.5px;
+  border-color: var(--euc);
+}
+
+.dj-super-ready-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--euc);
+  box-shadow: 0 0 0 2px var(--page);
+}
+
+.dj-dock-utilities {
+  margin-top: 0.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+.dj-dock-utilities .link-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }

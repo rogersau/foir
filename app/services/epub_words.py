@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from html.parser import HTMLParser
 import io
 import logging
+from pathlib import Path
 import posixpath
 import re
 from typing import Any
@@ -307,6 +309,117 @@ def _normalize_token(raw: str) -> str:
     elif tok.endswith("'"):
         tok = tok[:-1]
     return tok.strip("'-")
+
+
+_CHAPTER_HEADING_RE = re.compile(
+    r"^(?:chapter|prologue|epilogue|part|book|act|section|interlude)\b[\s\dIVXLCDM:.\-–—]*$",
+    re.IGNORECASE,
+)
+_BOILERPLATE_PARAGRAPH_RE = re.compile(
+    r"(?:copyright|all rights reserved|isbn[\s:-]*\d|first published|published by|"
+    r"library of congress|printed in|typeset|cover design|www\.|https?://|"
+    r"thank you for (?:reading|buying|downloading)|sign up for my newsletter|"
+    r"this is a work of fiction|names, characters, places)",
+    re.IGNORECASE,
+)
+
+
+def _trim_opening_excerpt(text: str, max_chars: int = 230) -> str:
+    clean = " ".join((text or "").split()).strip()
+    if len(clean) <= max_chars:
+        return clean
+    window = clean[:max_chars]
+    # Prefer ending cleanly at a sentence boundary if one falls in the back half.
+    sentence_ends = [m.end() for m in re.finditer(r"[.!?][\"”’']?(?:\s|$)", window)]
+    for pos in reversed(sentence_ends):
+        if pos >= max(75, int(max_chars * 0.52)):
+            return window[:pos].strip()
+    cut = window.rsplit(" ", 1)[0].rstrip(",;:-–—")
+    return f"{cut}…" if cut else ""
+
+
+def _is_narrative_opening_paragraph(para: str) -> bool:
+    clean = " ".join(para.split()).strip()
+    if len(clean) < 48:
+        return False
+    words = clean.split()
+    if len(words) < 8:
+        return False
+    if _CHAPTER_HEADING_RE.match(clean):
+        return False
+    if _BOILERPLATE_PARAGRAPH_RE.search(clean):
+        return False
+    # Skip ALL-CAPS front-matter blocks (title pages, publisher imprints, etc.)
+    alpha_chars = [ch for ch in clean if ch.isalpha()]
+    if alpha_chars and sum(1 for ch in alpha_chars if ch.isupper()) / len(alpha_chars) > 0.72:
+        return False
+    # Require normal sentence punctuation so lists/TOCs don't slip through.
+    if not any(ch in clean for ch in ".!?"):
+        return False
+    return True
+
+
+def extract_epub_opening_excerpt_from_bytes(
+    epub_bytes: bytes,
+    *,
+    max_chars: int = 230,
+) -> str:
+    """Pull a crisp first-page narrative excerpt (the author's actual voice) from an EPUB."""
+    if not epub_bytes or not zipfile.is_zipfile(io.BytesIO(epub_bytes)):
+        return ""
+    try:
+        with zipfile.ZipFile(io.BytesIO(epub_bytes)) as zf:
+            entries = _collect_epub_html_entries(zf)
+            for entry in entries[:8]:
+                try:
+                    raw_doc = zf.read(entry)
+                except Exception:
+                    continue
+                text = _html_to_text(raw_doc)
+                if not text:
+                    continue
+                raw_paragraphs = [p.strip() for p in re.split(r"\n+", text) if p.strip()]
+                picked: list[str] = []
+                for para in raw_paragraphs[:40]:
+                    if not _is_narrative_opening_paragraph(para):
+                        if picked:
+                            break
+                        continue
+                    picked.append(" ".join(para.split()))
+                    joined = " ".join(picked)
+                    if len(joined) >= 115 or len(picked) >= 2:
+                        return _trim_opening_excerpt(joined, max_chars=max_chars)
+                if picked:
+                    return _trim_opening_excerpt(" ".join(picked), max_chars=max_chars)
+    except Exception:
+        return ""
+    return ""
+
+
+@lru_cache(maxsize=256)
+def _cached_opening_excerpt(path_str: str, mtime_ns: int, max_chars: int) -> str:
+    try:
+        raw = Path(path_str).read_bytes()
+    except OSError:
+        return ""
+    return extract_epub_opening_excerpt_from_bytes(raw, max_chars=max_chars)
+
+
+def extract_epub_opening_excerpt(
+    epub_path: Path | None,
+    *,
+    max_chars: int = 230,
+) -> str:
+    """Return a cached first-page prose excerpt from a local EPUB file."""
+    if not epub_path:
+        return ""
+    try:
+        st = epub_path.stat()
+    except OSError:
+        return ""
+    if not epub_path.is_file() or st.st_size <= 0:
+        return ""
+    return _cached_opening_excerpt(str(epub_path), int(st.st_mtime_ns), max_chars)
 
 
 def extract_epub_word_stats(

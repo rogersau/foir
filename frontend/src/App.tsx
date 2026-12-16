@@ -11,10 +11,12 @@
 import { useEffect } from "preact/hooks";
 
 import { Header } from "./components/Header";
+import { InstallAppBanner } from "./components/InstallAppBanner";
 import { Toast } from "./components/Toast";
 import { AddBookModal } from "./components/modals/AddBookModal";
 import { BookDetailModal } from "./components/modals/BookDetailModal";
 import { ChangeRequestModal } from "./components/modals/ChangeRequestModal";
+import { InstallAppModal } from "./components/modals/InstallAppModal";
 import { ReleaseRadarModal } from "./components/modals/ReleaseRadarModal";
 import { SaveMoodModal } from "./components/modals/SaveMoodModal";
 import { initStateLayer, readerSettings } from "./state";
@@ -40,6 +42,7 @@ export function App() {
       <Header />
 
       <main class="container">
+        <InstallAppBanner />
         <SwipeView />
         <DiscoverView />
         <ShelvesView />
@@ -60,6 +63,7 @@ export function App() {
       <ChangeRequestModal />
       <BookDetailModal />
       <ReleaseRadarModal />
+      <InstallAppModal />
 
       <Toast />
     </>

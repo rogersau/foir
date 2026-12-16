@@ -1050,6 +1050,13 @@ export const apiClient = {
       });
     },
 
+    createSelfPairCode(label = "Home Screen app"): Promise<PairCodeResponse> {
+      return api<PairCodeResponse>("/api/auth/self-pair-code", {
+        method: "POST",
+        body: { label },
+      });
+    },
+
     deletePairCode(codeId: number): Promise<DeletedResponse> {
       return api<DeletedResponse>(
         `/api/auth/pair-codes/${encodeURIComponent(String(codeId))}`,

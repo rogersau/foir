@@ -196,6 +196,7 @@ export const ACTIVE_SHELF_STORAGE_KEY = "foir-active-shelf";
 export const GROUP_SERIES_STORAGE_KEY = "foir-group-series";
 export const REC_JOB_STORAGE_KEY = "foir-active-rec-job";
 export const GIFT_DISMISSED_STORAGE_PREFIX = "foir-gift-dismissed:";
+export const BLIND_DATE_STORAGE_KEY = "foir-swipe-blind-date";
 
 /* ------------------------------------------------------------------ */
 /* Behaviour tuning                                                     */
@@ -205,7 +206,7 @@ export const GIFT_DISMISSED_STORAGE_PREFIX = "foir-gift-dismissed:";
 export const MAX_AUTO_DOOM_SCROLL_BATCHES = 6;
 
 /** Prefetch the next swipe deck once the queue drops to this many cards. */
-export const SWIPE_DECK_PREFETCH_THRESHOLD = 4;
+export const SWIPE_DECK_PREFETCH_THRESHOLD = 6;
 
 /** Minimum cards swiped before "reveal my matches" unlocks. */
 export const SWIPE_MIN_VOTES = 3;

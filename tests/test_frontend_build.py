@@ -65,3 +65,11 @@ def test_pwa_shell_and_icons_are_served(client: TestClient) -> None:
     assert "app.js" not in service_worker
     assert "styles.css" not in service_worker
     assert "/static/dist/assets/" in service_worker
+
+    manifest = client.get("/manifest.json").json()
+    assert manifest["id"] == "/"
+    assert manifest["display"] == "standalone"
+    purposes = {icon["purpose"] for icon in manifest["icons"]}
+    assert "any" in purposes
+    assert "maskable" in purposes
+    assert "any maskable" not in purposes

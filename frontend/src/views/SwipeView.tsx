@@ -49,6 +49,7 @@ import {
   clearBookHangover,
   closeTbrShortlist,
   commitSwipe,
+  computeCardMatchPct,
   ensureSwipeDeckLoaded,
   isSwipeCardSavedToTbr,
   loadMoreSwipeMatches,
@@ -64,6 +65,8 @@ import {
   setSwipeMode,
   startReadingTbrCard,
   stopSwipeMatchPolling,
+  swipeBlindDate,
+  swipeCalibrationPulse,
   swipeCanReveal,
   swipeCardFlipped,
   swipeDiscoveryDial,
@@ -86,6 +89,7 @@ import {
   swipeMatchStatus,
   swipeMode,
   swipeMoodLength,
+  swipeMoodLockPct,
   swipeMoodPrompt,
   swipeMoodSpice,
   swipePinnedTropes,
@@ -100,8 +104,10 @@ import {
   swipeVotes,
   swipeWarning,
   toggleActiveCardFlip,
+  toggleSwipeBlindDate,
   toggleSwipeTrope,
   undoLastSwipe,
+  vetoSwipeTrope,
   type SwipeHistoryDecision,
   type SwipeHistoryEntry,
   type SwipeTropePreference,
@@ -234,27 +240,13 @@ function seriesCommitmentText(card: SwipeCard): string {
 function SwipeCommitmentStrip({ card }: { card: SwipeCard }) {
   const commitment = seriesCommitmentText(card);
   const readingMeta = card.page_count
-    ? `~${Math.max(1, Math.round(card.page_count / 50))}h · ${card.page_count} pp`
+    ? `~${Math.max(1, Math.round(card.page_count / 50))}h`
     : "";
-  const rating =
-    typeof card.community_rating === "number" &&
-    Number.isFinite(card.community_rating) &&
-    card.community_rating > 0
-      ? card.community_rating.toFixed(1)
-      : "";
   const spiceLabel = formatSpiceLabel(card.spice_level);
   const closedDoor = spiceLabel === "Closed door";
   const friendLovedLabel = (card.friend_loved_label || "").trim();
 
-  if (
-    !commitment &&
-    !readingMeta &&
-    !rating &&
-    !card.published_year &&
-    !spiceLabel &&
-    !card.has_epub &&
-    !friendLovedLabel
-  ) {
+  if (!commitment && !readingMeta && !spiceLabel && !friendLovedLabel) {
     return null;
   }
 
@@ -276,12 +268,13 @@ function SwipeCommitmentStrip({ card }: { card: SwipeCard }) {
           {commitment}
         </span>
       ) : null}
-      {readingMeta ? <span class="swipe-commitment-item">{readingMeta}</span> : null}
-      {rating ? (
-        <span class="swipe-commitment-item swipe-commitment-rating">★ {rating}</span>
-      ) : null}
-      {card.published_year ? (
-        <span class="swipe-commitment-item">{card.published_year}</span>
+      {readingMeta ? (
+        <span
+          class="swipe-commitment-item"
+          title={card.page_count ? `${card.page_count} pages` : undefined}
+        >
+          {readingMeta}
+        </span>
       ) : null}
       {spiceLabel ? (
         <span
@@ -293,7 +286,6 @@ function SwipeCommitmentStrip({ card }: { card: SwipeCard }) {
           <span>{spiceLabel}</span>
         </span>
       ) : null}
-      {card.has_epub ? <span class="swipe-epub-badge">↓ EPUB ready</span> : null}
     </div>
   );
 }
@@ -337,8 +329,8 @@ function useRecBatchBoundaries(recsLength: number, batchCount: number): number[]
 /* The dust jacket (front cover / back blurb + drag gestures)           */
 /* ------------------------------------------------------------------ */
 
-type FlyDirection = "right" | "left" | "up";
-type DragAxis = "x" | "y-up" | null;
+type FlyDirection = "right" | "left" | "up" | "down";
+type DragAxis = "x" | "y-up" | "y-down" | null;
 
 interface DragState {
   startX: number;
@@ -347,7 +339,7 @@ interface DragState {
   dy: number;
   dragging: boolean;
   didMove: boolean;
-  lockedAxis: "x" | "y-up" | "scroll" | null;
+  lockedAxis: "x" | "y-up" | "y-down" | "scroll" | null;
   pointerId: number | null;
 }
 
@@ -367,6 +359,8 @@ function createDragState(): DragState {
 interface SwipeCardJacketProps {
   card: SwipeCard;
   mode: SwipeMode;
+  blindDate: boolean;
+  matchPct: number | null;
   flipped: boolean;
   flyDirection: FlyDirection | null;
   onDecision: (decision: SwipeHistoryDecision) => void;
@@ -381,6 +375,8 @@ interface SwipeCardJacketProps {
 function SwipeCardJacket({
   card,
   mode,
+  blindDate,
+  matchPct,
   flipped,
   flyDirection,
   onDecision,
@@ -391,30 +387,51 @@ function SwipeCardJacket({
   const stampYesRef = useRef<HTMLDivElement | null>(null);
   const stampNoRef = useRef<HTMLDivElement | null>(null);
   const stampSuperRef = useRef<HTMLDivElement | null>(null);
+  const stampReadRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState>(createDragState());
 
   const isTbr = mode === "tbr";
+  const openingLine = stripInlineMarkdown((card.opening_line || "").trim());
   const rawQuote = stripInlineMarkdown((card.quote || "").trim());
   const compHook = stripInlineMarkdown((card.comp_hook || "").trim());
+  const redFlag = stripInlineMarkdown((card.red_flag || "").trim());
+  const whyForYou = stripInlineMarkdown((card.why_for_you || "").trim());
   const quoteDuplicatesCompHook =
     Boolean(rawQuote) && Boolean(compHook) && !isDistinctQuote(rawQuote, compHook);
   const hasQuote = Boolean(rawQuote) && !quoteDuplicatesCompHook;
   const rawBlurb = (card.blurb || "").trim();
   const plainBlurb = stripInlineMarkdown(rawBlurb);
-  const slipText = hasQuote ? rawQuote : plainBlurb;
-  const slipKicker = hasQuote ? "♪ Overheard on BookTok" : "From the jacket";
+
+  // Slip priority: real Page-1 EPUB prose excerpt > BookTok quote > jacket teaser
+  const hasOpening = Boolean(openingLine);
+  const slipText = hasOpening ? openingLine : hasQuote ? rawQuote : plainBlurb;
+  const slipKicker = hasOpening
+    ? "✦ Page 1 · Read the voice"
+    : hasQuote
+      ? "♪ Overheard on BookTok"
+      : "From the jacket";
   const showDistinctBackQuote =
     hasQuote && isDistinctQuote(rawQuote, rawBlurb) && (!compHook || isDistinctQuote(rawQuote, compHook));
 
   const spiceDetail = formatSpiceDetail(card.spice_level);
   const readingTime = formatReadingTime(card.page_count);
+  const ratingText =
+    typeof card.community_rating === "number" &&
+    Number.isFinite(card.community_rating) &&
+    card.community_rating > 0
+      ? `★ ${card.community_rating.toFixed(1)}`
+      : "";
   const allTropes = (card.tropes || []).filter(Boolean);
   const backSpecs: Array<{ label: string; value: string }> = [];
   if (card.vibe) backSpecs.push({ label: "Vibe", value: card.vibe });
   if (spiceDetail) backSpecs.push({ label: "Spice", value: spiceDetail });
   if (readingTime) backSpecs.push({ label: "Read time", value: readingTime });
+  if (ratingText) backSpecs.push({ label: "Rating", value: ratingText });
   if (card.published_year) {
     backSpecs.push({ label: "Published", value: String(card.published_year) });
+  }
+  if (card.has_epub) {
+    backSpecs.push({ label: "Library", value: "EPUB ready on server" });
   }
 
   function resetVisual(): void {
@@ -423,6 +440,7 @@ function SwipeCardJacket({
     if (stampYesRef.current) stampYesRef.current.style.opacity = "0";
     if (stampNoRef.current) stampNoRef.current.style.opacity = "0";
     if (stampSuperRef.current) stampSuperRef.current.style.opacity = "0";
+    if (stampReadRef.current) stampReadRef.current.style.opacity = "0";
     setDragAxis(null);
   }
 
@@ -475,6 +493,14 @@ function SwipeCardJacket({
         } catch {
           // See above.
         }
+      } else if (gesture.dy > 0 && absY > absX * 1.1 && !flipped) {
+        gesture.lockedAxis = "y-down";
+        setDragAxis("y-down");
+        try {
+          el.setPointerCapture(event.pointerId);
+        } catch {
+          // See above.
+        }
       } else {
         gesture.lockedAxis = "scroll";
         gesture.dragging = false;
@@ -494,6 +520,7 @@ function SwipeCardJacket({
         stampNoRef.current.style.opacity = gesture.dx < -20 ? String(strength) : "0";
       }
       if (stampSuperRef.current) stampSuperRef.current.style.opacity = "0";
+      if (stampReadRef.current) stampReadRef.current.style.opacity = "0";
     } else if (gesture.lockedAxis === "y-up") {
       const clampedY = Math.min(0, gesture.dy);
       el.style.transform = `translate3d(${gesture.dx * 0.25}px, ${clampedY}px, 0)`;
@@ -502,6 +529,16 @@ function SwipeCardJacket({
       if (stampSuperRef.current) stampSuperRef.current.style.opacity = String(strength);
       if (stampYesRef.current) stampYesRef.current.style.opacity = "0";
       if (stampNoRef.current) stampNoRef.current.style.opacity = "0";
+      if (stampReadRef.current) stampReadRef.current.style.opacity = "0";
+    } else if (gesture.lockedAxis === "y-down") {
+      const clampedY = Math.max(0, gesture.dy);
+      el.style.transform = `translate3d(${gesture.dx * 0.25}px, ${clampedY}px, 0) scale(${Math.max(0.94, 1 - clampedY * 0.0004)})`;
+
+      const strength = Math.min(1, Math.max(0, (clampedY - 25) / 80));
+      if (stampReadRef.current) stampReadRef.current.style.opacity = String(strength);
+      if (stampYesRef.current) stampYesRef.current.style.opacity = "0";
+      if (stampNoRef.current) stampNoRef.current.style.opacity = "0";
+      if (stampSuperRef.current) stampSuperRef.current.style.opacity = "0";
     }
   }
 
@@ -534,6 +571,11 @@ function SwipeCardJacket({
       onDecision("super");
       return;
     }
+    if (gesture.lockedAxis === "y-down" && gesture.dy > DRAG_COMMIT_Y) {
+      setDragAxis(null);
+      onDecision("skip-read");
+      return;
+    }
 
     resetVisual();
 
@@ -543,6 +585,7 @@ function SwipeCardJacket({
 
   const cardClasses = ["dj-card", "swipe-card-active"];
   if (flipped) cardClasses.push("is-flipped");
+  if (blindDate) cardClasses.push("is-blind-date");
   if (dragAxis) cardClasses.push("is-dragging");
   if (flyDirection) cardClasses.push(`swipe-card-fly-${flyDirection}`);
 
@@ -569,6 +612,9 @@ function SwipeCardJacket({
       <div class="swipe-stamp swipe-stamp-super" aria-hidden="true" ref={stampSuperRef}>
         {isTbr ? "★ Read tonight!" : "★ Grab EPUB"}
       </div>
+      <div class="swipe-stamp swipe-stamp-read" aria-hidden="true" ref={stampReadRef}>
+        ✓ Already read
+      </div>
 
       <div class="dj-front">
         <button
@@ -577,8 +623,16 @@ function SwipeCardJacket({
           data-dj-flip="1"
           onClick={handleFlipClick}
         >
-          ↻ Blurb
+          {blindDate ? "↻ Unwrap" : "↻ Blurb"}
         </button>
+        {matchPct !== null && !isTbr ? (
+          <span
+            class="dj-match-pill"
+            title="Estimated match with tonight's swipes"
+          >
+            {matchPct}% match
+          </span>
+        ) : null}
         <span class="dj-side-cue left" aria-hidden="true">
           {isTbr ? "← Skip" : "← Pass"}
         </span>
@@ -586,31 +640,47 @@ function SwipeCardJacket({
           {isTbr ? "Shortlist →" : "TBR →"}
         </span>
 
-        <BookCover
-          variant="jacket"
-          fallback="cloth"
-          title={card.title}
-          author={card.author}
-          coverUrl={card.cover_url}
-          alt={card.title}
-          loading="eager"
-        />
+        {blindDate ? (
+          <div class="dj-cover-frame dj-blind-wrap" aria-label="Wrapped blind date book">
+            <div class="dj-blind-twine-v" aria-hidden="true" />
+            <div class="dj-blind-twine-h" aria-hidden="true" />
+            <div class="dj-blind-tag">
+              <span class="dj-blind-stamp">✦ Blind Date</span>
+              <span class="dj-blind-sub">
+                {card.vibe || "Judge by the voice & tropes"}
+              </span>
+              <span class="dj-blind-hint">Tap to unwrap cover</span>
+            </div>
+          </div>
+        ) : (
+          <BookCover
+            variant="jacket"
+            fallback="cloth"
+            title={card.title}
+            author={card.author}
+            coverUrl={card.cover_url}
+            alt={card.title}
+            loading="eager"
+          />
+        )}
 
         {slipText ? (
-          <div class="dj-slip">
+          <div class={hasOpening ? "dj-slip dj-slip-prose" : "dj-slip"}>
             <div class="dj-tape" aria-hidden="true" />
             <div class="dj-slip-kicker">
               <span>{slipKicker}</span>
               <span>
-                {!hasQuote && rawBlurb.length > 95
-                  ? "Tap for full blurb ↻"
-                  : card.page_count
-                    ? `${card.page_count} pp`
-                    : null}
+                {hasOpening
+                  ? "Real opening"
+                  : !hasQuote && rawBlurb.length > 95
+                    ? "Tap for blurb ↻"
+                    : card.page_count
+                      ? `${card.page_count} pp`
+                      : null}
               </span>
             </div>
-            <p class={hasQuote ? "dj-slip-quote" : "dj-slip-quote dj-slip-teaser"}>
-              {hasQuote ? `“${slipText}”` : slipText}
+            <p class={hasOpening ? "dj-slip-quote dj-slip-opening" : hasQuote ? "dj-slip-quote" : "dj-slip-quote dj-slip-teaser"}>
+              {hasOpening ? slipText : hasQuote ? `“${slipText}”` : slipText}
             </p>
           </div>
         ) : null}
@@ -629,6 +699,18 @@ function SwipeCardJacket({
             {card.author ? `by ${card.author}` : "Unknown author"}
           </div>
         </div>
+        {whyForYou && !isTbr ? (
+          <p class="dj-back-why">
+            <span aria-hidden="true">✦ </span>
+            {whyForYou}
+          </p>
+        ) : null}
+        {redFlag ? (
+          <p class="dj-back-redflag">
+            <span aria-hidden="true">⚑ Heads up: </span>
+            {redFlag}
+          </p>
+        ) : null}
         {showDistinctBackQuote ? (
           <blockquote class="dj-back-quote">“{card.quote}”</blockquote>
         ) : null}
@@ -898,9 +980,15 @@ export function SwipeView() {
 
   /* --------------------- card metadata bits ----------------------- */
 
-  const cardTropes = (card?.tropes || []).slice(0, 4);
+  const blindDate = swipeBlindDate.value;
+  const moodLockPct = swipeMoodLockPct.value;
+  const calibrationPulse = swipeCalibrationPulse.value;
+  const cardMatchPct = computeCardMatchPct(card);
+  const cardTropes = (card?.tropes || []).slice(0, 3);
   const cardCompHook = stripInlineMarkdown((card?.comp_hook || "").trim());
   const cardWhyForYou = stripInlineMarkdown((card?.why_for_you || "").trim());
+  const cardRedFlag = stripInlineMarkdown((card?.red_flag || "").trim());
+  const showFrontWhy = Boolean(cardWhyForYou) && (Boolean(hangoverBook) || isFriends);
 
   /* --------------------------- effects ---------------------------- */
 
@@ -1001,6 +1089,9 @@ export function SwipeView() {
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         advanceRef.current("super");
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        advanceRef.current("skip-read");
       } else if (event.key === " ") {
         event.preventDefault();
         if (activeSwipeCard.value) toggleActiveCardFlip();
@@ -1030,7 +1121,13 @@ export function SwipeView() {
     if (!activeSwipeCard.value) return;
 
     const direction: FlyDirection =
-      decision === "yes" ? "right" : decision === "super" ? "up" : "left";
+      decision === "yes"
+        ? "right"
+        : decision === "super"
+          ? "up"
+          : decision === "skip-read"
+            ? "down"
+            : "left";
 
     setFlying(direction);
     if (flyTimerRef.current !== null) clearTimeout(flyTimerRef.current);
@@ -1385,25 +1482,39 @@ export function SwipeView() {
             ) : null}
           </div>
 
-          {mode === "discover" ? (
-            <div class="swipe-discovery-dial" role="group" aria-label="Discovery mix">
-              {DISCOVERY_DIAL_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  class={
-                    dial === option.value
-                      ? "swipe-dial-btn is-active"
-                      : "swipe-dial-btn"
-                  }
-                  aria-pressed={dial === option.value ? "true" : "false"}
-                  onClick={() => setSwipeDiscoveryDial(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div class="swipe-subcontrols">
+            {mode === "discover" ? (
+              <div class="swipe-discovery-dial" role="group" aria-label="Discovery mix">
+                {DISCOVERY_DIAL_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    class={
+                      dial === option.value
+                        ? "swipe-dial-btn is-active"
+                        : "swipe-dial-btn"
+                    }
+                    aria-pressed={dial === option.value ? "true" : "false"}
+                    onClick={() => setSwipeDiscoveryDial(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              id="swipe-blind-date-btn"
+              class={blindDate ? "swipe-blind-toggle is-active" : "swipe-blind-toggle"}
+              aria-pressed={blindDate ? "true" : "false"}
+              title="Wrap covers in brown paper so you judge by voice & tropes"
+              onClick={() => toggleSwipeBlindDate()}
+            >
+              <span aria-hidden="true">{blindDate ? "✦" : "○"}</span>
+              <span>Blind Date</span>
+            </button>
+          </div>
 
           {mode === "discover" && hangoverBook ? (
             <div class="swipe-hangover-banner" role="status">
@@ -1441,6 +1552,20 @@ export function SwipeView() {
               <span id="swipe-card-counter">
                 Card {swipeTotalDecisions.value + 1}
               </span>
+              {mode === "discover" && moodLockPct > 0 ? (
+                <span
+                  class={canReveal ? "dj-mood-lock is-ready" : "dj-mood-lock"}
+                  title="Mood calibration confidence"
+                >
+                  <span class="dj-mood-lock-bar" aria-hidden="true">
+                    <span
+                      class="dj-mood-lock-fill"
+                      style={`width: ${moodLockPct}%`}
+                    />
+                  </span>
+                  <span>{canReveal ? `Mood ${moodLockPct}%` : `${moodLockPct}%`}</span>
+                </span>
+              ) : null}
             </span>
             <span class="dj-top-cue" id="swipe-flip-hint">
               {flipHint}
@@ -1560,6 +1685,8 @@ export function SwipeView() {
                   key={cardKey}
                   card={card}
                   mode={mode}
+                  blindDate={blindDate}
+                  matchPct={cardMatchPct}
                   flipped={swipeCardFlipped.value}
                   flyDirection={flying}
                   onDecision={runDecision}
@@ -1574,9 +1701,13 @@ export function SwipeView() {
                 <Fragment>
                   <div class="dj-title-row">
                     <div class="dj-title-left">
-                      <h3>{card.title}</h3>
+                      <h3>{blindDate && !swipeCardFlipped.value ? "Mystery Book" : card.title}</h3>
                       <div class="dj-title-by">
-                        {card.author ? `by ${card.author}` : "Unknown author"}
+                        {blindDate && !swipeCardFlipped.value
+                          ? "Tap jacket to unwrap title & cover"
+                          : card.author
+                            ? `by ${card.author}`
+                            : "Unknown author"}
                       </div>
                     </div>
                     <div class="dj-title-right">
@@ -1590,50 +1721,78 @@ export function SwipeView() {
                     <p class="swipe-card-hook">{cardCompHook}</p>
                   ) : null}
 
-                  {!isTbr && cardWhyForYou ? (
+                  {showFrontWhy ? (
                     <p class="swipe-card-why">
                       <span aria-hidden="true">✦ </span>
                       {cardWhyForYou}
                     </p>
                   ) : null}
 
-                  {cardTropes.length ? (
-                    <Fragment>
-                      <div class="dj-tropes-wrap">
-                        {cardTropes.map((trope, index) => {
-                          const state = tropeChipState(tropePrefs, trope);
-                          const chipClasses = ["swipe-trope-chip"];
-                          if (state === "pinned") chipClasses.push("is-pinned");
-                          if (state === "vetoed") chipClasses.push("is-vetoed");
+                  {cardRedFlag ? (
+                    <p class="swipe-card-redflag">
+                      <span aria-hidden="true">⚑ </span>
+                      {cardRedFlag}
+                    </p>
+                  ) : null}
 
-                          return (
-                            <button
-                              key={`${trope}-${index}`}
-                              type="button"
-                              class={chipClasses.join(" ")}
-                              data-swipe-trope={trope}
-                              aria-label={tropeChipAria(trope, state)}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                toggleSwipeTrope(trope);
-                              }}
-                            >
-                              {state === "pinned" ? (
-                                <span aria-hidden="true">♥</span>
-                              ) : state === "vetoed" ? (
-                                <span aria-hidden="true">×</span>
-                              ) : null}
-                              <span>{trope}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div class="dj-tropes-hint">Tap trope: ♥ lock in · × skip</div>
-                    </Fragment>
+                  {cardTropes.length ? (
+                    <div class="dj-tropes-wrap">
+                      {cardTropes.map((trope, index) => {
+                        const state = tropeChipState(tropePrefs, trope);
+                        const chipClasses = ["swipe-trope-chip"];
+                        if (state === "pinned") chipClasses.push("is-pinned");
+                        if (state === "vetoed") chipClasses.push("is-vetoed");
+
+                        return (
+                          <button
+                            key={`${trope}-${index}`}
+                            type="button"
+                            class={chipClasses.join(" ")}
+                            data-swipe-trope={trope}
+                            aria-label={tropeChipAria(trope, state)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleSwipeTrope(trope);
+                            }}
+                          >
+                            {state === "pinned" ? (
+                              <span aria-hidden="true">♥</span>
+                            ) : state === "vetoed" ? (
+                              <span aria-hidden="true">×</span>
+                            ) : null}
+                            <span>{trope}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   ) : null}
                 </Fragment>
               ) : null}
             </div>
+
+            {/* Calibration pulse on Left-swipe — makes learning visible & rewarding */}
+            {calibrationPulse ? (
+              <div
+                key={calibrationPulse.id}
+                class="dj-calibration-pulse"
+                role="status"
+                aria-live="polite"
+              >
+                <span class="dj-calibration-text">
+                  <span aria-hidden="true">✓ </span>
+                  {calibrationPulse.message}
+                </span>
+                {calibrationPulse.trope ? (
+                  <button
+                    type="button"
+                    class="dj-calibration-veto"
+                    onClick={() => vetoSwipeTrope(calibrationPulse.trope!)}
+                  >
+                    × Veto {calibrationPulse.trope}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
             {/* Live 1-line mood signal */}
             <div
@@ -1652,8 +1811,8 @@ export function SwipeView() {
               ) : null}
             </div>
 
-            {/* Ergonomic thumb-zone dock */}
-            <div class="dj-dock">
+            {/* Ergonomic 3-button thumb-zone dock */}
+            <div class="dj-dock dj-dock-trio">
               <button
                 type="button"
                 class="dj-big dj-pass-btn"
@@ -1667,91 +1826,35 @@ export function SwipeView() {
                 onClick={() => runDecision("no")}
               >
                 <span aria-hidden="true">✕</span>
-                <small>{isTbr ? "Skip tonight" : "Not tonight"}</small>
+                <small>{isTbr ? "Skip" : "Pass"}</small>
               </button>
 
-              <div class="dj-mid">
-                <div class="dj-mid-pair">
-                  <button
-                    type="button"
-                    class="dj-mini"
-                    id="swipe-undo-btn"
-                    title="Undo last swipe (Z)"
-                    disabled={history.length === 0 || flying !== null}
-                    onClick={() => {
-                      undoLastSwipe();
-                    }}
-                  >
-                    <span class="g" aria-hidden="true">
-                      ↩
-                    </span>
-                    Undo
-                  </button>
-                  <button
-                    type="button"
-                    class="dj-mini dj-mini-save"
-                    id="swipe-super-btn"
-                    title={
-                      isTbr
-                        ? "Read tonight! Move to Currently Reading (Up arrow)"
-                        : "Super Like — save to TBR & grab EPUB (Swipe up / Up arrow)"
-                    }
-                    aria-label={isTbr ? "Read tonight!" : "Grab EPUB"}
-                    onClick={() => runDecision("super")}
-                  >
-                    <span class="g" aria-hidden="true">
-                      ★
-                    </span>
-                    {isTbr ? "Read tonight!" : "Grab EPUB"}
-                  </button>
-                </div>
-                <div class="dj-sub-links">
-                  <button
-                    type="button"
-                    class="link-btn"
-                    id="swipe-already-read-btn"
-                    title={
-                      isTbr
-                        ? "Mark as read and skip tonight"
-                        : "Add to your Read shelf and skip"
-                    }
-                    onClick={() => runDecision("skip-read")}
-                  >
-                    Already read
-                  </button>
-                  {!isTbr ? (
-                    <Fragment>
-                      <span class="muted" aria-hidden="true">
-                        ·
-                      </span>
-                      <button
-                        type="button"
-                        class="link-btn swipe-hide-forever-btn"
-                        id="swipe-hide-forever-btn"
-                        title="Hide forever — never recommend this book again"
-                        onClick={() => runDecision("hide")}
-                      >
-                        Hide forever
-                      </button>
-                    </Fragment>
-                  ) : null}
-                  {swipeTotalDecisions.value > 0 ? (
-                    <Fragment>
-                      <span class="muted" aria-hidden="true">
-                        ·
-                      </span>
-                      <button
-                        type="button"
-                        class="link-btn"
-                        id="swipe-reset-btn"
-                        onClick={handleReset}
-                      >
-                        Start fresh
-                      </button>
-                    </Fragment>
-                  ) : null}
-                </div>
-              </div>
+              <button
+                type="button"
+                class={
+                  card?.has_epub && !isTbr
+                    ? "dj-big dj-super-btn has-epub"
+                    : "dj-big dj-super-btn"
+                }
+                id="swipe-super-btn"
+                title={
+                  isTbr
+                    ? "Read tonight! Move to Currently Reading (Swipe up / Up arrow)"
+                    : card?.has_epub
+                      ? "Super Like — instant EPUB already on server! (Swipe up / Up arrow)"
+                      : "Super Like — save to TBR & grab EPUB (Swipe up / Up arrow)"
+                }
+                aria-label={isTbr ? "Read tonight!" : "Grab EPUB"}
+                onClick={() => runDecision("super")}
+              >
+                <span aria-hidden="true">★</span>
+                {card?.has_epub && !isTbr ? (
+                  <span class="dj-super-ready-dot" aria-hidden="true" />
+                ) : null}
+                <small>
+                  {isTbr ? "Read now" : card?.has_epub ? "EPUB ready" : "Grab EPUB"}
+                </small>
+              </button>
 
               <button
                 type="button"
@@ -1768,6 +1871,62 @@ export function SwipeView() {
                 <span aria-hidden="true">♥</span>
                 <small>{isTbr ? "Shortlist" : "Save TBR"}</small>
               </button>
+            </div>
+
+            <div class="dj-dock-utilities">
+              <button
+                type="button"
+                class="link-btn"
+                id="swipe-undo-btn"
+                title="Undo last swipe (Z)"
+                disabled={history.length === 0 || flying !== null}
+                onClick={() => {
+                  undoLastSwipe();
+                }}
+              >
+                ↩ Undo
+              </button>
+              <span class="muted" aria-hidden="true">·</span>
+              <button
+                type="button"
+                class="link-btn"
+                id="swipe-already-read-btn"
+                title={
+                  isTbr
+                    ? "Mark as read and skip tonight (Swipe down / Down arrow)"
+                    : "Add to your Read shelf and skip (Swipe down / Down arrow)"
+                }
+                onClick={() => runDecision("skip-read")}
+              >
+                ↓ Already read
+              </button>
+              {!isTbr ? (
+                <Fragment>
+                  <span class="muted" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    class="link-btn swipe-hide-forever-btn"
+                    id="swipe-hide-forever-btn"
+                    title="Hide forever — never recommend this book again"
+                    onClick={() => runDecision("hide")}
+                  >
+                    Hide forever
+                  </button>
+                </Fragment>
+              ) : null}
+              {swipeTotalDecisions.value > 0 ? (
+                <Fragment>
+                  <span class="muted" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    class="link-btn"
+                    id="swipe-reset-btn"
+                    onClick={handleReset}
+                  >
+                    Start fresh
+                  </button>
+                </Fragment>
+              ) : null}
             </div>
 
             <div
@@ -1790,7 +1949,10 @@ export function SwipeView() {
             <div class="swipe-kbd-hint" aria-hidden="true">
               <span>
                 <kbd>←</kbd>
-                {isTbr ? "Skip" : "Not tonight"}
+                {isTbr ? "Skip" : "Pass"}
+              </span>
+              <span>
+                <kbd>↓</kbd>Read
               </span>
               <span>
                 <kbd>Space</kbd>Flip
@@ -1800,11 +1962,11 @@ export function SwipeView() {
               </span>
               <span>
                 <kbd>↑</kbd>
-                {isTbr ? "Read tonight" : "Grab EPUB"}
+                {isTbr ? "Read now" : "EPUB"}
               </span>
               <span>
                 <kbd>→</kbd>
-                {isTbr ? "Shortlist" : "Save TBR"}
+                {isTbr ? "Shortlist" : "TBR"}
               </span>
             </div>
           </div>

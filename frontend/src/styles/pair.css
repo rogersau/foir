@@ -23,6 +23,7 @@
 @import "./swipe.css";
 @import "./book-detail.css";
 @import "./overrides.css";
+@import "./pwa.css";
 
 /* --- Inline <style> block from app/static/pair.html --- */
 

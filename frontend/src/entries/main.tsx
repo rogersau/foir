@@ -8,7 +8,8 @@ import { render } from "preact";
 
 import "../styles/index.css";
 import { App } from "../App";
-import { registerPwa } from "../lib/pwa";
+import { initPwaInstallListener, registerPwa } from "../lib/pwa";
 
+initPwaInstallListener();
 registerPwa();
 render(<App />, document.getElementById("app")!);

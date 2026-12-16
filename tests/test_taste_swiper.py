@@ -364,3 +364,116 @@ def test_swipe_card_preserves_richer_back_cover_blurb(
     assert trimmed.endswith("…")
     assert not trimmed.endswith(".…")
 
+
+def _build_minimal_epub_bytes(chapter_xhtml: str) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("mimetype", "application/epub+zip")
+        zf.writestr(
+            "META-INF/container.xml",
+            '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
+            "</container>",
+        )
+        zf.writestr(
+            "OEBPS/content.opf",
+            '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+            '<manifest>'
+            '<item id="copy" href="copyright.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>'
+            '</manifest>'
+            '<spine><itemref idref="copy"/><itemref idref="ch1"/></spine>'
+            "</package>",
+        )
+        zf.writestr(
+            "OEBPS/copyright.xhtml",
+            "<html><body><p>Copyright 2026 All rights reserved. ISBN 978-0-00-000000-0.</p></body></html>",
+        )
+        zf.writestr("OEBPS/chapter1.xhtml", chapter_xhtml)
+    return buf.getvalue()
+
+
+def test_extract_epub_opening_excerpt_and_swipe_red_flag(
+    tmp_db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import epub_words as epub_words_mod
+
+    epub_bytes = _build_minimal_epub_bytes(
+        "<html><body>"
+        "<h1>Chapter One</h1>"
+        "<p>Copyright 2026 All rights reserved.</p>"
+        "<p>The lantern went out three minutes before the thief stepped onto the wet cobblestones of Briar Lane.</p>"
+        "<p>Mara did not reach for her knife; she reached for the ledger tucked inside her coat.</p>"
+        "</body></html>"
+    )
+    excerpt = epub_words_mod.extract_epub_opening_excerpt_from_bytes(epub_bytes)
+    assert "The lantern went out three minutes before the thief" in excerpt
+    assert "Copyright" not in excerpt
+    assert "Chapter One" not in excerpt
+
+    epub_file = tmp_path / "briar_lane.epub"
+    epub_file.write_bytes(epub_bytes)
+
+    # TBR swipe card with a local EPUB automatically pulls Page-1 opening prose
+    saved_tbr, _ = tmp_db.upsert_book(
+        {
+            "title": "Briar Lane",
+            "author": "A. Writer",
+            "shelf": "to-read",
+            "tropes": ["Found Family", "Slow Burn"],
+        }
+    )
+    tmp_db.set_book_epub(saved_tbr["id"], "briar_lane.epub")
+    monkeypatch.setattr(swiper_mod, "saved_epub_path", lambda rel: epub_file if rel else None)
+
+    tbr_resp = asyncio.run(
+        swiper_mod.generate_swipe_deck(tmp_db, SwipeDeckRequest(mode="tbr", count=4))
+    )
+    assert len(tbr_resp.cards) == 1
+    assert tbr_resp.cards[0].has_epub is True
+    assert "The lantern went out" in tbr_resp.cards[0].opening_line
+
+    # Discover swipe card preserves honest red_flag from LLM
+    tmp_db.set_settings_overrides({"llm_provider": "gemini", "gemini_api_key": "test-key"})
+
+    async def fake_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+        assert '"red_flag"' in system_prompt
+        return json.dumps(
+            [
+                {
+                    "title": "The Starless Crown",
+                    "author": "James Rollins",
+                    "quote": "",
+                    "blurb": "A dark fantasy quest across a world that never sleeps.",
+                    "comp_hook": "Game of Thrones meets a ticking astronomical apocalypse.",
+                    "red_flag": "Slow world-building in the first 70 pages.",
+                    "tropes": ["Epic Fantasy", "Found Family"],
+                    "vibe": "Dark mythic quest",
+                    "spice_level": "mild / fade to black",
+                }
+            ]
+        )
+
+    async def fake_verify(client: httpx.AsyncClient, *, title: str, author: str = "", isbn: str = "") -> dict[str, Any]:
+        return {
+            "title": title,
+            "author": author,
+            "cover_url": "https://covers.example/starless.jpg",
+            "verified": True,
+        }
+
+    monkeypatch.setattr(swiper_mod, "_call_llm", fake_llm)
+    monkeypatch.setattr(swiper_mod, "verify_and_enrich_book", fake_verify)
+    monkeypatch.setattr(swiper_mod, "schedule_swipe_pool_topup", lambda db: None)
+    monkeypatch.setattr(swiper_mod, "saved_epub_path", lambda rel: None)
+
+    disc_resp = asyncio.run(
+        swiper_mod.generate_swipe_deck(tmp_db, SwipeDeckRequest(count=2))
+    )
+    assert len(disc_resp.cards) == 1
+    assert disc_resp.cards[0].red_flag == "Slow world-building in the first 70 pages."
+
+
