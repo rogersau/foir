@@ -14,6 +14,7 @@ import httpx
 from app.db import Database, normalize_key
 from app.services.artwork import get_series_banner_url, maybe_patch_epub_for_book
 from app.services.ebook_library import resolve_book_for_library, save_epub_to_library
+from app.services.epub_language import effective_epub_language, epub_matches_language
 from app.services.epub_validation import validate_epub
 from app.services.hardcover import (
     fetch_hardcover_series_books,
@@ -574,6 +575,11 @@ async def try_download_watchlist_item(
                 saw_candidate = True
                 validation = validate_epub(epub_bytes)
                 if not validation.valid:
+                    continue
+                lang_ok, _, _ = epub_matches_language(
+                    validation, epub_bytes, effective_epub_language(db, src.source_id)
+                )
+                if not lang_ok:
                     continue
 
                 cand_title = validation.title or opt.details or title

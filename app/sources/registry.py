@@ -10,10 +10,10 @@ import httpx
 from app.db import Database
 from app.models import SourceOption
 from app.sources.amazon_kindle import AmazonKindleSource
-from app.sources.annas_archive import AnnasArchiveSource
 from app.sources.base import BookQuery, BookSource
 from app.sources.gutendex import GutendexSource
 from app.sources.libby import LibbySource
+from app.sources.libgen import LibgenSource
 from app.sources.local_folder import LocalFolderSource
 from app.sources.mirror import MirrorSource
 from app.sources.opds import OPDSSource
@@ -22,8 +22,8 @@ from app.sources.zlib_cli import ZlibCliSource
 
 _SOURCES: list[BookSource] = [
     MirrorSource(),
-    AnnasArchiveSource(),
     ZlibCliSource(),
+    LibgenSource(),
     LocalFolderSource(),
     OPDSSource(),
     GutendexSource(),
@@ -37,8 +37,8 @@ _SOURCES: list[BookSource] = [
 # Link-only sources (Amazon, Libby) are excluded there (no EPUB download).
 FETCH_ORDER_IDS: list[str] = [
     "mirror",
-    "annas_archive",
     "zlib_cli",
+    "libgen",
     "local_folder",
     "opds",
     "gutendex",

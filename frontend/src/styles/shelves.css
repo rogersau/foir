@@ -2097,8 +2097,32 @@ a.epub-badge:hover {
   color: var(--on-euc);
 }
 
+.shared-library-toolbar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .shared-library-refresh-btn {
   flex-shrink: 0;
+}
+
+.shared-series-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.shared-series-body-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule-soft);
 }
 
 .shared-library-error {

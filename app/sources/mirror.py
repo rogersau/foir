@@ -31,6 +31,11 @@ import httpx
 from app.db import Database, get_effective_setting
 from app.models import SourceOption
 from app.services.book_code import detect_book_code
+from app.services.epub_language import (
+    effective_epub_language,
+    has_foreign_edition_marker,
+    language_matches,
+)
 from app.services.matching import match_score
 from app.sources.base import BookQuery, BookSource
 
@@ -156,6 +161,7 @@ def _options_from_json(
     query: BookQuery,
     base_url: str,
     page_url: str,
+    lang_filter: str = "",
 ) -> list[SourceOption]:
     """Best-effort extraction from JSON search responses of API-style mirrors."""
     found: list[dict[str, Any]] = []
@@ -188,6 +194,12 @@ def _options_from_json(
     for item in found:
         raw: dict[str, Any] = item["raw"]  # type: ignore[assignment]
         cand_title = str(item["title"] or "")
+        cand_lang = str(raw.get("language") or raw.get("lang") or "").strip()
+        if lang_filter:
+            if not language_matches(cand_lang, lang_filter, allow_unknown=True):
+                continue
+            if has_foreign_edition_marker(cand_title, lang_filter):
+                continue
         cand_author = str(
             raw.get("author") or raw.get("creator") or raw.get("authors") or ""
         )
@@ -270,6 +282,7 @@ class MirrorSource(BookSource):
             return []
         headers = _mirror_headers(db)
         auth = _mirror_auth(db)
+        lang_filter = effective_epub_language(db, self.source_id)
         code = detect_book_code(query.code or query.isbn or "")
         search_term = (
             f"{query.title} {query.author}".strip() or (query.code or query.isbn or "").strip()
@@ -331,7 +344,7 @@ class MirrorSource(BookSource):
                         payload = resp.json()
                     except Exception:
                         continue
-                    for opt in _options_from_json(payload, query, base, page_url):
+                    for opt in _options_from_json(payload, query, base, page_url, lang_filter):
                         add(opt)
                     if options:
                         break
@@ -346,6 +359,8 @@ class MirrorSource(BookSource):
                     if urlparse(full).netloc != urlparse(page_url).netloc and not _is_direct_epub(full):
                         continue
                     candidate = text or _slug_from_url(full).replace("_", " ").replace("-", " ")
+                    if lang_filter and has_foreign_edition_marker(candidate, lang_filter):
+                        continue
                     low_href = href.lower()
                     if code.value and code.value.lower() in low_href:
                         scored.append((1.0, full, candidate))

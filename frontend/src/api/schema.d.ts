@@ -857,8 +857,8 @@ export interface paths {
          *
          *     Provide ``title`` (optionally ``author``) and/or a ``code`` (ISBN-10/13,
          *     MD5/record id, numeric id, or ASIN — auto-detected). Sources are tried
-         *     in priority order (configured mirror, zlib CLI, local library, OPDS,
-         *     Gutenberg, opt-in web search). The first download that is a structurally
+         *     in priority order (configured mirror, zlib CLI, LibGen, local library,
+         *     OPDS, Gutenberg, opt-in web search). The first download that is a structurally
          *     valid EPUB *and* passes the strict title/author (or code-vs-identifier)
          *     match is streamed back as ``application/epub+zip``. Wrong-book or
          *     corrupt downloads are rejected and the next source is tried.
@@ -1604,6 +1604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sources/libgen/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Libgen Status
+         * @description Enabled state, active mirrors, and mirror health for the LibGen source.
+         */
+        get: operations["get_libgen_status_api_sources_libgen_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sources/lookup": {
         parameters: {
             query?: never;
@@ -2142,18 +2162,14 @@ export interface components {
         AppSettingsUpdate: {
             /** Amazon Domain */
             amazon_domain?: string | null;
-            /** Annas Archive Enabled */
-            annas_archive_enabled?: boolean | null;
-            /** Annas Archive Secret Key */
-            annas_archive_secret_key?: string | null;
-            /** Annas Archive Url */
-            annas_archive_url?: string | null;
             /** Anthropic Api Key */
             anthropic_api_key?: string | null;
             /** Anthropic Model */
             anthropic_model?: string | null;
             /** Christmas Greeting Enabled */
             christmas_greeting_enabled?: boolean | null;
+            /** Epub Language */
+            epub_language?: string | null;
             /** Gemini Api Key */
             gemini_api_key?: string | null;
             /** Gemini Model */
@@ -2166,6 +2182,12 @@ export interface components {
             hardcover_api_key?: string | null;
             /** Kindle Email */
             kindle_email?: string | null;
+            /** Libgen Enabled */
+            libgen_enabled?: boolean | null;
+            /** Libgen Language */
+            libgen_language?: string | null;
+            /** Libgen Mirrors */
+            libgen_mirrors?: string | null;
             /** Llm Provider */
             llm_provider?: string | null;
             /** Mirror Api Key */
@@ -3453,6 +3475,11 @@ export interface components {
             published_year?: number | null;
             /** Rel Path */
             rel_path: string;
+            /**
+             * Series Banner Url
+             * @default
+             */
+            series_banner_url: string;
             /** Series Id */
             series_id?: number | null;
             /**
@@ -7238,6 +7265,28 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+        };
+    };
+    get_libgen_status_api_sources_libgen_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

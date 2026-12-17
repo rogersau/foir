@@ -15,6 +15,7 @@ import httpx
 
 from app.db import Database, get_effective_setting
 from app.models import SourceOption
+from app.services.epub_language import effective_epub_language, has_foreign_edition_marker
 from app.services.matching import match_score
 from app.sources.base import BookQuery, BookSource
 from app.sources.mirror import _filename_from_response, _looks_like_epub, parse_links
@@ -65,6 +66,7 @@ class WebSearchSource(BookSource):
             return []
 
         parsed = parse_links(resp.text)
+        lang_filter = effective_epub_language(db, self.source_id)
         scored: list[tuple[float, str, str]] = []
         for href, text in parsed.links:
             full = _unwrap_duckduckgo(href)
@@ -72,6 +74,8 @@ class WebSearchSource(BookSource):
             if not (path.endswith(".epub") or ".epub" in path):
                 continue
             candidate = text or re.sub(r"[^\w\s]", " ", urlparse(path).path.rsplit("/", 1)[-1])
+            if lang_filter and has_foreign_edition_marker(candidate, lang_filter):
+                continue
             score = match_score(query.title, query.author, candidate, "") if query.title else 0.9
             if score >= 0.4:
                 scored.append((score, full, candidate))

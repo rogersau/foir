@@ -16,30 +16,13 @@ FOIR uses a pluggable **`BookSource`** architecture (`app/sources/`) so every re
 | `source_id` | Class | Type | Configuration |
 | --- | --- | --- | --- |
 | `mirror` | `MirrorSource` | EPUB (Send-to-Kindle) | Set `MIRROR_URL` (and optional credentials) in `.env` or Settings |
-| `annas_archive` | `AnnasArchiveSource` | EPUB (Send-to-Kindle) | Set `ANNAS_ARCHIVE_ENABLED=true` and `ANNAS_ARCHIVE_SECRET_KEY` (optional `ANNAS_ARCHIVE_URL`, must be HTTPS) |
 | `zlib_cli` | `ZlibCliSource` | EPUB (Send-to-Kindle) | `zlib` binary on `PATH` (or `ZLIB_CLI_PATH`) and a session saved by `zlib login` |
+| `libgen` | `LibgenSource` | EPUB (Send-to-Kindle) | Enabled by default (`LIBGEN_ENABLED`); uses `obsfx/libgen-downloader` remote mirror config with optional `LIBGEN_MIRRORS` / `LIBGEN_LANGUAGE` |
 | `local_folder` | `LocalFolderSource` | EPUB (Send-to-Kindle) | Mount DRM-free `.epub` files into `./books:/books` |
 | `opds` | `OPDSSource` | EPUB (Send-to-Kindle) | Set `OPDS_URL` (and optional credentials) in `.env` or Settings |
 | `gutendex` | `GutendexSource` | EPUB (Send-to-Kindle) | Enabled automatically (Project Gutenberg public-domain API) |
 | `amazon_kindle` | `AmazonKindleSource` | Store link | Set `AMAZON_DOMAIN` (e.g., `amazon.com`, `amazon.com.au`, `amazon.co.uk`) |
 | `libby` | `LibbySource` | Library borrow link | Enabled automatically |
-
-## The Anna's Archive source
-
-[`app/sources/annas_archive.py`](../app/sources/annas_archive.py) ports the
-core of [`bitesized/annas-archive-api`](https://github.com/bitesized/annas-archive-api)
-to Python as a native `BookSource`:
-
-- `find_options` logs in with the account secret key (`POST /account/`, caching
-  only the returned `aa_*` cookie in memory), fetches `/search?q=…`, parses the
-  result cards anchored on each `/md5/<hash>` link, and keeps matching EPUBs.
-  A 32-hex MD5 supplied as the book `code` skips the search entirely.
-- `fetch_epub` calls `/dyn/api/fast_download.json?md5=…&key=…` and downloads
-  the returned time-limited URL. The caller still validates EPUB structure and
-  matches metadata before serving the file.
-- The mirror URL must be `https://` so the account key is never sent in
-  cleartext. An expired session (`check=1` redirect / DDoS-Guard challenge) is
-  refreshed once automatically.
 
 ## The zlib CLI source
 
@@ -64,6 +47,27 @@ reads the JSON on stdout.
   library ([`app/services/zlib_history.py`](../app/services/zlib_history.py)).
   Nothing is re-downloaded; the CLI's own hint (code 3 → `zlib login`,
   code 4 → `zlib doctor`) is returned as the error detail.
+
+## The LibGen (`libgen-downloader`) source
+
+[`app/sources/libgen.py`](../app/sources/libgen.py) natively implements the search,
+mirror-failover, self-healing HTML resolution, and download pipeline from
+[obsfx/libgen-downloader](https://github.com/obsfx/libgen-downloader) in pure Python
+(no Node.js runtime or TUI binary required):
+
+- **Mirror config:** fetches `config.v3.json` from `obsfx/libgen-downloader`'s
+  `configuration` branch (cached for 30 minutes, with built-in fallbacks).
+- **Search & self-healing:** searches `libgen-plus` mirrors (`/index.php?req=…`),
+  detects `.alert-danger` / database-overload notices, parses `#tablelibgen` (or
+  ranks candidate tables heuristically if the layout changes), maps columns by
+  header text, filters to EPUBs, and extracts MD5s.
+- **Failover downloads:** tries all `libgen-plus` mirrors (`/ads.php?md5=…` →
+  direct file or ranked download link) and then falls back to `libgen-spa` mirrors
+  (`/api/download/links-by-id` → `POST /api/decrypt`). Per-host cooldown backoff
+  keeps unhealthy mirrors out of the fast path.
+- **Settings & status:** `LIBGEN_ENABLED`, `LIBGEN_MIRRORS` (optional custom
+  mirrors prepended ahead of the remote list), `LIBGEN_LANGUAGE`; live mirror
+  health is exposed at `GET /api/sources/libgen/status` and shown in `/admin`.
 
 ## Adding a Custom Book Source
 

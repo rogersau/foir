@@ -99,7 +99,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | **Personalization** | `READER_NAME`, `GIFT_NOTE`, `GIFT_NOTE_FROM`, `ADMIN_NAME`, `CHRISTMAS_GREETING_ENABLED`, `SHOW_RANDOM_CLIPPING` | Optional *Ex Libris* colophon, welcome dedication, and random Kindle quote on the home screen. |
 | **LLM Providers** | `LLM_PROVIDER` (`auto`, `openai`, `anthropic`, `gemini`, `ollama`, `opencode`, `none`), `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_REASONING_EFFORT`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OPENCODE_CLI_PATH`, `OPENCODE_MODEL` | `auto` picks the first configured provider in order: OpenAI → Anthropic → Gemini → OpenCode CLI → free catalog-only mode. |
 | **Metadata & AI Art** | `HARDCOVER_API_KEY`, `GOOGLE_BOOKS_API_KEY`, `GEMINI_API_KEY` | Hardcover unlocks library sync and richer tropes/series data. `GEMINI_API_KEY` also enables AI-generated custom book covers & series banners (even if you use another LLM for recommendations). |
-| **Book Sources** | `ANNAS_ARCHIVE_ENABLED`, `ANNAS_ARCHIVE_SECRET_KEY`, `ANNAS_ARCHIVE_URL`, `ZLIB_CLI_ENABLED`, `ZLIB_CLI_LANGUAGE`, `ZLIB_DOMAIN`, `ZLIB_PROXY`, `MIRROR_URL`, `MIRROR_URLS`, `MIRROR_COOKIE`, `MIRROR_USERNAME`, `MIRROR_PASSWORD`, `MIRROR_API_KEY`, `MIRROR_SEARCH_PATH`, `OPDS_URL`, `OPDS_URLS`, `OPDS_USERNAME`, `OPDS_PASSWORD`, `AMAZON_DOMAIN`, `WEB_SEARCH_ENABLED` | Local `./books`, Gutendex, Amazon Kindle links, and Libby links work with zero config. |
+| **Book Sources** | `ZLIB_CLI_ENABLED`, `ZLIB_CLI_LANGUAGE`, `ZLIB_DOMAIN`, `ZLIB_PROXY`, `MIRROR_URL`, `MIRROR_URLS`, `MIRROR_COOKIE`, `MIRROR_USERNAME`, `MIRROR_PASSWORD`, `MIRROR_API_KEY`, `MIRROR_SEARCH_PATH`, `OPDS_URL`, `OPDS_URLS`, `OPDS_USERNAME`, `OPDS_PASSWORD`, `AMAZON_DOMAIN`, `WEB_SEARCH_ENABLED` | Local `./books`, Gutendex, Amazon Kindle links, and Libby links work with zero config. |
 | **Send-to-Kindle** | `KINDLE_EMAIL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` | Port `465` uses implicit SSL; port `587` uses STARTTLS when `SMTP_USE_TLS=true`. |
 | **Remote Access** | `DEVICE_AUTH_ENABLED`, `PUBLIC_URL`, `DEVICE_SESSION_DAYS`, `PAIR_CODE_TTL_MINUTES`, `ALLOW_LOCALHOST_BYPASS`, `CLOUDFLARE_TUNNEL_TOKEN` | Enable `DEVICE_AUTH_ENABLED=true` before exposing FOIR publicly. |
 | **Local Caddy TLS** | `TLS_DOMAIN`, `TLS_BIND_IP`, `TLS_BIND_IPV6`, `CLOUDFLARE_API_TOKEN` | Used only with the optional `tls` Docker Compose profile. |
@@ -230,7 +230,7 @@ Allow a generous upstream read timeout (e.g. `120s`) for AI recommendation gener
 
 FOIR searches configured EPUB sources in priority order:
 
-**configured mirror → Anna's Archive → `zlib` CLI → local `./books` → OPDS → Project Gutenberg (Gutendex) → opt-in web search**
+**configured mirror → `zlib` CLI → local `./books` → OPDS → Project Gutenberg (Gutendex) → opt-in web search**
 
 Every candidate must pass strict title/author or identifier matching **and** structural EPUB validation (ZIP `mimetype` first/stored, valid `META-INF/container.xml` → OPF). Corrupt or mismatched files are rejected automatically.
 
@@ -248,19 +248,6 @@ Every candidate must pass strict title/author or identifier matching **and** str
   ```
 - See [`docs/INTEGRATING_BOOK_SOURCES.md`](docs/INTEGRATING_BOOK_SOURCES.md) for the `BookSource` plugin interface.
 
-### Anna's Archive
-
-Anna's Archive has no public search API, so FOIR signs in with your account secret key, scrapes the search results page, and resolves downloads through the account fast-download API. The key is exchanged for an in-memory session cookie (never written to disk) and only sent to the configured HTTPS mirror. Enable it in **Admin → Anna's Archive** or in `.env`:
-
-```bash
-ANNAS_ARCHIVE_ENABLED=true
-ANNAS_ARCHIVE_SECRET_KEY=your-account-secret-key
-# Optional mirror override (must be https://):
-# ANNAS_ARCHIVE_URL=https://annas-archive.gd
-```
-
-Because mirror domains rotate, verify the current domain before changing `ANNAS_ARCHIVE_URL` — your key is sent there.
-
 ### Z-Library via `zlib` CLI
 
 The Docker image bundles a pinned, checksum-verified [zlib CLI](https://github.com/heartleo/zlib) binary. FOIR never sees or stores your password — the CLI keeps its own session in `./data/zlib`:
@@ -277,6 +264,20 @@ To build the Docker image **without** the bundled `zlib` CLI:
 ```bash
 docker compose build --build-arg ZLIB_CLI_VERSION= foir
 ```
+
+### LibGen (`obsfx/libgen-downloader`)
+
+FOIR natively integrates [obsfx/libgen-downloader](https://github.com/obsfx/libgen-downloader)'s mirror configuration (`config.v3.json`), LibGen+ search with self-healing table parsing, and dual-backend download failover (LibGen+ mirrors + LibGen SPA mirrors like `randombook.org`, `libgen.pw`, `libgen.me`, `libgen.xyz`) with per-mirror health cooldowns:
+
+```bash
+LIBGEN_ENABLED=true
+# Optional custom LibGen+ mirror URLs (prepended ahead of remote config.v3.json):
+# LIBGEN_MIRRORS=https://libgen.li,https://libgen.vg
+# Optional search language filter:
+# LIBGEN_LANGUAGE=english
+```
+
+Live mirror status and controls are available in `/admin` (backed by `GET /api/sources/libgen/status`).
 
 ### Mirror Source
 
@@ -431,7 +432,7 @@ app/
   models.py          # Request/response schemas
   pair.py            # CLI helper for device pairing codes
   services/          # Recommender, Hardcover, series tracker, release radar, artwork, importers, auth, EPUB validation, Kindle SMTP
-  sources/           # Pluggable book sources (mirror, zlib_cli, local_folder, opds, gutendex, libby, etc.)
+  sources/           # Pluggable book sources (mirror, zlib_cli, libgen, local_folder, opds, gutendex, libby, etc.)
   static/            # Runtime PWA assets (icons, manifest, service worker) + built dist/
 caddy/               # Optional Caddy + Cloudflare DNS-01 TLS reverse proxy image
 frontend/            # Preact + Signals + TypeScript source, Vite config, page templates

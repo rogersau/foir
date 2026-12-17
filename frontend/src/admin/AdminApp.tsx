@@ -20,6 +20,7 @@ import type {
   AuthDevicesResponse,
   ChangeRequestDiff,
   HardcoverStatus,
+  LibgenStatus,
   PairCodeResponse,
   ResolvedTheme,
   SettingsUpdate,
@@ -92,6 +93,11 @@ function formatZlibStatus(status: ZlibCliStatus): string {
   return `✓ Ready (${status.binary}${status.version ? ` · ${status.version}` : ""})`;
 }
 
+function formatLibgenStatus(status: LibgenStatus): string {
+  if (!status.enabled) return "Disabled.";
+  return `✓ ${status.detail}`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Settings form state                                                  */
 /* ------------------------------------------------------------------ */
@@ -111,12 +117,12 @@ interface SettingsFormState {
   opds_url: string;
   opds_username: string;
   opds_password: string;
-  annas_archive_enabled: boolean;
-  annas_archive_secret_key: string;
-  annas_archive_url: string;
   zlib_cli_enabled: boolean;
   zlib_cli_path: string;
   zlib_cli_language: string;
+  libgen_enabled: boolean;
+  libgen_mirrors: string;
+  libgen_language: string;
   kindle_email: string;
   nightmail_api_key: string;
   nightmail_base_url: string;
@@ -147,12 +153,12 @@ const EMPTY_SETTINGS_FORM: SettingsFormState = {
   opds_url: "",
   opds_username: "",
   opds_password: "",
-  annas_archive_enabled: false,
-  annas_archive_secret_key: "",
-  annas_archive_url: "https://annas-archive.gd",
   zlib_cli_enabled: true,
   zlib_cli_path: "",
-  zlib_cli_language: "",
+  zlib_cli_language: "english",
+  libgen_enabled: true,
+  libgen_mirrors: "",
+  libgen_language: "english",
   kindle_email: "",
   nightmail_api_key: "",
   nightmail_base_url: "https://nightmail.dev",
@@ -184,12 +190,12 @@ function settingsToForm(settings: AdminSettings): SettingsFormState {
     opds_url: settings.opds_url || "",
     opds_username: settings.opds_username || "",
     opds_password: "",
-    annas_archive_enabled: settings.annas_archive_enabled === true,
-    annas_archive_secret_key: "",
-    annas_archive_url: settings.annas_archive_url || "https://annas-archive.gd",
     zlib_cli_enabled: settings.zlib_cli_enabled !== false,
     zlib_cli_path: settings.zlib_cli_path || "",
-    zlib_cli_language: settings.zlib_cli_language || "",
+    zlib_cli_language: settings.zlib_cli_language || "english",
+    libgen_enabled: settings.libgen_enabled !== false,
+    libgen_mirrors: settings.libgen_mirrors || "",
+    libgen_language: settings.libgen_language || "english",
     kindle_email: settings.kindle_email || "",
     nightmail_api_key: "",
     nightmail_base_url: settings.nightmail_base_url || "https://nightmail.dev",
@@ -228,6 +234,7 @@ export function AdminApp() {
   const [form, setForm] = useState<SettingsFormState>(EMPTY_SETTINGS_FORM);
   const [sources, setSources] = useState<SourceInfo[]>([]);
   const [zlibStatusText, setZlibStatusText] = useState("Checking the zlib CLI…");
+  const [libgenStatusText, setLibgenStatusText] = useState("Checking LibGen mirrors…");
   const [hardcoverStatusText, setHardcoverStatusText] = useState<string | null>(null);
   const [t3StatusText, setT3StatusText] = useState("Checking T3 Code bridge…");
   const [testingHardcover, setTestingHardcover] = useState(false);
@@ -343,6 +350,15 @@ export function AdminApp() {
       setZlibStatusText(formatZlibStatus(status));
     } catch (err) {
       setZlibStatusText(`Could not check zlib CLI: ${errorMessage(err)}`);
+    }
+  }, []);
+
+  const refreshLibgenStatus = useCallback(async () => {
+    try {
+      const status = await apiClient.sources.libgenStatus();
+      setLibgenStatusText(formatLibgenStatus(status));
+    } catch (err) {
+      setLibgenStatusText(`Could not check LibGen mirrors: ${errorMessage(err)}`);
     }
   }, []);
 
@@ -477,6 +493,7 @@ export function AdminApp() {
       setAdminBanner({ msg: errorMessage(err), error: true });
     }
     void refreshZlibStatus();
+    void refreshLibgenStatus();
     void loadUsers();
     void loadPairedDevices();
     void loadChangeRequests();
@@ -485,6 +502,7 @@ export function AdminApp() {
     loadChangeRequests,
     loadPairedDevices,
     loadUsers,
+    refreshLibgenStatus,
     refreshT3Status,
     refreshZlibStatus,
   ]);
@@ -567,12 +585,12 @@ export function AdminApp() {
       opds_url: form.opds_url.trim(),
       opds_username: form.opds_username.trim(),
       opds_password: form.opds_password,
-      annas_archive_enabled: form.annas_archive_enabled,
-      annas_archive_secret_key: form.annas_archive_secret_key,
-      annas_archive_url: form.annas_archive_url.trim(),
       zlib_cli_enabled: form.zlib_cli_enabled,
       zlib_cli_path: form.zlib_cli_path.trim(),
       zlib_cli_language: form.zlib_cli_language.trim(),
+      libgen_enabled: form.libgen_enabled,
+      libgen_mirrors: form.libgen_mirrors.trim(),
+      libgen_language: form.libgen_language.trim(),
       kindle_email: form.kindle_email.trim(),
       nightmail_api_key: form.nightmail_api_key,
       nightmail_base_url: form.nightmail_base_url.trim(),
@@ -596,7 +614,6 @@ export function AdminApp() {
         gemini_api_key: "",
         hardcover_api_key: "",
         opds_password: "",
-        annas_archive_secret_key: "",
         nightmail_api_key: "",
         smtp_password: "",
         t3_bridge_token: "",
@@ -1276,55 +1293,6 @@ export function AdminApp() {
               </div>
 
               <div class="card stack">
-                <h3>Anna's Archive</h3>
-                <p class="muted small">
-                  Searches Anna's Archive and resolves fast downloads with your account
-                  secret key from the site's account page. The key is sent only to the
-                  configured HTTPS mirror and is never stored in the page after saving.
-                </p>
-                <label class="checkbox-pill">
-                  <input
-                    type="checkbox"
-                    id="set-annas-archive-enabled"
-                    checked={form.annas_archive_enabled}
-                    onChange={(event) =>
-                      updateForm("annas_archive_enabled", event.currentTarget.checked)
-                    }
-                  />
-                  <span>Use Anna's Archive as a book source</span>
-                </label>
-                <div class="field-group">
-                  <label class="field-label">Mirror URL</label>
-                  <input
-                    type="url"
-                    id="set-annas-archive-url"
-                    placeholder="https://annas-archive.gd"
-                    value={form.annas_archive_url}
-                    onInput={(event) =>
-                      updateForm("annas_archive_url", event.currentTarget.value)
-                    }
-                  />
-                </div>
-                <div class="field-group">
-                  <label class="field-label">
-                    Account Secret Key{" "}
-                    <span class="secret-badge" id="badge-annas_archive_secret_key">
-                      {settingsSnapshot?.annas_archive_secret_key_set ? "✓ configured" : ""}
-                    </span>
-                  </label>
-                  <input
-                    type="password"
-                    id="set-annas-archive-key"
-                    placeholder="Paste your Anna's Archive secret key (leave blank to keep existing)"
-                    value={form.annas_archive_secret_key}
-                    onInput={(event) =>
-                      updateForm("annas_archive_secret_key", event.currentTarget.value)
-                    }
-                  />
-                </div>
-              </div>
-
-              <div class="card stack">
                 <h3>Z-Library (zlib CLI)</h3>
                 <p class="muted small">
                   Searches and downloads EPUBs through the <code>zlib</code> CLI using the
@@ -1372,7 +1340,7 @@ export function AdminApp() {
                     <input
                       type="text"
                       id="set-zlib-cli-language"
-                      placeholder="english (optional)"
+                      placeholder="english (default; 'any' for all)"
                       value={form.zlib_cli_language}
                       onInput={(event) =>
                         updateForm("zlib_cli_language", event.currentTarget.value)
@@ -1382,6 +1350,56 @@ export function AdminApp() {
                 </div>
                 <p class="small muted" id="zlib-cli-status">
                   {zlibStatusText}
+                </p>
+              </div>
+
+              <div class="card stack">
+                <h3>LibGen (libgen-downloader)</h3>
+                <p class="muted small">
+                  Searches LibGen+ mirrors and fails over across LibGen+ and LibGen SPA
+                  download mirrors using{" "}
+                  <code>obsfx/libgen-downloader</code>'s remote mirror list (no login
+                  required).
+                </p>
+                <label class="checkbox-pill">
+                  <input
+                    type="checkbox"
+                    id="set-libgen-enabled"
+                    checked={form.libgen_enabled}
+                    onChange={(event) =>
+                      updateForm("libgen_enabled", event.currentTarget.checked)
+                    }
+                  />
+                  <span>Use LibGen as a book source</span>
+                </label>
+                <div class="two-col">
+                  <div class="field-group">
+                    <label class="field-label">Custom Mirrors (optional)</label>
+                    <input
+                      type="text"
+                      id="set-libgen-mirrors"
+                      placeholder="https://libgen.li, https://libgen.vg (blank = auto)"
+                      value={form.libgen_mirrors}
+                      onInput={(event) =>
+                        updateForm("libgen_mirrors", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Language Filter</label>
+                    <input
+                      type="text"
+                      id="set-libgen-language"
+                      placeholder="english (default; 'any' for all)"
+                      value={form.libgen_language}
+                      onInput={(event) =>
+                        updateForm("libgen_language", event.currentTarget.value)
+                      }
+                    />
+                  </div>
+                </div>
+                <p class="small muted" id="libgen-status">
+                  {libgenStatusText}
                 </p>
               </div>
 

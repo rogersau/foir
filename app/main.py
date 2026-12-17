@@ -110,6 +110,7 @@ from app.services.artwork import (
     get_book_custom_cover_path,
     get_book_source_cover_path,
     get_series_banner_file_by_slug,
+    get_series_banner_url,
     maybe_patch_epub_for_book,
     revert_book_cover,
 )
@@ -144,6 +145,7 @@ from app.services.users import (
     update_reader_user,
 )
 from app.services.epub_import import import_epub_payloads, scan_epub_folder
+from app.services.epub_language import effective_epub_language, epub_matches_language
 from app.services.epub_validation import validate_epub
 from app.services.epub_words import (
     analyze_and_save_book_words,
@@ -220,6 +222,7 @@ from app.sources.registry import (
     get_source,
     list_sources_info,
 )
+from app.sources.libgen import libgen_status
 from app.sources.zlib_cli import ZlibCliError, zlib_cli_status
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -235,7 +238,6 @@ SECRET_KEYS = {
     "mirror_cookie",
     "mirror_password",
     "mirror_api_key",
-    "annas_archive_secret_key",
     "t3_bridge_token",
 }
 
@@ -276,6 +278,7 @@ ALL_SETTING_KEYS = [
     "opencode_model",
     "hardcover_api_key",
     "amazon_domain",
+    "epub_language",
     "opds_url",
     "opds_urls",
     "opds_username",
@@ -287,12 +290,12 @@ ALL_SETTING_KEYS = [
     "mirror_password",
     "mirror_api_key",
     "mirror_search_path",
-    "annas_archive_enabled",
-    "annas_archive_secret_key",
-    "annas_archive_url",
     "zlib_cli_enabled",
     "zlib_cli_path",
     "zlib_cli_language",
+    "libgen_enabled",
+    "libgen_mirrors",
+    "libgen_language",
     "web_search_enabled",
     "kindle_email",
     "nightmail_api_key",
@@ -1668,20 +1671,31 @@ async def swipe_super_fetch(
     shared_rel = str((shared or {}).get("rel_path") or "").strip()
     shared_path = saved_epub_path(shared_rel) if shared_rel else None
     if shared and shared_path and shared_path.is_file():
-        udb.set_book_epub(book_id, shared_rel)
-        udb.reconcile_watchlist_with_library()
-        updated = udb.get_book(book_id) or book
-        return {
-            "status": "linked_shared",
-            "book": updated,
-            "has_epub": True,
-            "source_name": "Shared Library",
-            "filename": shared_path.name,
-            "used_quota": False,
-            "daily_limit": daily_limit,
-            "remaining_today": _remaining(used_today),
-            "message": f'"{book["title"]}" is already in the Shared Library — ready for Kindle!',
-        }
+        shared_lang_ok = True
+        try:
+            shared_bytes = shared_path.read_bytes()
+            shared_val = validate_epub(shared_bytes, strict=False)
+            if shared_val.valid:
+                shared_lang_ok, _, _ = epub_matches_language(
+                    shared_val, shared_bytes, effective_epub_language(udb)
+                )
+        except OSError:
+            shared_lang_ok = False
+        if shared_lang_ok:
+            udb.set_book_epub(book_id, shared_rel)
+            udb.reconcile_watchlist_with_library()
+            updated = udb.get_book(book_id) or book
+            return {
+                "status": "linked_shared",
+                "book": updated,
+                "has_epub": True,
+                "source_name": "Shared Library",
+                "filename": shared_path.name,
+                "used_quota": False,
+                "daily_limit": daily_limit,
+                "remaining_today": _remaining(used_today),
+                "message": f'"{book["title"]}" is already in the Shared Library — ready for Kindle!',
+            }
 
     # 4. Enforce per-reader daily external auto-fetch limit before hitting Z-Lib/mirrors.
     if daily_limit > 0 and used_today >= daily_limit:
@@ -1724,6 +1738,11 @@ async def swipe_super_fetch(
                     continue
                 validation = validate_epub(epub_bytes)
                 if not validation.valid:
+                    continue
+                lang_ok, _, _ = epub_matches_language(
+                    validation, epub_bytes, effective_epub_language(udb, src.source_id)
+                )
+                if not lang_ok:
                     continue
                 cand_title = validation.title or opt.details or title
                 cand_author = validation.creator or ""
@@ -1814,6 +1833,12 @@ async def get_zlib_cli_status() -> dict[str, Any]:
     return await zlib_cli_status(_user_db())
 
 
+@app.get("/api/sources/libgen/status")
+async def get_libgen_status() -> dict[str, Any]:
+    """Enabled state, active mirrors, and mirror health for the LibGen source."""
+    return await libgen_status(_user_db())
+
+
 @app.get("/api/sources/lookup")
 async def lookup_sources(
     title: str = Query(default=""),
@@ -1869,8 +1894,8 @@ async def fetch_epub(
 
     Provide ``title`` (optionally ``author``) and/or a ``code`` (ISBN-10/13,
     MD5/record id, numeric id, or ASIN — auto-detected). Sources are tried
-    in priority order (configured mirror, zlib CLI, local library, OPDS,
-    Gutenberg, opt-in web search). The first download that is a structurally
+    in priority order (configured mirror, zlib CLI, LibGen, local library,
+    OPDS, Gutenberg, opt-in web search). The first download that is a structurally
     valid EPUB *and* passes the strict title/author (or code-vs-identifier)
     match is streamed back as ``application/epub+zip``. Wrong-book or
     corrupt downloads are rejected and the next source is tried.
@@ -1959,6 +1984,24 @@ async def fetch_epub(
                             "candidate": candidate,
                             "url": opt.url,
                             "errors": validation.errors,
+                        }
+                    )
+                    continue
+
+                expected_lang = effective_epub_language(udb, src.source_id)
+                lang_ok, detected_lang, lang_reason = epub_matches_language(
+                    validation, epub_bytes, expected_lang
+                )
+                if not lang_ok:
+                    tried.append(
+                        {
+                            "source": src.source_id,
+                            "status": "language_mismatch",
+                            "candidate": candidate,
+                            "url": opt.url,
+                            "epub_language": detected_lang,
+                            "expected_language": expected_lang,
+                            "detail": lang_reason,
                         }
                     )
                     continue
@@ -2067,6 +2110,8 @@ async def fetch_epub(
                     headers["X-FOIR-Epub-Title"] = validation.title[:200]
                 if validation.creator:
                     headers["X-FOIR-Epub-Creator"] = quote(validation.creator[:200], safe="")
+                if validation.language:
+                    headers["X-FOIR-Epub-Language"] = quote(validation.language[:40], safe="")
                 if opt.label:
                     headers["X-FOIR-Option-Label"] = quote(opt.label[:200], safe="")
                 if opt.details:
@@ -2076,8 +2121,8 @@ async def fetch_epub(
     status = 422 if saw_candidate_bytes else 404
     if saw_candidate_bytes:
         detail = (
-            "Candidate EPUB(s) were downloaded but rejected (invalid EPUB or "
-            "title/author mismatch). See 'tried'."
+            "Candidate EPUB(s) were downloaded but rejected (invalid EPUB, "
+            "wrong language, or title/author mismatch). See 'tried'."
         )
     elif excluded and saw_excluded:
         detail = (
@@ -2151,6 +2196,18 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
             epub_bytes, filename = await source.fetch_epub(
                 req.file_id, req.url, client, udb
             )
+        if source.source_id != "local_folder":
+            validation = validate_epub(epub_bytes, strict=False)
+            if validation.valid:
+                expected_lang = effective_epub_language(udb, source.source_id)
+                lang_ok, _, lang_reason = epub_matches_language(
+                    validation, epub_bytes, expected_lang
+                )
+                if not lang_ok:
+                    raise ValueError(
+                        lang_reason
+                        or f"Downloaded EPUB does not match required language ({expected_lang})."
+                    )
         epub_bytes, _ = maybe_patch_epub_for_book(
             udb,
             epub_bytes,
@@ -2248,6 +2305,7 @@ async def list_shared_epubs_endpoint(
     except Exception:
         pass
     out: list[dict[str, Any]] = []
+    banner_cache: dict[str, str] = {}
     for item in central.list_shared_epubs(search=search):
         rel_path = str(item.get("rel_path") or "").strip()
         match = by_path.get(rel_path)
@@ -2266,6 +2324,14 @@ async def list_shared_epubs_endpoint(
             except Exception:
                 match = None
         row = {k: v for k, v in item.items() if k != "added_by_user_id"}
+        series_name = str(item.get("series_name") or "").strip()
+        if series_name:
+            skey = series_name.lower()
+            if skey not in banner_cache:
+                banner_cache[skey] = get_series_banner_url(series_name) or ""
+            row["series_banner_url"] = banner_cache[skey]
+        else:
+            row["series_banner_url"] = ""
         row["filename"] = Path(rel_path).name if rel_path else str(item.get("filename") or "")
         row["in_my_library"] = bool(match)
         row["my_book_id"] = int(match["id"]) if match else None

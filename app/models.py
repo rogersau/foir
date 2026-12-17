@@ -141,6 +141,7 @@ class SharedEpubOut(BaseModel):
     series_position: float | None = None
     series_id: int | None = None
     series_total: int | None = None
+    series_banner_url: str = ""
     size_bytes: int = 0
     in_my_library: bool = False
     my_book_id: int | None = None
@@ -607,6 +608,7 @@ class AppSettingsUpdate(BaseModel):
     opencode_model: str | None = None
     hardcover_api_key: str | None = None
     amazon_domain: str | None = None
+    epub_language: str | None = None
     opds_url: str | None = None
     opds_urls: str | None = None
     opds_username: str | None = None
@@ -618,12 +620,12 @@ class AppSettingsUpdate(BaseModel):
     mirror_password: str | None = None
     mirror_api_key: str | None = None
     mirror_search_path: str | None = None
-    annas_archive_enabled: bool | None = None
-    annas_archive_secret_key: str | None = None
-    annas_archive_url: str | None = None
     zlib_cli_enabled: bool | None = None
     zlib_cli_path: str | None = None
     zlib_cli_language: str | None = None
+    libgen_enabled: bool | None = None
+    libgen_mirrors: str | None = None
+    libgen_language: str | None = None
     web_search_enabled: bool | None = None
     kindle_email: str | None = None
     nightmail_api_key: str | None = None

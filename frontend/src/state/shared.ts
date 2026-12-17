@@ -84,6 +84,7 @@ export async function loadSharedEpubs(options: {
 export async function addSharedEpubToLibrary(
   sharedId: number,
   shelf: Shelf = "to-read",
+  options: { silent?: boolean } = {},
 ): Promise<Book | null> {
   try {
     const book = await apiClient.sharedEpubs.add(sharedId, shelf);
@@ -99,13 +100,17 @@ export async function addSharedEpubToLibrary(
     );
     addBookToState(book);
     void refreshHeaderStats();
-    showToast(`Added "${book.title}" to your shelf with EPUB linked.`);
+    if (!options.silent) {
+      showToast(`Added "${book.title}" to your shelf with EPUB linked.`);
+    }
     return book;
   } catch (err) {
-    showToast(
-      errorMessage(err, "Couldn't add that shared EPUB to your library."),
-      true,
-    );
+    if (!options.silent) {
+      showToast(
+        errorMessage(err, "Couldn't add that shared EPUB to your library."),
+        true,
+      );
+    }
     return null;
   }
 }

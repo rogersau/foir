@@ -36,6 +36,11 @@ from app.config import settings
 from app.db import Database, get_effective_setting
 from app.models import SourceOption
 from app.services.book_code import BookCode, detect_book_code
+from app.services.epub_language import (
+    effective_epub_language,
+    has_foreign_edition_marker,
+    language_matches,
+)
 from app.services.epub_validation import MAX_EPUB_BYTES
 from app.services.matching import match_score
 from app.sources.base import BookQuery, BookSource
@@ -286,7 +291,7 @@ class ZlibCliSource(BookSource):
             return []
 
         args = ["search", term, "--json", "--count", str(SEARCH_RESULT_COUNT), "--ext", "epub"]
-        language = (get_effective_setting(db, "zlib_cli_language") or "").strip()
+        language = effective_epub_language(db, self.source_id)
         if language:
             args += ["--language", language]
 
@@ -300,7 +305,7 @@ class ZlibCliSource(BookSource):
             _raise_for_exit(exit_code, stderr, "search")
 
         books = _parse_json(stdout).get("books") or []
-        scored: list[tuple[float, dict[str, Any]]] = []
+        scored: list[tuple[float, int, dict[str, Any]]] = []
         for book in books:
             if not isinstance(book, dict):
                 continue
@@ -309,28 +314,40 @@ class ZlibCliSource(BookSource):
                 continue  # no hash: `zlib download` cannot fetch it
             if str(book.get("extension") or "").strip().lower() not in ("", "epub"):
                 continue
+            book_name = str(book.get("name") or "")
+            book_lang = str(book.get("language") or "").strip()
+            if language:
+                if not language_matches(book_lang, language, allow_unknown=True):
+                    continue
+                if has_foreign_edition_marker(book_name, language):
+                    continue
             if _book_matches_code(book, code):
                 score = 1.0
             elif query.title.strip():
                 score = match_score(
                     query.title,
                     query.author,
-                    str(book.get("name") or ""),
+                    book_name,
                     ", ".join(str(a) for a in (book.get("authors") or []) if a),
                 )
             else:
                 score = 0.9  # code-only search that matched no identifier
             if score >= MIN_CANDIDATE_SCORE:
-                scored.append((score, book))
+                lang_rank = (
+                    1
+                    if language and language_matches(book_lang, language, allow_unknown=False)
+                    else 0
+                )
+                scored.append((score, lang_rank, book))
 
-        scored.sort(key=lambda pair: pair[0], reverse=True)
+        scored.sort(key=lambda triple: (triple[0], triple[1]), reverse=True)
         return [
             self._option(
                 str(book["id"]).strip(),
                 _describe(book),
                 url=str(book.get("url") or ""),
             )
-            for _, book in scored[:MAX_OPTIONS]
+            for _, _, book in scored[:MAX_OPTIONS]
         ]
 
     # -- download ----------------------------------------------------------

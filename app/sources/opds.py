@@ -26,6 +26,12 @@ import httpx
 
 from app.db import Database, get_effective_setting
 from app.models import SourceOption
+from app.services.epub_language import (
+    effective_epub_language,
+    has_foreign_edition_marker,
+    language_matches,
+    normalize_language_code,
+)
 from app.sources.base import BookQuery, BookSource
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
@@ -47,6 +53,16 @@ def opds_base_urls(db: Database) -> list[str]:
 
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (text or "").lower())
+
+
+def _entry_languages(entry: ET.Element) -> list[str]:
+    langs: list[str] = []
+    for el in entry.iter():
+        if el.tag.rsplit("}", 1)[-1].lower() == "language":
+            val = (el.text or "").strip()
+            if val and val not in langs:
+                langs.append(val)
+    return langs
 
 
 def _epub_href(entry: ET.Element, page_url: str) -> str | None:
@@ -177,6 +193,7 @@ class OPDSSource(BookSource):
             term_raw = f"{query.title} {query.author}".strip()
         search_term = quote_plus(term_raw)
         norm_target = _norm(query.title)
+        lang_filter = effective_epub_language(db, self.source_id)
 
         options: list[SourceOption] = []
         seen: set[str] = set()
@@ -198,6 +215,14 @@ class OPDSSource(BookSource):
             per_base = 0
             for entry in root.findall("atom:entry", ATOM_NS):
                 entry_title = (entry.findtext("atom:title", default="", namespaces=ATOM_NS) or "").strip()
+                if lang_filter:
+                    if has_foreign_edition_marker(entry_title, lang_filter):
+                        continue
+                    entry_langs = [l for l in _entry_languages(entry) if normalize_language_code(l)]
+                    if entry_langs and not any(
+                        language_matches(l, lang_filter, allow_unknown=False) for l in entry_langs
+                    ):
+                        continue
                 norm_entry = _norm(entry_title)
                 if norm_target and norm_target not in norm_entry and norm_entry not in norm_target:
                     continue

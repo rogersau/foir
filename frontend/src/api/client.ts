@@ -50,6 +50,7 @@ import type {
   ImportResult,
   KindleSendResult,
   KindleUploadResult,
+  LibgenStatus,
   MarkSeenResponse,
   MonitoredSeries,
   MonitoredSeriesCreate,
@@ -734,6 +735,10 @@ export const apiClient = {
 
     zlibCliStatus(): Promise<ZlibCliStatus> {
       return api<ZlibCliStatus>("/api/sources/zlib-cli/status");
+    },
+
+    libgenStatus(): Promise<LibgenStatus> {
+      return api<LibgenStatus>("/api/sources/libgen/status");
     },
 
     /**

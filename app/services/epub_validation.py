@@ -6,8 +6,9 @@ Checks, in order:
    ``application/epub+zip`` payload (EPUB spec requirement),
 3. ``META-INF/container.xml`` exists, parses, and points at an OPF rootfile
    that exists in the archive,
-4. the OPF parses; ``dc:title`` / ``dc:creator`` / ``dc:identifier`` are
-   extracted for downstream title/author/code matching.
+4. the OPF parses; ``dc:title`` / ``dc:creator`` / ``dc:identifier`` /
+   ``dc:language`` are extracted for downstream title/author/code/language
+   matching.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ class EpubValidation:
     warnings: list[str] = field(default_factory=list)
     title: str = ""
     creator: str = ""
+    language: str = ""
+    languages: list[str] = field(default_factory=list)
     identifiers: list[str] = field(default_factory=list)
     opf_path: str = ""
     entry_count: int = 0
@@ -88,6 +91,8 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
     warnings: list[str] = []
     title = ""
     creator = ""
+    language = ""
+    languages: list[str] = []
     identifiers: list[str] = []
     opf_path = ""
     entry_count = 0
@@ -200,6 +205,13 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
                     if c not in seen:
                         seen.append(c)
                 creator = ", ".join(seen)
+                raw_languages = _texts(opf, "language")
+                seen_langs: list[str] = []
+                for lang in raw_languages:
+                    if lang not in seen_langs:
+                        seen_langs.append(lang)
+                languages = seen_langs
+                language = languages[0] if languages else ""
                 identifiers = _texts(opf, "identifier")
                 if not title:
                     warnings.append("OPF metadata has no dc:title.")
@@ -212,6 +224,8 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
         warnings=warnings,
         title=title,
         creator=creator,
+        language=language,
+        languages=languages,
         identifiers=identifiers,
         opf_path=opf_path,
         entry_count=entry_count,

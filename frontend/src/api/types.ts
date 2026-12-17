@@ -236,6 +236,7 @@ export interface SharedEpub {
   series_position: number | null;
   series_id: number | null;
   series_total: number | null;
+  series_banner_url?: string;
   size_bytes: number;
   in_my_library: boolean;
   my_book_id: number | null;
@@ -704,6 +705,25 @@ export interface ZlibCliStatus {
   detail: string;
 }
 
+export interface LibgenMirrorStatus {
+  url: string;
+  host: string;
+  status: "healthy" | "ready" | "cooling_down";
+  retry_in_seconds: number;
+  last_error: string;
+}
+
+export interface LibgenStatus {
+  enabled: boolean;
+  config_source: string;
+  upstream_version: string;
+  language: string;
+  custom_mirrors: string[];
+  search_mirrors: LibgenMirrorStatus[];
+  download_mirrors: LibgenMirrorStatus[];
+  detail: string;
+}
+
 export interface FetchEpubParams {
   title?: string;
   author?: string;
@@ -962,6 +982,7 @@ export interface AdminSettings extends ReaderSettings {
   opencode_model: string;
   hardcover_api_key: string;
   hardcover_api_key_set: boolean;
+  epub_language: string;
   opds_url: string;
   opds_urls: string;
   opds_username: string;
@@ -977,13 +998,12 @@ export interface AdminSettings extends ReaderSettings {
   mirror_api_key: string;
   mirror_api_key_set: boolean;
   mirror_search_path: string;
-  annas_archive_enabled: boolean;
-  annas_archive_secret_key: string;
-  annas_archive_secret_key_set: boolean;
-  annas_archive_url: string;
   zlib_cli_enabled: boolean;
   zlib_cli_path: string;
   zlib_cli_language: string;
+  libgen_enabled: boolean;
+  libgen_mirrors: string;
+  libgen_language: string;
   web_search_enabled: boolean;
   nightmail_api_key: string;
   nightmail_api_key_set: boolean;

@@ -59,6 +59,7 @@ class Settings(BaseSettings):
 
     # Book sources
     amazon_domain: str = "amazon.com"
+    epub_language: str = "english"  # default download language ("english"; set "any" to allow all)
     opds_url: str = ""
     opds_urls: str = ""  # additional comma-separated OPDS catalogs
     opds_username: str = ""
@@ -78,19 +79,19 @@ class Settings(BaseSettings):
     # When empty, common search paths are probed in order.
     mirror_search_path: str = ""
 
-    # Anna's Archive (https://annas-archive.org) native source. Opt-in: needs
-    # an account secret key from the site's account page (used to log in for
-    # searches and to authorize fast downloads). Leave disabled to skip it.
-    annas_archive_enabled: bool = False
-    annas_archive_secret_key: str = ""
-    annas_archive_url: str = "https://annas-archive.gd"
-
     # Z-Library through the `zlib` CLI (https://github.com/heartleo/zlib).
     # The CLI holds the account session in ~/.config/zlib; FOIR only runs it.
     # Active whenever the binary is found and enabled here.
     zlib_cli_enabled: bool = True
     zlib_cli_path: str = ""  # explicit binary path; empty = `zlib` on PATH
-    zlib_cli_language: str = ""  # optional --language filter, e.g. "english"
+    zlib_cli_language: str = "english"  # --language filter (default "english"; set "any" to disable)
+
+    # LibGen source modeled on obsfx/libgen-downloader (https://github.com/obsfx/libgen-downloader).
+    # Fetches mirror lists from the project's remote config.v3.json (with built-in
+    # fallbacks) and fails over across LibGen+ and LibGen SPA download mirrors.
+    libgen_enabled: bool = True
+    libgen_mirrors: str = ""  # optional comma-separated custom LibGen+ mirror URLs
+    libgen_language: str = "english"  # language filter (default "english"; set "any" to disable)
 
     # Opt-in web-search fallback: search the public web for openly hosted
     # direct .epub links. Disabled by default.

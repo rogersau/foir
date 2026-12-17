@@ -385,39 +385,6 @@
             ],
             "title": "Amazon Domain"
           },
-          "annas_archive_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Annas Archive Enabled"
-          },
-          "annas_archive_secret_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Annas Archive Secret Key"
-          },
-          "annas_archive_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Annas Archive Url"
-          },
           "anthropic_api_key": {
             "anyOf": [
               {
@@ -450,6 +417,17 @@
               }
             ],
             "title": "Christmas Greeting Enabled"
+          },
+          "epub_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epub Language"
           },
           "gemini_api_key": {
             "anyOf": [
@@ -516,6 +494,39 @@
               }
             ],
             "title": "Kindle Email"
+          },
+          "libgen_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Libgen Enabled"
+          },
+          "libgen_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Libgen Language"
+          },
+          "libgen_mirrors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Libgen Mirrors"
           },
           "llm_provider": {
             "anyOf": [
@@ -3440,6 +3451,11 @@
           },
           "rel_path": {
             "title": "Rel Path",
+            "type": "string"
+          },
+          "series_banner_url": {
+            "default": "",
+            "title": "Series Banner Url",
             "type": "string"
           },
           "series_id": {
@@ -7032,7 +7048,7 @@
     },
     "/api/fetch-epub": {
       "get": {
-        "description": "Fetch, strictly match, and structurally validate an EPUB, then return it.\n\nProvide ``title`` (optionally ``author``) and/or a ``code`` (ISBN-10/13,\nMD5/record id, numeric id, or ASIN — auto-detected). Sources are tried\nin priority order (configured mirror, zlib CLI, local library, OPDS,\nGutenberg, opt-in web search). The first download that is a structurally\nvalid EPUB *and* passes the strict title/author (or code-vs-identifier)\nmatch is streamed back as ``application/epub+zip``. Wrong-book or\ncorrupt downloads are rejected and the next source is tried.\n\nPass an ``X-FOIR-Candidate`` value back as ``exclude`` (repeatable) to\nskip an already-grabbed candidate and receive the next one instead —\nthe single-button \"try another\" flow.",
+        "description": "Fetch, strictly match, and structurally validate an EPUB, then return it.\n\nProvide ``title`` (optionally ``author``) and/or a ``code`` (ISBN-10/13,\nMD5/record id, numeric id, or ASIN — auto-detected). Sources are tried\nin priority order (configured mirror, zlib CLI, LibGen, local library,\nOPDS, Gutenberg, opt-in web search). The first download that is a structurally\nvalid EPUB *and* passes the strict title/author (or code-vs-identifier)\nmatch is streamed back as ``application/epub+zip``. Wrong-book or\ncorrupt downloads are rejected and the next source is tried.\n\nPass an ``X-FOIR-Candidate`` value back as ``exclude`` (repeatable) to\nskip an already-grabbed candidate and receive the next one instead —\nthe single-button \"try another\" flow.",
         "operationId": "fetch_epub_api_fetch_epub_get",
         "parameters": [
           {
@@ -8860,6 +8876,27 @@
           }
         },
         "summary": "Get Sources"
+      }
+    },
+    "/api/sources/libgen/status": {
+      "get": {
+        "description": "Enabled state, active mirrors, and mirror health for the LibGen source.",
+        "operationId": "get_libgen_status_api_sources_libgen_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Libgen Status Api Sources Libgen Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Libgen Status"
       }
     },
     "/api/sources/lookup": {
