@@ -12,7 +12,8 @@ from app.models import ImportResult
 from app.services.ebook_library import save_epub_to_library, saved_epub_path
 from app.services.epub_covers import ensure_epub_cover
 from app.services.epub_validation import EpubValidation, validate_epub
-from app.services.matching import match_score
+from app.services.matching import match_score, passes_strict_match
+from app.services.metadata import clean_blurb
 from app.services.series import normalize_author
 
 VALID_IMPORT_SHELVES = {"read", "to-read", "currently-reading", "dnf", "dismissed"}
@@ -70,13 +71,11 @@ def _find_existing_book(
 
     by_title_author = db.find_book_by_title_author(title, author)
     if by_title_author:
-        # find_book_by_title_author has a title-only fallback; keep it from
-        # merging two different authors' same-titled books.
+        # Keep from merging two different authors' same-titled books.
         if (
             not author
             or not (by_title_author.get("author") or "").strip()
-            or match_score(title, author, by_title_author["title"], by_title_author["author"])
-            >= 0.65
+            or passes_strict_match(title, author, by_title_author["title"], by_title_author["author"])
         ):
             return by_title_author
 
@@ -98,13 +97,20 @@ def _has_usable_epub(book: dict[str, Any]) -> bool:
 
 
 def _create_book(
-    db: Database, *, title: str, author: str, isbn: str, shelf: str
+    db: Database,
+    *,
+    title: str,
+    author: str,
+    isbn: str,
+    shelf: str,
+    description: str = "",
 ) -> dict[str, Any]:
     book, _ = db.upsert_book(
         {
             "title": title or "Untitled",
             "author": author,
             "isbn": isbn,
+            "description": description,
             "shelf": shelf,
             "source_origin": "epub-import",
         }
@@ -142,12 +148,22 @@ def import_epub_payloads(
             continue
 
         try:
+            description = clean_blurb(validation.description)
             if existing:
                 book = existing
+                if description and not (book.get("description") or "").strip():
+                    updated = db.update_book(book["id"], {"description": description})
+                    if updated:
+                        book = updated
                 status = "linked"
             else:
                 book = _create_book(
-                    db, title=title, author=author, isbn=isbn, shelf=target_shelf
+                    db,
+                    title=title,
+                    author=author,
+                    isbn=isbn,
+                    shelf=target_shelf,
+                    description=description,
                 )
                 status = "imported"
             save_epub_to_library(
@@ -260,12 +276,22 @@ def scan_epub_folder(db: Database, *, shelf: str = "to-read") -> ImportResult:
             continue
 
         try:
+            description = clean_blurb(validation.description)
             if existing:
                 book = existing
+                if description and not (book.get("description") or "").strip():
+                    updated = db.update_book(book["id"], {"description": description})
+                    if updated:
+                        book = updated
                 status = "linked"
             else:
                 book = _create_book(
-                    db, title=title, author=author, isbn=isbn, shelf=target_shelf
+                    db,
+                    title=title,
+                    author=author,
+                    isbn=isbn,
+                    shelf=target_shelf,
+                    description=description,
                 )
                 status = "imported"
             db.set_book_epub(book["id"], rel_path)

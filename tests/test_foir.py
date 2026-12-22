@@ -378,6 +378,7 @@ def test_enrich_skips_attempted_and_partial_books(tmp_path: Path, monkeypatch) -
             return {"cover_url": "", "genres": [], "page_count": None}
         return {
             "cover_url": "https://example.com/c.jpg",
+            "description": "A fantasy novel.",
             "genres": ["Fantasy"],
             "page_count": 320,
         }

@@ -9726,6 +9726,46 @@
         "summary": "Get Book Clippings"
       }
     },
+    "/api/books/{book_id}/enrich": {
+      "post": {
+        "description": "On-demand metadata & blurb lookup for one library book.",
+        "operationId": "enrich_single_library_book_api_books__book_id__enrich_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enrich Single Library Book"
+      }
+    },
     "/api/books/{book_id}/epub": {
       "delete": {
         "description": "Remove the stored EPUB file but keep the book on its shelf.",
@@ -11240,6 +11280,18 @@
               "default": "",
               "description": "Cover to use if a new catalog record is created",
               "title": "Cover Url",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Blurb to use if a new catalog record is created",
+            "in": "query",
+            "name": "description",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Blurb to use if a new catalog record is created",
+              "title": "Description",
               "type": "string"
             }
           },

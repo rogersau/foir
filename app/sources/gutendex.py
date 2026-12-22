@@ -14,6 +14,7 @@ from app.services.epub_language import (
     language_matches,
     normalize_language_code,
 )
+from app.services.matching import authors_match
 from app.sources.base import BookQuery, BookSource
 
 
@@ -62,6 +63,14 @@ class GutendexSource(BookSource):
             norm_item = re.sub(r"[^a-z0-9]+", "", item_title.lower())
             if norm_target != norm_item and norm_target not in norm_item:
                 continue
+            if query.author.strip():
+                item_authors = ", ".join(
+                    str(a.get("name") or "").strip()
+                    for a in (item.get("authors") or [])
+                    if isinstance(a, dict) and a.get("name")
+                )
+                if item_authors and not authors_match(query.author, item_authors):
+                    continue
             formats = item.get("formats") or {}
             epub_url = (
                 formats.get("application/epub+zip")

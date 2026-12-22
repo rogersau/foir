@@ -36,7 +36,7 @@ from app.services.epub_language import (
     has_foreign_edition_marker,
     language_matches,
 )
-from app.services.matching import match_score
+from app.services.matching import match_score, text_score
 from app.sources.base import BookQuery, BookSource
 
 _DOWNLOAD_HINTS = ("epub", "download", "get.php", "dl=", "download=", "/dl", "ebook")
@@ -367,6 +367,9 @@ class MirrorSource(BookSource):
                         continue
                     if query.title.strip():
                         score = match_score(query.title, query.author, candidate, "")
+                        if query.author.strip():
+                            combined_q = f"{query.title} {query.author}".strip()
+                            score = max(score, text_score(combined_q, candidate))
                         if score >= 0.5:
                             scored.append((score, full, candidate))
                     elif search_term:

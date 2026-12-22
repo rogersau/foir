@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import Database
 from app.models import SourceOption
 from app.services.ebook_library import saved_epub_path
+from app.services.matching import match_score, passes_strict_match
 from app.sources.base import BookQuery, BookSource
 
 
@@ -75,6 +76,20 @@ class LocalFolderSource(BookSource):
 
         matches: list[tuple[float, Path]] = []
         for epub_path in root.rglob("*.epub"):
+            stem = epub_path.stem.strip()
+            if " - " in stem:
+                left, right = (part.strip() for part in stem.split(" - ", 1))
+                # Local folders use both "Title - Author.epub" and "Author - Title.epub".
+                best_pair = 0.0
+                for cand_title, cand_author in ((left, right), (right, left)):
+                    if passes_strict_match(query.title, query.author, cand_title, cand_author):
+                        best_pair = max(
+                            best_pair,
+                            match_score(query.title, query.author, cand_title, cand_author),
+                        )
+                if best_pair > 0.0:
+                    matches.append((best_pair, epub_path))
+                continue
             rel = str(epub_path.relative_to(root))
             path_toks = _tokens(rel)
             title_overlap = len(title_toks & path_toks) / max(len(title_toks), 1)
@@ -83,7 +98,7 @@ class LocalFolderSource(BookSource):
                 if author_toks
                 else 0.5
             )
-            if title_overlap >= 0.7 and (not author_toks or author_overlap >= 0.34):
+            if title_overlap >= 0.7 and (not author_toks or author_overlap >= 0.5):
                 score = title_overlap * 0.7 + author_overlap * 0.3
                 matches.append((score, epub_path))
 

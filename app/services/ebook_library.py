@@ -9,6 +9,8 @@ from typing import Any
 
 from app.config import settings
 from app.db import Database
+from app.services.epub_validation import validate_epub
+from app.services.metadata import clean_blurb
 
 
 def sanitize_epub_filename(title: str, author: str = "", fallback: str = "book.epub") -> str:
@@ -163,10 +165,15 @@ def _read_shared_epub_metadata(path: Path) -> dict[str, Any]:
 
             fallback_reader = getattr(_epub_import, "_epub_metadata", None)
             if callable(fallback_reader):
-                _validation, title, author, isbn = fallback_reader(
+                validation, title, author, isbn = fallback_reader(
                     path.read_bytes(), path.name
                 )
-                result = {"title": title, "author": author, "isbn": isbn}
+                result = {
+                    "title": title,
+                    "author": author,
+                    "isbn": isbn,
+                    "description": clean_blurb(getattr(validation, "description", "")),
+                }
         except Exception:
             result = {}
 
@@ -261,6 +268,8 @@ def resolve_book_for_library(
     series_position: float | None = None,
     series_id: int | None = None,
     cover_url: str = "",
+    description: str = "",
+    epub_description: str = "",
     published_year: int | None = None,
     page_count: int | None = None,
 ) -> dict[str, Any]:
@@ -271,6 +280,7 @@ def resolve_book_for_library(
     the library stays complete even when the EPUB came from a recommendation.
     """
     book = db.get_book(book_id) if book_id else None
+    resolved_description = clean_blurb(description) or clean_blurb(epub_description)
 
     if not book:
         candidates = [(title, author)]
@@ -293,6 +303,8 @@ def resolve_book_for_library(
                 patch["series_id"] = series_id
         if cover_url and not (book.get("cover_url") or "").strip():
             patch["cover_url"] = cover_url
+        if resolved_description and not (book.get("description") or "").strip():
+            patch["description"] = resolved_description
         if patch:
             updated = db.update_book(book["id"], patch)
             if updated:
@@ -307,6 +319,7 @@ def resolve_book_for_library(
             "author": record_author,
             "shelf": "to-read",
             "cover_url": cover_url,
+            "description": resolved_description,
             "published_year": published_year,
             "page_count": page_count,
             "series_name": series_name,
@@ -342,6 +355,16 @@ def save_epub_to_library(
     """Write EPUB bytes into the books directory and point the book at them."""
     if not epub_bytes:
         raise ValueError("EPUB file is empty.")
+
+    if not (book.get("description") or "").strip():
+        try:
+            extracted_desc = clean_blurb(validate_epub(epub_bytes, strict=False).description)
+            if extracted_desc:
+                updated_book = db.update_book(book["id"], {"description": extracted_desc})
+                if updated_book:
+                    book = updated_book
+        except Exception:
+            pass
 
     books_dir = settings.books_dir
     books_dir.mkdir(parents=True, exist_ok=True)

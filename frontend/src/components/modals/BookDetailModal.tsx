@@ -269,6 +269,14 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
 
   const [tagInput, setTagInput] = useState<string>("");
 
+  /* ----- Blurb hydration -------------------------------------------- */
+  const [description, setDescription] = useState<string>(() => (book.description || "").trim());
+  const [blurbLoading, setBlurbLoading] = useState<boolean>(false);
+  const [blurbNotFound, setBlurbNotFound] = useState<boolean>(false);
+  const [blurbOpen, setBlurbOpen] = useState<boolean>(
+    () => normalizeShelf(book.shelf) === "to-read",
+  );
+
   /* ----- Async sections --------------------------------------------- */
   const [wordStats, setWordStats] = useState<WordStatsResponse | null>(null);
   const [wordFilter, setWordFilter] = useState<WordFilter>("all");
@@ -319,6 +327,41 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
       }
     };
   }, []);
+
+  /* ----- Blurb: auto-hydrate once on open when missing -------------- */
+  const fetchBlurb = async (silent = false): Promise<void> => {
+    setBlurbLoading(true);
+    setBlurbNotFound(false);
+    try {
+      const updated = await apiClient.books.enrichOne(book.id);
+      if (!aliveRef.current) return;
+      updateBookInState(updated);
+      const nextDesc = (updated.description || "").trim();
+      if (nextDesc) {
+        setDescription(nextDesc);
+        setBlurbOpen(true);
+      } else {
+        setBlurbNotFound(true);
+        if (!silent) showToast("Couldn't find a blurb for this edition yet.");
+      }
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setBlurbNotFound(true);
+      if (!silent) showToast(errorMessage(err, "Couldn't fetch a blurb right now."), true);
+    } finally {
+      if (aliveRef.current) setBlurbLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const initial = (book.description || "").trim();
+    setDescription(initial);
+    setBlurbNotFound(false);
+    setBlurbOpen(normalizeShelf(book.shelf) === "to-read");
+    if (!initial) {
+      void fetchBlurb(true);
+    }
+  }, [book.id]);
 
   /* ----- Word groups: start collapsed for each newly opened book ----- */
   useEffect(() => {
@@ -1279,16 +1322,43 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             </div>
           </div>
 
-          {/* Collapsible Blurb */}
+          {/* Collapsible Blurb (auto-opened for TBR books; fetches on demand if missing) */}
           <details
             id="bd-blurb-wrap"
-            class={book.description ? "shelf-blurb" : "shelf-blurb hidden"}
+            class="shelf-blurb"
+            open={blurbOpen}
+            onToggle={(event) => setBlurbOpen(event.currentTarget.open)}
             style={{ marginTop: "0.75rem" }}
           >
-            <summary>Book Blurb</summary>
-            <p id="bd-blurb-text">
-              <FormattedBlurb text={book.description} />
-            </p>
+            <summary>
+              {blurbLoading ? "Book Blurb · Loading…" : "Book Blurb"}
+            </summary>
+            {description ? (
+              <p id="bd-blurb-text">
+                <FormattedBlurb text={description} />
+              </p>
+            ) : blurbLoading ? (
+              <p id="bd-blurb-text" class="small muted">
+                Looking up the jacket blurb…
+              </p>
+            ) : (
+              <div class="bd-blurb-empty">
+                <span class="small muted">
+                  {blurbNotFound
+                    ? "No jacket blurb found for this edition yet."
+                    : "No blurb saved yet."}
+                </span>
+                <button
+                  type="button"
+                  class="link-btn small"
+                  id="bd-fetch-blurb-btn"
+                  disabled={blurbLoading}
+                  onClick={() => void fetchBlurb(false)}
+                >
+                  {blurbNotFound ? "↻ Try again" : "✦ Fetch blurb"}
+                </button>
+              </div>
+            )}
           </details>
 
           {/* EPUB Formatting Quality */}

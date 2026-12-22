@@ -10,7 +10,7 @@ import httpx
 
 from app.db import Database, get_effective_setting, normalize_key
 from app.models import ImportResult, RecommendationRequest
-from app.services.metadata import clean_blurb
+from app.services.metadata import _is_same_work, _primary_author, clean_blurb, clean_genres
 
 HARDCOVER_GRAPHQL_URL = "https://api.hardcover.app/v1/graphql"
 HARDCOVER_TIMEOUT = 20.0
@@ -532,6 +532,65 @@ async def search_hardcover_books(
         return []
 
 
+async def lookup_hardcover_book(
+    db: Database,
+    *,
+    title: str = "",
+    author: str = "",
+    isbn: str = "",
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any] | None:
+    """Find a single strictly verified book on Hardcover for metadata/blurb enrichment."""
+    if not is_hardcover_configured(db):
+        return None
+    clean_title = (title or "").strip()
+    clean_author = (author or "").strip()
+    clean_isbn = re.sub(r"[^0-9Xx]", "", isbn or "")
+    if not clean_title and not clean_isbn:
+        return None
+
+    primary_author = _primary_author(clean_author)
+
+    async def _search_and_match(q: str) -> dict[str, Any] | None:
+        hits = await search_hardcover_books(db, q, limit=6, client=client)
+        matching = [
+            h
+            for h in hits
+            if _is_same_work(
+                clean_title,
+                clean_author,
+                h.get("title") or "",
+                h.get("author") or "",
+                requested_isbn=clean_isbn,
+                found_isbns=[h["isbn"]] if h.get("isbn") else (),
+            )
+        ]
+        if not matching:
+            return None
+        chosen = next((m for m in matching if (m.get("blurb") or "").strip()), matching[0])
+        return {
+            "title": chosen.get("title") or clean_title,
+            "author": chosen.get("author") or clean_author,
+            "isbn": chosen.get("isbn") or clean_isbn,
+            "published_year": chosen.get("published_year"),
+            "page_count": chosen.get("page_count"),
+            "cover_url": chosen.get("cover_url") or "",
+            "description": clean_blurb(chosen.get("blurb") or ""),
+            "genres": clean_genres(chosen.get("genres") or [], limit=6),
+            "verified": True,
+        }
+
+    q_primary = (
+        f"{clean_title} {primary_author}".strip()
+        if clean_title
+        else clean_isbn
+    )
+    found = await _search_and_match(q_primary)
+    if found is None and clean_title and primary_author:
+        found = await _search_and_match(clean_title)
+    return found
+
+
 def _matches_length(pages: int | None, length_pref: str) -> bool:
     if not length_pref or length_pref == "any" or not pages:
         return True
@@ -698,6 +757,7 @@ async def fetch_hardcover_series_books(
             title
             release_date
             pages
+            description
             users_count
             image { url }
             contributions { author { name } }
@@ -746,6 +806,7 @@ async def fetch_hardcover_series_books(
                     "published_year": _extract_year(book.get("release_date")),
                     "page_count": int(book["pages"]) if isinstance(book.get("pages"), (int, float)) and book["pages"] else None,
                     "cover_url": cover_url,
+                    "description": clean_blurb(book.get("description") or ""),
                     "users_count": users_count,
                 }
 

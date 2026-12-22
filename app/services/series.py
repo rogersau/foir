@@ -994,6 +994,7 @@ def compute_missing_and_next(
                     "published_year": cb.get("published_year"),
                     "page_count": cb.get("page_count"),
                     "cover_url": cb.get("cover_url") or "",
+                    "description": cb.get("description") or "",
                     "in_library": False,
                     "upcoming": upcoming,
                 }
@@ -1021,6 +1022,7 @@ def compute_missing_and_next(
                         "author": b.get("author") or "",
                         "position": b.get("series_position"),
                         "cover_url": b.get("cover_url") or "",
+                        "description": b.get("description") or "",
                         "in_library": True,
                         "shelf": b.get("shelf"),
                         "book_id": b["id"],

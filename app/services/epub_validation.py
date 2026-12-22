@@ -34,6 +34,7 @@ class EpubValidation:
     warnings: list[str] = field(default_factory=list)
     title: str = ""
     creator: str = ""
+    description: str = ""
     language: str = ""
     languages: list[str] = field(default_factory=list)
     identifiers: list[str] = field(default_factory=list)
@@ -47,7 +48,7 @@ def _texts(root: ET.Element, local: str) -> list[str]:
     for el in root.iter():
         tag = el.tag
         if tag == f"{_DC_NS}{local}" or tag.rsplit("}", 1)[-1] == local:
-            text = (el.text or "").strip()
+            text = "".join(el.itertext()).strip()
             if text:
                 out.append(text)
     return out
@@ -91,6 +92,7 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
     warnings: list[str] = []
     title = ""
     creator = ""
+    description = ""
     language = ""
     languages: list[str] = []
     identifiers: list[str] = []
@@ -205,6 +207,8 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
                     if c not in seen:
                         seen.append(c)
                 creator = ", ".join(seen)
+                descriptions = _texts(opf, "description")
+                description = max(descriptions, key=len) if descriptions else ""
                 raw_languages = _texts(opf, "language")
                 seen_langs: list[str] = []
                 for lang in raw_languages:
@@ -224,6 +228,7 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
         warnings=warnings,
         title=title,
         creator=creator,
+        description=description,
         language=language,
         languages=languages,
         identifiers=identifiers,

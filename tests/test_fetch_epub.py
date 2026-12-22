@@ -423,3 +423,197 @@ def test_fetch_epub_excluded_candidates_do_not_count_toward_per_source_cap(
         assert unquote(r2.headers["x-foir-candidate"]) == "multifake|good"
     finally:
         _unregister("multifake")
+
+
+@pytest.mark.parametrize(
+    "q_title,q_author,c_title,c_author",
+    [
+        # Identical title, different author sharing an initial (the Triple Threat bug).
+        ("Triple Threat", "K.B. Ritchie", "Triple Threat", "Webster, K."),
+        ("Triple Threat", "K.B. Ritchie", "Triple Threat", "K. Webster"),
+        ("Triple Threat", "K.B. Ritchie", "Triple Threat", "Webster K"),
+        # Identical title, completely different author.
+        ("Reckless", "Lauren Roberts", "Reckless", "Elsie Silver"),
+        ("Sin Bin", "Chelsea Curto", "Sin Bin", "Teagan Hunter"),
+        ("The Chase", "Elle Kennedy", "The Chase", "K.L. Middleton & Cassie Alexandra"),
+        # Shared initials or first name, different surname.
+        ("Some Book", "A.B. Smith", "Some Book", "A.B. Jones"),
+        ("Some Book", "Sarah J. Maas", "Some Book", "Sarah Adams"),
+        # Shared surname, conflicting given name or initial.
+        ("Dune", "Frank Herbert", "Dune", "Brian Herbert"),
+        ("Some Book", "K.A. Tucker", "Some Book", "M.A. Tucker"),
+        ("Some Book", "K.A. Tucker", "Some Book", "K.B. Tucker"),
+        # Same author, different book title.
+        ("Dune", "Frank Herbert", "Dune Messiah", "Frank Herbert"),
+        ("Gild", "Raven Kennedy", "Gold", "Raven Kennedy"),
+        ("Gold", "Raven Kennedy", "Goldfinch", "Raven Kennedy"),
+        ("Powerless", "Lauren Roberts", "Powerful", "Lauren Roberts"),
+        ("Fearless", "Lauren Roberts", "Fearful", "Lauren Roberts"),
+        ("Star Wars: A New Hope", "George Lucas", "Star Wars: The Empire Strikes Back", "George Lucas"),
+    ],
+)
+def test_strict_matching_rejects_wrong_author_or_wrong_title(
+    q_title: str, q_author: str, c_title: str, c_author: str
+) -> None:
+    assert not passes_strict_match(q_title, q_author, c_title, c_author)
+    assert match_score(q_title, q_author, c_title, c_author) < 0.65
+
+
+@pytest.mark.parametrize(
+    "q_title,q_author,c_title,c_author",
+    [
+        ("Triple Threat", "K. Webster", "Triple Threat", "Webster, K."),
+        ("Triple Threat", "K. Webster", "Triple Threat", "Webster K"),
+        ("Throne of Glass", "Sarah J. Maas", "Throne of Glass", "Maas, Sarah J."),
+        (
+            "The Burn",
+            "K.L. Middleton & Cassie Alexandra",
+            "The Burn (High School Bully Romance)",
+            "Alexandra, Cassie, Middleton, K.L.",
+        ),
+        (
+            "The Chase",
+            "K.L. Middleton & Cassie Alexandra",
+            "The Chase (Diamond Lake Romance Book 2)",
+            "K.L. Middleton, Cassie Alexandra",
+        ),
+        ("Heartless", "Elsie Silver", "Chestnut Springs 02 - Heartless", "Silver, Elsie"),
+        ("The Mistake", "Elle Kennedy", "Off-Campus 02 The Mistake", "Elle Kennedy"),
+        ("Gild", "Raven Kennedy", "Gild (The Plated Prisoner Series Book 1)", "Raven Kennedy"),
+        ("Playing My Holiday", "J. Saman", "Playing My Holiday: A Holiday Romance", "Saman, Julie, Saman, J."),
+        ("Alphas and Accidents", "Polly Maple, Bridget Bordeaux", "Alphas and Accidents", "Maple, Polly"),
+        ("Harry Potter and the Chamber of Secrets", "J.K. Rowling", "Harry Potter and the Chamber of Secrets", "Joanne K. Rowling"),
+        ("Harry Potter and the Chamber of Secrets", "JK Rowling", "Harry Potter and the Chamber of Secrets", "Rowling, J. K."),
+        ("The Dispossessed", "Ursula K. Le Guin", "The Dispossessed: An Ambiguous Utopia", "Ursula K. LeGuin"),
+        ("These Violent Delights", "Chloé Gong", "These Violent Delights", "Chloe Gong"),
+        ("Pride and Prejudice", "Jane Austen", "Pride and Prejudice", "Jane Austen; Tony Tanner"),
+        ("The Great Gatsby", "F. Scott Fitzgerald", "The Great Gatsby", "Scott Fitzgerald"),
+        ("Addicted to You", "K.B. Ritchie", "Addicted to You", "Krista & Becca Ritchie"),
+        ("Claws & Crochet", "Lauren Connolly", "Claws and Crochet", "Lauren Connolly"),
+    ],
+)
+def test_strict_matching_accepts_legitimate_author_and_title_variants(
+    q_title: str, q_author: str, c_title: str, c_author: str
+) -> None:
+    assert passes_strict_match(q_title, q_author, c_title, c_author)
+    assert match_score(q_title, q_author, c_title, c_author) >= 0.65
+
+
+def test_fetch_epub_rejects_same_title_different_author_and_picks_real_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same title with wrong author (even sharing an initial) must be rejected."""
+    test_db = Database(db_path=tmp_path / "wrong-author.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    register_source(
+        MultiFakeSource(
+            {
+                "wrong": make_epub("Triple Threat", "Webster, K."),
+            }
+        )
+    )
+    try:
+        client = TestClient(main_module.app)
+        r = client.get(
+            "/api/fetch-epub",
+            params={"title": "Triple Threat", "author": "K.B. Ritchie", "source": "multifake"},
+        )
+        assert r.status_code == 422, r.text
+        tried = r.json()["tried"]
+        assert any(t.get("status") == "metadata_mismatch" for t in tried)
+    finally:
+        _unregister("multifake")
+
+    # When both wrong-author and right-author editions exist, the wrong one is
+    # skipped and the matching author's EPUB is returned.
+    register_source(
+        MultiFakeSource(
+            {
+                "wrong": make_epub("Reckless", "Elsie Silver"),
+                "right": make_epub("Reckless", "Lauren Roberts"),
+            }
+        )
+    )
+    try:
+        client = TestClient(main_module.app)
+        r = client.get(
+            "/api/fetch-epub",
+            params={"title": "Reckless", "author": "Lauren Roberts", "source": "multifake"},
+        )
+        assert r.status_code == 200, r.text
+        assert unquote(r.headers["x-foir-epub-creator"]) == "Lauren Roberts"
+        assert unquote(r.headers["x-foir-candidate"]) == "multifake|right"
+    finally:
+        _unregister("multifake")
+
+
+def test_shared_epub_and_local_folder_do_not_cross_link_different_authors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+    from app.sources.local_folder import LocalFolderSource
+
+    test_db = Database(db_path=tmp_path / "shared-author.db")
+    books_dir = tmp_path / "books"
+    books_dir.mkdir()
+    monkeypatch.setattr(settings, "books_dir", books_dir)
+
+    epub_file = books_dir / "Triple Threat - Webster K.epub"
+    epub_file.write_bytes(make_epub("Triple Threat", "Webster, K."))
+    test_db.upsert_shared_epub(
+        {
+            "rel_path": epub_file.name,
+            "title": "Triple Threat",
+            "author": "Webster, K.",
+            "size_bytes": epub_file.stat().st_size,
+        }
+    )
+
+    # Same author in "First Last" form matches; different author does NOT.
+    assert test_db.find_shared_epub(title="Triple Threat", author="K. Webster") is not None
+    assert test_db.find_shared_epub(title="Triple Threat", author="K.B. Ritchie") is None
+
+    # find_book_by_title_author also refuses to merge different authors' same-titled books.
+    test_db.upsert_book({"title": "Reckless", "author": "Elsie Silver", "shelf": "read"})
+    assert test_db.find_book_by_title_author("Reckless", "Silver, Elsie") is not None
+    assert test_db.find_book_by_title_author("Reckless", "Lauren Roberts") is None
+
+    # LocalFolderSource skips wrong-author filenames and matches right-author ones.
+    async def run() -> tuple[list, list]:
+        src = LocalFolderSource()
+        async with httpx.AsyncClient() as client:
+            wrong = await src.find_options(
+                BookQuery(title="Triple Threat", author="K.B. Ritchie"), client, test_db
+            )
+            right = await src.find_options(
+                BookQuery(title="Triple Threat", author="K. Webster"), client, test_db
+            )
+            return wrong, right
+
+    wrong_opts, right_opts = asyncio.run(run())
+    assert wrong_opts == []
+    assert len(right_opts) == 1
+
+
+def test_kindle_send_rejects_same_title_wrong_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_db = Database(db_path=tmp_path / "kindle-author.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    register_source(FakeSource(make_epub("Triple Threat", "Webster, K.")))
+    try:
+        client = TestClient(main_module.app)
+        r = client.post(
+            "/api/kindle/send",
+            json={
+                "source_id": "fake",
+                "file_id": "https://fake.example/book.epub",
+                "url": "https://fake.example/book.epub",
+                "title": "Triple Threat",
+                "author": "K.B. Ritchie",
+            },
+        )
+        assert r.status_code == 400
+        assert "does not match" in r.json()["detail"].lower()
+    finally:
+        _unregister("fake")

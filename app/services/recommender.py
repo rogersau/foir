@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import contextvars
 import json
 import random
 import re
@@ -21,9 +22,20 @@ from app.models import (
     RecommendationResponse,
     TbrPickRequest,
 )
+from app.services.ebook_library import register_shared_epub, saved_epub_path
 from app.services.epub_covers import ensure_epub_cover
-from app.services.hardcover import discover_hardcover_candidates, is_hardcover_configured
-from app.services.metadata import search_catalog, verify_and_enrich_book
+from app.services.epub_validation import validate_epub
+from app.services.hardcover import (
+    discover_hardcover_candidates,
+    is_hardcover_configured,
+    lookup_hardcover_book,
+)
+from app.services.metadata import (
+    _is_same_work,
+    clean_blurb,
+    search_catalog,
+    verify_and_enrich_book,
+)
 from app.services.profile import (
     build_taste_profile,
     format_live_signals_for_prompt,
@@ -138,10 +150,21 @@ async def _call_anthropic(db: Database, system_prompt: str, user_prompt: str) ->
         return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
 
 
-DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
+DEFAULT_GEMINI_MODEL = "gemini-4-helium"
+FALLBACK_GEMINI_MODEL = "gemini-flash-latest"
+
+_GEMINI_ENABLE_SEARCH: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_GEMINI_ENABLE_SEARCH", default=False
+)
 
 
-async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> str:
+async def _call_gemini(
+    db: Database,
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    enable_search: bool | None = None,
+) -> str:
     api_key = (get_effective_setting(db, "gemini_api_key") or "").strip()
     configured = (
         get_effective_setting(db, "gemini_model") or DEFAULT_GEMINI_MODEL
@@ -150,43 +173,63 @@ async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> st
     if not api_key:
         raise ValueError("Gemini API key is not configured.")
 
+    use_search = _GEMINI_ENABLE_SEARCH.get() if enable_search is None else enable_search
     body: dict[str, Any] = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
         "generationConfig": {
             "temperature": 0.7,
-            # Bound thinking on Gemini 2.5+/3 Flash models so structured JSON
+            # Bound thinking on Gemini 2.5+/3/4 models so structured JSON
             # batches don't burn 45s+ reasoning and trigger fallbacks.
             "thinkingConfig": {"thinkingBudget": 512},
         },
     }
+    if use_search:
+        body["tools"] = [{"google_search": {}}]
 
     async with httpx.AsyncClient(timeout=90.0) as client:
         active_model = model
+        active_body = dict(body)
         resp = await client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
             params={"key": api_key},
-            json=body,
+            json=active_body,
         )
-        # If a previously saved model ID has been retired (404), fall back once
-        # to Google's current Flash alias.
-        if resp.status_code == 404 and active_model != DEFAULT_GEMINI_MODEL:
-            active_model = DEFAULT_GEMINI_MODEL
+        # If a previously saved model ID has been retired or unavailable (404),
+        # fall back to DEFAULT_GEMINI_MODEL, then FALLBACK_GEMINI_MODEL.
+        for fallback_model in (DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL):
+            if resp.status_code == 404 and active_model != fallback_model:
+                active_model = fallback_model
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
+                    params={"key": api_key},
+                    json=active_body,
+                )
+        # Retry cleanly if a model rejects Google Search grounding or thinkingConfig with 400.
+        for _ in range(2):
+            if resp.status_code != 400:
+                break
+            err_lower = resp.text.lower()
+            changed = False
+            if "tools" in active_body and any(
+                k in err_lower for k in ("tool", "google_search", "search", "grounding")
+            ):
+                active_body = {k: v for k, v in active_body.items() if k != "tools"}
+                changed = True
+            if "thinking" in err_lower and "thinkingConfig" in (
+                active_body.get("generationConfig") or {}
+            ):
+                active_body = {
+                    **active_body,
+                    "generationConfig": {"temperature": 0.7},
+                }
+                changed = True
+            if not changed:
+                break
             resp = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
                 params={"key": api_key},
-                json=body,
-            )
-        # Older Gemini models reject thinkingConfig with 400; retry cleanly without it.
-        if resp.status_code == 400 and "thinking" in resp.text.lower():
-            fallback_body = {
-                **body,
-                "generationConfig": {"temperature": 0.7},
-            }
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
-                params={"key": api_key},
-                json=fallback_body,
+                json=active_body,
             )
         resp.raise_for_status()
         candidates = resp.json().get("candidates") or []
@@ -402,7 +445,7 @@ def _candidate_to_initial_recommendation(
 def _record_catalog_book_safe(db: Database, data: dict[str, Any]) -> None:
     """Quietly mirror enriched book metadata into the shared verified catalog."""
     title = str(data.get("title") or "").strip()
-    if not title:
+    if not title or not data.get("verified"):
         return
     has_details = bool(
         str(data.get("cover_url") or "").strip()
@@ -418,7 +461,11 @@ def _record_catalog_book_safe(db: Database, data: dict[str, Any]) -> None:
 
 
 async def _enrich_candidate(
-    client: httpx.AsyncClient, db: Database, cand: dict[str, Any]
+    client: httpx.AsyncClient,
+    db: Database,
+    cand: dict[str, Any],
+    *,
+    fetch_sources_when_unverified: bool = True,
 ) -> BookRecommendation:
     if cand.get("verified") and cand.get("cover_url") and cand.get("blurb"):
         meta = {
@@ -439,6 +486,40 @@ async def _enrich_candidate(
             author=str(cand.get("author") or "").strip(),
             isbn=str(cand.get("isbn") or "").strip(),
         )
+        # Also verify against Hardcover when configured — catches indie/KU
+        # romance titles that Open Library / Google Books often miss.
+        if (
+            (not meta["verified"] or not meta["cover_url"] or not meta["description"])
+            and is_hardcover_configured(db)
+        ):
+            try:
+                hc = await lookup_hardcover_book(
+                    db,
+                    title=meta["title"],
+                    author=meta["author"],
+                    isbn=meta["isbn"],
+                    client=client,
+                )
+            except Exception:
+                hc = None
+            if hc:
+                current_year = datetime.now().year
+                hc_year = hc.get("published_year")
+                if not hc_year or hc_year <= current_year:
+                    meta["verified"] = True
+                if not meta["isbn"] and hc.get("isbn"):
+                    meta["isbn"] = str(hc["isbn"]).strip()
+                if not meta["cover_url"] and hc.get("cover_url"):
+                    meta["cover_url"] = str(hc["cover_url"]).strip()
+                if not meta["published_year"] and hc_year:
+                    meta["published_year"] = hc_year
+                if not meta["page_count"] and hc.get("page_count"):
+                    meta["page_count"] = hc["page_count"]
+                hc_desc = clean_blurb(hc.get("description") or "")
+                if hc_desc and len(hc_desc) > len(meta["description"]):
+                    meta["description"] = hc_desc
+                if hc.get("genres") and not meta["genres"]:
+                    meta["genres"] = list(hc["genres"])[:6]
         if cand.get("cover_url") and not meta["cover_url"]:
             meta["cover_url"] = str(cand["cover_url"]).strip()
         if cand.get("published_year") and not meta["published_year"]:
@@ -450,29 +531,34 @@ async def _enrich_candidate(
         if cand.get("verified"):
             meta["verified"] = True
     description = meta["description"] or str(cand.get("blurb") or "").strip()
-    _record_catalog_book_safe(
-        db,
-        {
-            "title": meta["title"],
-            "author": meta["author"],
-            "isbn": meta["isbn"],
-            "cover_url": meta["cover_url"],
-            "description": description,
-            "published_year": meta["published_year"],
-            "page_count": meta["page_count"],
-            "genres": meta["genres"],
-            "verified": meta["verified"],
-            "source": "recommendation",
-        },
-    )
-    sources = await find_all_options(
-        BookQuery(
-            title=meta["title"],
-            author=meta["author"],
-            isbn=meta["isbn"],
-        ),
-        client,
-        db,
+    if meta["verified"]:
+        _record_catalog_book_safe(
+            db,
+            {
+                "title": meta["title"],
+                "author": meta["author"],
+                "isbn": meta["isbn"],
+                "cover_url": meta["cover_url"],
+                "description": description,
+                "published_year": meta["published_year"],
+                "page_count": meta["page_count"],
+                "genres": meta["genres"],
+                "verified": True,
+                "source": "recommendation",
+            },
+        )
+    sources = (
+        await find_all_options(
+            BookQuery(
+                title=meta["title"],
+                author=meta["author"],
+                isbn=meta["isbn"],
+            ),
+            client,
+            db,
+        )
+        if (meta["verified"] or fetch_sources_when_unverified)
+        else []
     )
     return BookRecommendation(
         title=meta["title"],
@@ -566,11 +652,15 @@ async def run_recommendations_pipeline(
         current_year = datetime.now().year
         system_prompt = (
             "You are an expert, enthusiastic book concierge for FOIR (Fuck Off I'm Reading). "
-            "Recommend REAL, ALREADY PUBLISHED books (published in or before "
-            f"{current_year}, never unreleased or invented books). "
+            "Recommend ONLY REAL, ALREADY PUBLISHED books (published in or before "
+            f"{current_year}). NEVER invent a book title, author name, or plot scene. "
             "Never recommend any book on the reader's excluded list, and NEVER output an author's name as the book title. "
             "CRITICAL PRIORITY RULE: Whenever the reader provides a specific mood/trope search prompt, requested tropes, "
-            "or similar books/authors, EVERY SINGLE book you recommend MUST genuinely satisfy that explicit request. "
+            "or similar books/authors, prioritize books that genuinely satisfy that explicit request. "
+            "If fewer than the requested number of real published books contain an exact hyper-specific scene, "
+            "put the real exact scene matches FIRST, and fill any remaining slots with real published books that hit the "
+            "closest core tropes and vibe—honestly noting in `reason` whether each book is an exact scene match or a close vibe match "
+            "(NEVER fabricate a book or claim a book has a scene it does not). "
             "Treat the Reader's Taste Profile and live swipe signals as SECONDARY tie-breakers for writing style, spice, "
             "and subgenre—NEVER let the general taste profile override or dilute the reader's explicit search request. "
             "Interpret romance & BookTok trope shorthand accurately: for example, 'when her boyfriends are boyfriends', "
@@ -580,17 +670,22 @@ async def run_recommendations_pipeline(
             "Prefer standalones or Book #1 of a series unless the reader has already read "
             "earlier books in that series. "
             "Respond ONLY with valid JSON: an array of objects with keys: "
-            '"title" (string — real published book title, distinct from author), "author" (string), '
+            '"title" (string — exact published book title, distinct from author), "author" (string — real author name), '
             '"blurb" (2-3 sentence engaging back-cover plot summary without spoilers), '
-            '"reason" (2 crisp sentences explaining specifically how this book delivers on their exact requested mood/tropes), and '
+            '"reason" (2 crisp sentences explaining specifically how this book delivers on their requested mood/tropes, honestly distinguishing exact scene matches from close vibe matches), and '
             '"matched_tropes" (array of 2-5 short trope strings).'
         )
 
-        user_parts = [f"Please recommend {req.count + 3} distinct books."]
+        ask_count = max(req.count * 2, req.count + 4)
+        user_parts = [f"Please recommend {ask_count} distinct REAL, published books."]
         if mood_query:
             user_parts.append(
-                f"PRIMARY SEARCH REQUEST (NON-NEGOTIABLE — EVERY SINGLE BOOK MUST MATCH THIS): {mood_query}"
+                f"PRIMARY SEARCH REQUEST (NON-NEGOTIABLE — put real exact matches first, then closest real vibe matches; NEVER invent a book): {mood_query}"
             )
+            if provider == "gemini":
+                user_parts.append(
+                    "Use Google Search (e.g. r/RomanceBooks, Romance.io, Goodreads) to verify real published books that fit this request."
+                )
         if req.tropes:
             user_parts.append(
                 f"REQUIRED TROPES / TAGS (every pick must fit these): {', '.join(req.tropes)}"
@@ -709,7 +804,13 @@ async def run_recommendations_pipeline(
             )
 
         try:
-            raw_text = await _call_llm(db, provider, system_prompt, "\n".join(user_parts))
+            search_token = _GEMINI_ENABLE_SEARCH.set(
+                provider == "gemini" and has_explicit_query
+            )
+            try:
+                raw_text = await _call_llm(db, provider, system_prompt, "\n".join(user_parts))
+            finally:
+                _GEMINI_ENABLE_SEARCH.reset(search_token)
             parsed = _extract_json_payload(raw_text)
             if isinstance(parsed, dict):
                 parsed = parsed.get("recommendations") or parsed.get("books") or []
@@ -795,24 +896,31 @@ async def run_recommendations_pipeline(
             seen_titles.add(tn)
         filtered.append(c)
 
-    filtered = filtered[: req.count]
+    primary_candidates = filtered[: req.count]
+    overflow_candidates = filtered[req.count : max(req.count * 2, req.count + 4)]
+    enforce_verified = provider not in ("hardcover", "metadata-fallback")
 
     recommendations: list[BookRecommendation] = [
-        _candidate_to_initial_recommendation(c, enriching=True) for c in filtered
+        _candidate_to_initial_recommendation(c, enriching=True) for c in primary_candidates
     ]
     if on_picks:
         on_picks(list(recommendations), provider, warning)
 
-    if filtered:
+    if primary_candidates:
         enriched_done = 0
-        total = len(filtered)
+        total = len(primary_candidates)
 
         async def _enrich_indexed(
             client: httpx.AsyncClient, idx: int, cand: dict[str, Any]
         ) -> None:
             nonlocal enriched_done
             try:
-                enriched = await _enrich_candidate(client, db, cand)
+                enriched = await _enrich_candidate(
+                    client,
+                    db,
+                    cand,
+                    fetch_sources_when_unverified=not enforce_verified,
+                )
             except Exception:
                 enriched = _candidate_to_initial_recommendation(cand, enriching=False)
             recommendations[idx] = enriched
@@ -822,8 +930,41 @@ async def run_recommendations_pipeline(
 
         async with httpx.AsyncClient() as client:
             await asyncio.gather(
-                *(_enrich_indexed(client, i, c) for i, c in enumerate(filtered))
+                *(_enrich_indexed(client, i, c) for i, c in enumerate(primary_candidates))
             )
+
+            if enforce_verified:
+                verified_recs = [r for r in recommendations if r.verified]
+                dropped_count = len(recommendations) - len(verified_recs)
+                if len(verified_recs) < req.count and overflow_candidates:
+                    extra_enriched = await asyncio.gather(
+                        *(
+                            _enrich_candidate(
+                                client,
+                                db,
+                                cand,
+                                fetch_sources_when_unverified=False,
+                            )
+                            for cand in overflow_candidates
+                        ),
+                        return_exceptions=True,
+                    )
+                    for item in extra_enriched:
+                        if (
+                            isinstance(item, BookRecommendation)
+                            and item.verified
+                            and len(verified_recs) < req.count
+                        ):
+                            verified_recs.append(item)
+                recommendations = verified_recs[: req.count]
+                if dropped_count > 0 and len(recommendations) < req.count:
+                    note = (
+                        "Couldn't verify any published titles matching that exact search — "
+                        "try broadening the mood or tropes."
+                        if not recommendations
+                        else "Filtered out unverified titles so only confirmed published books are shown."
+                    )
+                    warning = f"{warning} {note}".strip() if warning else note
 
     if recommendations:
         try:
@@ -1055,10 +1196,27 @@ async def pick_from_tbr(db: Database, req: TbrPickRequest) -> RecommendationResp
         pages = book.get("page_count")
         genres = book.get("genres") or []
         isbn = book.get("isbn") or ""
-        if not cover or not pages:
+        if not cover or not pages or not desc:
             meta = await verify_and_enrich_book(
                 client, title=book["title"], author=book["author"], isbn=isbn
             )
+            if not (meta.get("description") or "").strip() and not desc and is_hardcover_configured(db):
+                hc = await lookup_hardcover_book(
+                    db,
+                    title=book["title"],
+                    author=book["author"],
+                    isbn=isbn,
+                    client=client,
+                )
+                if hc:
+                    if hc.get("description"):
+                        meta["description"] = hc["description"]
+                    if not meta.get("cover_url") and hc.get("cover_url"):
+                        meta["cover_url"] = hc["cover_url"]
+                    if not meta.get("page_count") and hc.get("page_count"):
+                        meta["page_count"] = hc["page_count"]
+                    if not meta.get("published_year") and hc.get("published_year"):
+                        meta["published_year"] = hc["published_year"]
             cover = cover or meta["cover_url"]
             desc = desc or meta["description"]
             year = year or meta["published_year"]
@@ -1100,10 +1258,233 @@ async def pick_from_tbr(db: Database, req: TbrPickRequest) -> RecommendationResp
     )
 
 
+def _extract_saved_epub_description(book: dict[str, Any]) -> str:
+    """Read and clean dc:description from a book's saved EPUB file, if present."""
+    rel_path = (book.get("epub_path") or "").strip()
+    if not rel_path:
+        return ""
+    path = saved_epub_path(rel_path)
+    if not path or not path.is_file():
+        return ""
+    try:
+        validation = validate_epub(path.read_bytes(), strict=False)
+        return clean_blurb(validation.description)
+    except Exception:
+        return ""
+
+
+def _lookup_local_cached_metadata(
+    db: Database, title: str, author: str = "", isbn: str = ""
+) -> dict[str, Any]:
+    """Pull verified cached cover/blurb/pages/genres from central catalog & shared EPUBs."""
+    merged: dict[str, Any] = {
+        "isbn": "",
+        "cover_url": "",
+        "description": "",
+        "published_year": None,
+        "page_count": None,
+        "genres": [],
+    }
+    candidates: list[dict[str, Any]] = []
+    try:
+        cat = db.central_db.get_catalog_book(title=title, author=author, isbn=isbn)
+        if cat:
+            candidates.append(cat)
+    except Exception:
+        pass
+    try:
+        shared = db.central_db.find_shared_epub(title=title, author=author, isbn=isbn)
+        if shared:
+            candidates.append(shared)
+    except Exception:
+        pass
+
+    for src in candidates:
+        src_title = str(src.get("title") or "").strip()
+        src_author = str(src.get("author") or "").strip()
+        src_isbn = str(src.get("isbn") or "").strip()
+        if not _is_same_work(
+            title,
+            author,
+            src_title,
+            src_author,
+            requested_isbn=isbn,
+            found_isbns=[src_isbn] if src_isbn else (),
+        ):
+            continue
+        if not merged["isbn"] and src_isbn:
+            merged["isbn"] = src_isbn
+        if not merged["cover_url"] and str(src.get("cover_url") or "").strip():
+            merged["cover_url"] = str(src["cover_url"]).strip()
+        src_desc = clean_blurb(src.get("description") or "")
+        if src_desc and len(src_desc) > len(merged["description"]):
+            merged["description"] = src_desc
+        if not merged["published_year"] and src.get("published_year"):
+            merged["published_year"] = src["published_year"]
+        if not merged["page_count"] and src.get("page_count"):
+            merged["page_count"] = src["page_count"]
+        if src.get("genres"):
+            merged["genres"] = sorted(
+                set(merged["genres"]) | {str(g).strip() for g in src["genres"] if str(g).strip()}
+            )[:6]
+    return merged
+
+
+async def enrich_single_book(
+    db: Database,
+    book_id: int,
+    *,
+    client: httpx.AsyncClient | None = None,
+    force: bool = False,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Enrich one library book using EPUB OPF metadata, local caches, OL/GB/Goodreads, and Hardcover."""
+    book = db.get_book(book_id)
+    if not book:
+        return None, False
+
+    title = str(book.get("title") or "").strip()
+    author = str(book.get("author") or "").strip()
+    isbn = str(book.get("isbn") or "").strip()
+
+    # 1. Prefer local assets first (EPUB embedded cover & OPF dc:description, central caches)
+    local_cover = ""
+    if not (book.get("cover_url") or "").strip():
+        local_cover = await asyncio.to_thread(ensure_epub_cover, db, book)
+        if local_cover:
+            refreshed = db.get_book(book_id)
+            if refreshed:
+                book = refreshed
+
+    epub_desc = ""
+    if not (book.get("description") or "").strip() and (book.get("epub_path") or "").strip():
+        epub_desc = await asyncio.to_thread(_extract_saved_epub_description, book)
+
+    local_cached = _lookup_local_cached_metadata(db, title=title, author=author, isbn=isbn)
+
+    combined: dict[str, Any] = {
+        "isbn": local_cached.get("isbn") or "",
+        "cover_url": local_cached.get("cover_url") or "",
+        "description": epub_desc
+        if len(epub_desc) >= len(local_cached.get("description") or "")
+        else (local_cached.get("description") or ""),
+        "published_year": local_cached.get("published_year"),
+        "page_count": local_cached.get("page_count"),
+        "genres": list(local_cached.get("genres") or []),
+        "verified": False,
+    }
+
+    def _merge_meta(src: dict[str, Any] | None) -> None:
+        if not src:
+            return
+        if src.get("verified"):
+            combined["verified"] = True
+        if not combined["isbn"] and src.get("isbn"):
+            combined["isbn"] = src["isbn"]
+        if not combined["cover_url"] and src.get("cover_url"):
+            combined["cover_url"] = src["cover_url"]
+        cand_desc = str(src.get("description") or "").strip()
+        if cand_desc and len(cand_desc) > len(combined["description"]):
+            combined["description"] = cand_desc
+        if not combined["published_year"] and src.get("published_year"):
+            combined["published_year"] = src["published_year"]
+        if not combined["page_count"] and src.get("page_count"):
+            combined["page_count"] = src["page_count"]
+        if src.get("genres"):
+            combined["genres"] = sorted(
+                set(combined["genres"])
+                | {str(g).strip() for g in src["genres"] if str(g).strip()}
+            )[:8]
+
+    has_cover = bool((book.get("cover_url") or "").strip() or combined["cover_url"])
+    has_desc = bool((book.get("description") or "").strip() or combined["description"])
+    has_pages = bool(book.get("page_count") or combined["page_count"])
+    has_genres = bool((book.get("genres") or []) or combined["genres"])
+
+    owns_client = client is None
+    active_client = client or httpx.AsyncClient()
+    try:
+        # 2. Query Hardcover first when configured (fast authenticated GraphQL API)
+        if (force or not (has_cover and has_desc and has_pages and has_genres)) and is_hardcover_configured(db):
+            hc_meta = await lookup_hardcover_book(
+                db,
+                title=title,
+                author=author,
+                isbn=isbn or combined["isbn"],
+                client=active_client,
+            )
+            _merge_meta(hc_meta)
+            has_cover = bool((book.get("cover_url") or "").strip() or combined["cover_url"])
+            has_desc = bool((book.get("description") or "").strip() or combined["description"])
+            has_pages = bool(book.get("page_count") or combined["page_count"])
+            has_genres = bool((book.get("genres") or []) or combined["genres"])
+
+        # 3. Query Open Library + Google Books + Apple Books (+ polite Goodreads fallback) when anything is still missing
+        if force or not (has_cover and has_desc and has_pages and has_genres):
+            meta = await verify_and_enrich_book(
+                active_client,
+                title=title,
+                author=author,
+                isbn=isbn,
+            )
+            _merge_meta(meta)
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+    found_useful = bool(
+        local_cover
+        or (combined.get("cover_url") and not (book.get("cover_url") or "").strip())
+        or (combined.get("description") and not (book.get("description") or "").strip())
+        or (combined.get("genres") and not (book.get("genres") or []))
+        or (combined.get("page_count") and not book.get("page_count"))
+        or (combined.get("published_year") and not book.get("published_year"))
+        or (combined.get("isbn") and not isbn)
+    )
+
+    if found_useful:
+        updated = db.apply_book_enrichment(book["id"], combined)
+        if updated:
+            _record_catalog_book_safe(
+                db,
+                {
+                    "title": updated.get("title") or title,
+                    "author": updated.get("author") or author,
+                    "isbn": updated.get("isbn") or combined.get("isbn") or "",
+                    "cover_url": updated.get("cover_url") or "",
+                    "description": updated.get("description") or "",
+                    "published_year": updated.get("published_year"),
+                    "page_count": updated.get("page_count"),
+                    "genres": updated.get("genres") or [],
+                    "tropes": updated.get("tropes") or [],
+                    "series_name": updated.get("series_name") or "",
+                    "series_position": updated.get("series_position"),
+                    "series_id": updated.get("series_id"),
+                    "series_total": updated.get("series_total"),
+                    "verified": bool(combined.get("verified") or updated.get("description")),
+                    "source": "library",
+                },
+            )
+            if (updated.get("epub_path") or "").strip():
+                try:
+                    register_shared_epub(
+                        db,
+                        updated["epub_path"],
+                        book=updated,
+                        title=str(updated.get("title") or ""),
+                        author=str(updated.get("author") or ""),
+                    )
+                except Exception:
+                    pass
+        return updated or book, True
+
+    db.mark_book_enrichment_attempted(book["id"])
+    return book, False
+
+
 async def enrich_library_books(
     db: Database, limit: int = 20, retry: bool = False
 ) -> dict[str, int]:
-    """Backfill missing covers, page counts, and genres for imported books."""
+    """Backfill missing covers, blurbs, page counts, and genres for library books."""
     limit = max(1, min(limit, 50))
     if retry:
         db.reset_enrichment_attempts()
@@ -1112,51 +1493,11 @@ async def enrich_library_books(
         return {"checked": 0, "enriched": 0, "remaining": 0, "total_needing_before": 0}
 
     sem = asyncio.Semaphore(5)
-    enriched = 0
 
     async def enrich_one(client: httpx.AsyncClient, book: dict[str, Any]) -> bool:
         async with sem:
-            # Prefer the real cover shipped inside the EPUB over any web lookup.
-            local_cover = ""
-            if not (book.get("cover_url") or "").strip():
-                local_cover = await asyncio.to_thread(ensure_epub_cover, db, book)
-            meta = await verify_and_enrich_book(
-                client,
-                title=book["title"],
-                author=book["author"],
-                isbn=book.get("isbn") or "",
-            )
-            if (
-                local_cover
-                or meta.get("cover_url")
-                or meta.get("genres")
-                or meta.get("page_count")
-            ):
-                updated = db.apply_book_enrichment(book["id"], meta)
-                if updated:
-                    _record_catalog_book_safe(
-                        db,
-                        {
-                            "title": updated.get("title") or book.get("title") or "",
-                            "author": updated.get("author") or book.get("author") or "",
-                            "isbn": updated.get("isbn") or meta.get("isbn") or "",
-                            "cover_url": updated.get("cover_url") or "",
-                            "description": updated.get("description") or "",
-                            "published_year": updated.get("published_year"),
-                            "page_count": updated.get("page_count"),
-                            "genres": updated.get("genres") or [],
-                            "tropes": updated.get("tropes") or [],
-                            "series_name": updated.get("series_name") or "",
-                            "series_position": updated.get("series_position"),
-                            "series_id": updated.get("series_id"),
-                            "series_total": updated.get("series_total"),
-                            "verified": bool(meta.get("verified")),
-                            "source": "library",
-                        },
-                    )
-                return True
-            db.mark_book_enrichment_attempted(book["id"])
-            return False
+            _, did_enrich = await enrich_single_book(db, book["id"], client=client)
+            return did_enrich
 
     async with httpx.AsyncClient() as client:
         results = await asyncio.gather(*(enrich_one(client, b) for b in candidates))
@@ -1169,3 +1510,49 @@ async def enrich_library_books(
         "remaining": max(0, remaining),
         "total_needing_before": total_before,
     }
+
+
+async def enrich_missing_blurbs_for_db(
+    db: Database,
+    *,
+    max_books: int = 60,
+    reset_missing_once: bool = True,
+    shelves: tuple[str, ...] | None = None,
+) -> dict[str, int]:
+    """Background pass that heals books missing blurbs (TBR & Currently Reading first)."""
+    if reset_missing_once:
+        overrides = db.get_settings_overrides()
+        if overrides.get("blurb_enrichment_v2_done") != "1":
+            db.reset_enrichment_attempts_for_missing_descriptions()
+
+    checked = 0
+    enriched = 0
+    sem = asyncio.Semaphore(2)
+
+    async with httpx.AsyncClient() as client:
+        while checked < max_books:
+            batch_size = min(10, max_books - checked)
+            candidates = db.list_books_missing_description(
+                limit=batch_size, include_attempted=False, shelves=shelves
+            )
+            if not candidates:
+                break
+
+            async def _one(book: dict[str, Any]) -> bool:
+                async with sem:
+                    _, ok = await enrich_single_book(db, book["id"], client=client)
+                    return ok
+
+            results = await asyncio.gather(*(_one(b) for b in candidates))
+            checked += len(candidates)
+            enriched += sum(1 for r in results if r)
+
+    remaining = len(
+        db.list_books_missing_description(
+            limit=1, include_attempted=False, shelves=shelves
+        )
+    )
+    if reset_missing_once and shelves is None and remaining == 0:
+        db.set_settings_overrides({"blurb_enrichment_v2_done": "1"})
+
+    return {"checked": checked, "enriched": enriched, "remaining": remaining}

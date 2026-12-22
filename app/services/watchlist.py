@@ -26,8 +26,8 @@ from app.services.hardcover import (
     is_hardcover_configured,
     search_hardcover_books,
 )
-from app.services.matching import match_score, normalize_text
-from app.services.metadata import search_catalog
+from app.services.matching import match_score, normalize_text, passes_strict_match
+from app.services.metadata import clean_blurb, search_catalog
 from app.services.series import (
     _series_canonical_key,
     clean_search_title,
@@ -580,6 +580,7 @@ async def try_download_watchlist_item(
             series_position=item.get("series_position"),
             series_id=item.get("series_id"),
             cover_url=item.get("cover_url") or "",
+            epub_description=clean_blurb(validation.description),
             published_year=item.get("published_year"),
         )
         saved_info = save_epub_to_library(
@@ -653,9 +654,10 @@ async def try_download_watchlist_item(
 
                 cand_title = validation.title or opt.details or title
                 cand_author = validation.creator or ""
-                score = match_score(title, author, cand_title, cand_author)
-                matched = score >= 0.65
-                if validation.title and match_score(title, author, validation.title, validation.creator) < 0.65:
+                matched = passes_strict_match(title, author, cand_title, cand_author)
+                if validation.title and not passes_strict_match(
+                    title, author, validation.title, validation.creator
+                ):
                     matched = False
                 if not matched:
                     continue

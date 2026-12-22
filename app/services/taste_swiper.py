@@ -6,6 +6,7 @@ import asyncio
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
+import os
 import random
 import re
 from typing import Any
@@ -22,6 +23,7 @@ from app.models import (
     SwipeVote,
 )
 from app.services.ebook_library import saved_epub_path
+from app.services.epub_validation import validate_epub
 from app.services.epub_words import extract_epub_opening_excerpt
 from app.services.friend_signals import (
     collect_friend_favorites,
@@ -29,7 +31,12 @@ from app.services.friend_signals import (
     lookup_friend_signal,
 )
 from app.services.hardcover import is_hardcover_configured, search_hardcover_books
-from app.services.metadata import _is_same_work, search_catalog, verify_and_enrich_book
+from app.services.metadata import (
+    _is_same_work,
+    clean_blurb,
+    search_catalog,
+    verify_and_enrich_book,
+)
 from app.services.profile import (
     build_taste_profile,
     format_live_signals_for_prompt,
@@ -39,6 +46,7 @@ from app.services.recommender import (
     _call_llm,
     _extract_json_payload,
     _norm_title,
+    enrich_single_book,
     resolve_llm_provider,
 )
 
@@ -822,6 +830,38 @@ def _tbr_card_from_book(db: Database, book: dict[str, Any], shared_cache: dict[i
         else ""
     )
 
+    # Zero-latency blurb recovery from local catalog cache or saved EPUB OPF metadata
+    if not description:
+        recovered_desc = ""
+        try:
+            cached = db.central_db.get_catalog_book(
+                title=title, author=author, isbn=str(book.get("isbn") or "")
+            )
+            if cached and (cached.get("description") or "").strip():
+                if _is_same_work(
+                    title,
+                    author,
+                    str(cached.get("title") or ""),
+                    str(cached.get("author") or ""),
+                    requested_isbn=str(book.get("isbn") or ""),
+                    found_isbns=[str(cached["isbn"])] if cached.get("isbn") else (),
+                ):
+                    recovered_desc = clean_blurb(cached["description"])
+        except Exception:
+            pass
+        if not recovered_desc and resolved_epub_path:
+            try:
+                val = validate_epub(resolved_epub_path.read_bytes(), strict=False)
+                recovered_desc = clean_blurb(val.description)
+            except Exception:
+                pass
+        if recovered_desc:
+            description = recovered_desc
+            try:
+                db.update_book(book_id, {"description": recovered_desc})
+            except Exception:
+                pass
+
     return SwipeCard(
         title=title,
         author=author,
@@ -915,10 +955,38 @@ async def _generate_tbr_swipe_deck(
         rescored.append((base_score + bonus, book))
     rescored.sort(key=lambda pair: pair[0], reverse=True)
 
+    selected_books = [book for _, book in rescored[: req.count]]
     cards = [
         _tbr_card_from_book(db, book, shared_cache)
-        for _, book in rescored[: req.count]
+        for book in selected_books
     ]
+
+    # Hydrate any remaining missing blurbs for the visible TBR cards concurrently
+    missing_indices = [
+        idx for idx, card in enumerate(cards) if not (card.blurb or "").strip()
+    ][:6]
+    if missing_indices and not os.environ.get("PYTEST_CURRENT_TEST"):
+        async def _hydrate_tbr_cards() -> None:
+            async with httpx.AsyncClient() as client:
+                await asyncio.gather(
+                    *(
+                        enrich_single_book(
+                            db, int(selected_books[idx]["id"]), client=client
+                        )
+                        for idx in missing_indices
+                    ),
+                    return_exceptions=True,
+                )
+
+        try:
+            await asyncio.wait_for(_hydrate_tbr_cards(), timeout=5.0)
+        except Exception:
+            pass
+        for idx in missing_indices:
+            refreshed = db.get_book(int(selected_books[idx]["id"]))
+            if refreshed and (refreshed.get("description") or "").strip():
+                cards[idx] = _tbr_card_from_book(db, refreshed, shared_cache)
+
     return SwipeDeckResponse(
         provider_used="tbr-shelf",
         mode="tbr",

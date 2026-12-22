@@ -338,6 +338,7 @@ export interface SeriesCatalogBook {
   published_year: number | null;
   page_count: number | null;
   cover_url: string;
+  description?: string;
   users_count?: number;
 }
 
@@ -349,6 +350,7 @@ export interface SeriesMissingBook {
   published_year?: number | null;
   page_count?: number | null;
   cover_url: string;
+  description?: string;
   in_library: boolean;
   upcoming: boolean;
   shelf?: Shelf | string;
@@ -360,6 +362,7 @@ export interface SeriesNextBook {
   author: string;
   position: number | null;
   cover_url: string;
+  description?: string;
   in_library: boolean;
   upcoming: boolean;
   shelf?: Shelf | string;

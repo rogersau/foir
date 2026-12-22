@@ -1182,7 +1182,7 @@ export function AdminApp() {
                   <input
                     type="text"
                     id="set-gemini-model"
-                    placeholder="gemini-flash-latest"
+                    placeholder="gemini-4-helium"
                     value={form.gemini_model}
                     onInput={(event) => updateForm("gemini_model", event.currentTarget.value)}
                   />

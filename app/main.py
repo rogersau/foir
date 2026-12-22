@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 import json
@@ -221,11 +222,13 @@ from app.services.kindle_delivery import (
     is_kindle_delivery_configured,
     send_epub_to_kindle,
 )
-from app.services.matching import match_score
-from app.services.metadata import search_catalog
+from app.services.matching import match_score, passes_strict_match
+from app.services.metadata import _is_same_work, clean_blurb, search_catalog
 from app.services.profile import build_taste_profile, compute_trope_counts
 from app.services.recommender import (
     enrich_library_books,
+    enrich_missing_blurbs_for_db,
+    enrich_single_book,
     generate_taste_summary,
     get_recommendations,
     pick_from_tbr,
@@ -367,6 +370,157 @@ ALL_SETTING_KEYS = [
     "t3_model",
 ]
 
+_ENRICH_IN_FLIGHT: set[tuple[str, int]] = set()
+
+
+def _hydrate_book_data_from_local_caches(udb: Database, data: dict[str, Any]) -> None:
+    """Fill empty blurb/cover/pages/genres from central catalog_books & shared_epubs."""
+    title = str(data.get("title") or "").strip()
+    author = str(data.get("author") or "").strip()
+    isbn = str(data.get("isbn") or "").strip()
+    if not title and not isbn:
+        return
+    need_desc = not str(data.get("description") or "").strip()
+    need_cover = not str(data.get("cover_url") or "").strip()
+    need_pages = not data.get("page_count")
+    need_year = not data.get("published_year")
+    need_genres = not (data.get("genres") or [])
+    if not (need_desc or need_cover or need_pages or need_year or need_genres):
+        return
+
+    sources: list[dict[str, Any]] = []
+    try:
+        cat = udb.central_db.get_catalog_book(title=title, author=author, isbn=isbn)
+        if cat:
+            sources.append(cat)
+    except Exception:
+        pass
+    try:
+        shared = udb.central_db.find_shared_epub(title=title, author=author, isbn=isbn)
+        if shared:
+            sources.append(shared)
+    except Exception:
+        pass
+
+    for src in sources:
+        src_title = str(src.get("title") or "").strip()
+        src_author = str(src.get("author") or "").strip()
+        src_isbn = str(src.get("isbn") or "").strip()
+        if not _is_same_work(
+            title,
+            author,
+            src_title,
+            src_author,
+            requested_isbn=isbn,
+            found_isbns=[src_isbn] if src_isbn else (),
+        ):
+            continue
+        if not str(data.get("description") or "").strip() and str(src.get("description") or "").strip():
+            data["description"] = clean_blurb(src["description"])
+        if not str(data.get("cover_url") or "").strip() and str(src.get("cover_url") or "").strip():
+            data["cover_url"] = str(src["cover_url"]).strip()
+        if not data.get("page_count") and src.get("page_count"):
+            data["page_count"] = src["page_count"]
+        if not data.get("published_year") and src.get("published_year"):
+            data["published_year"] = src["published_year"]
+        if not (data.get("genres") or []) and src.get("genres"):
+            data["genres"] = list(src["genres"])[:6]
+
+
+def _schedule_book_enrichment(udb: Database, book_id: int) -> bool:
+    """Kick off non-blocking metadata/blurb enrichment for a single book."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    key = (str(udb.db_path), int(book_id))
+    if key in _ENRICH_IN_FLIGHT:
+        return False
+    _ENRICH_IN_FLIGHT.add(key)
+
+    async def _run() -> None:
+        try:
+            await enrich_single_book(udb, int(book_id))
+        except Exception as exc:
+            logger.debug("Background enrichment failed for book %s: %s", book_id, exc)
+        finally:
+            _ENRICH_IN_FLIGHT.discard(key)
+
+    loop.create_task(_run())
+    return True
+
+
+def _schedule_missing_blurbs_for_db(udb: Database, *, limit: int = 25) -> None:
+    """Schedule background blurb enrichment for newly imported books missing descriptions."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def _run() -> None:
+        try:
+            await enrich_missing_blurbs_for_db(
+                udb, max_books=limit, reset_missing_once=False
+            )
+        except Exception as exc:
+            logger.debug("Background blurb backfill failed: %s", exc)
+
+    loop.create_task(_run())
+
+
+async def _startup_blurb_backfill_loop(
+    db_provider: Callable[[], list[Database]],
+) -> None:
+    """Gentle startup backfill that heals TBR & library books missing blurbs."""
+    try:
+        await asyncio.sleep(5.0)
+        dbs = db_provider()
+        # Pass 1: heal Currently Reading & TBR across every reader first so active shelves are instant
+        for user_db in dbs:
+            try:
+                res = await enrich_missing_blurbs_for_db(
+                    user_db,
+                    max_books=40,
+                    reset_missing_once=True,
+                    shelves=("currently-reading", "to-read"),
+                )
+                if res["checked"] > 0:
+                    logger.info(
+                        "Startup TBR blurb backfill (%s): checked=%s enriched=%s remaining=%s",
+                        user_db.db_path.name,
+                        res["checked"],
+                        res["enriched"],
+                        res["remaining"],
+                    )
+            except Exception as exc:
+                logger.warning("Startup TBR blurb backfill failed: %s", exc)
+
+        # Pass 2: gently backfill remaining shelves
+        for user_db in dbs:
+            try:
+                res = await enrich_missing_blurbs_for_db(
+                    user_db,
+                    max_books=60,
+                    reset_missing_once=True,
+                )
+                if res["checked"] > 0:
+                    logger.info(
+                        "Startup library blurb backfill (%s): checked=%s enriched=%s remaining=%s",
+                        user_db.db_path.name,
+                        res["checked"],
+                        res["enriched"],
+                        res["remaining"],
+                    )
+            except Exception as exc:
+                logger.warning("Startup library blurb backfill failed: %s", exc)
+    except asyncio.CancelledError:
+        return
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     central = _central_db()
@@ -380,15 +534,17 @@ async def _lifespan(_app: FastAPI):
     pool_task: asyncio.Task[Any] | None = None
     radar_task: asyncio.Task[Any] | None = None
     watchlist_task: asyncio.Task[Any] | None = None
+    blurb_task: asyncio.Task[Any] | None = None
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         db_provider = lambda: [udb for _, udb in list_all_user_dbs(_central_db())]
         pool_task = asyncio.create_task(swipe_pool_scheduler_loop(db_provider))
         radar_task = asyncio.create_task(release_radar_scheduler_loop(db_provider))
         watchlist_task = asyncio.create_task(watchlist_scheduler_loop(db_provider))
+        blurb_task = asyncio.create_task(_startup_blurb_backfill_loop(db_provider))
     try:
         yield
     finally:
-        for task in (pool_task, radar_task, watchlist_task):
+        for task in (pool_task, radar_task, watchlist_task, blurb_task):
             if task is not None and not task.done():
                 task.cancel()
                 try:
@@ -800,9 +956,12 @@ async def add_book(payload: BookCreate) -> dict[str, Any]:
             data["series_name"] = parsed_name
             if data.get("series_position") is None:
                 data["series_position"] = parsed_pos
+    _hydrate_book_data_from_local_caches(udb, data)
     book, _ = udb.upsert_book(data)
     udb.reconcile_release_alerts_with_library()
     _sync_book_to_catalog_safe(udb, book)
+    if not (book.get("description") or "").strip():
+        _schedule_book_enrichment(udb, int(book["id"]))
     return book
 
 
@@ -851,20 +1010,22 @@ async def add_release_alert_to_tbr(alert_id: int) -> dict[str, Any]:
     alert = udb.get_release_alert(alert_id)
     if not alert:
         raise HTTPException(status_code=404, detail="Release alert not found")
-    book, _ = udb.upsert_book(
-        {
-            "title": alert["title"],
-            "author": normalize_author(alert["author"]) if alert.get("author") else "",
-            "isbn": alert.get("isbn") or "",
-            "cover_url": alert.get("cover_url") or "",
-            "published_year": alert.get("published_year"),
-            "series_name": alert.get("series_name") or "",
-            "series_position": alert.get("series_position"),
-            "shelf": "to-read",
-            "source_origin": "release_radar",
-        }
-    )
+    alert_book_data: dict[str, Any] = {
+        "title": alert["title"],
+        "author": normalize_author(alert["author"]) if alert.get("author") else "",
+        "isbn": alert.get("isbn") or "",
+        "cover_url": alert.get("cover_url") or "",
+        "published_year": alert.get("published_year"),
+        "series_name": alert.get("series_name") or "",
+        "series_position": alert.get("series_position"),
+        "shelf": "to-read",
+        "source_origin": "release_radar",
+    }
+    _hydrate_book_data_from_local_caches(udb, alert_book_data)
+    book, _ = udb.upsert_book(alert_book_data)
     _sync_book_to_catalog_safe(udb, book)
+    if not (book.get("description") or "").strip():
+        _schedule_book_enrichment(udb, int(book["id"]))
     updated = udb.update_release_alert_status(alert_id, "added")
     return {"book": book, "alert": updated}
 
@@ -1589,6 +1750,16 @@ async def enrich_books(
     return await enrich_library_books(_user_db(), limit=limit, retry=retry)
 
 
+@app.post("/api/books/{book_id}/enrich", response_model=BookOut)
+async def enrich_single_library_book(book_id: int) -> dict[str, Any]:
+    """On-demand metadata & blurb lookup for one library book."""
+    udb = _user_db()
+    updated, _ = await enrich_single_book(udb, book_id, force=True)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return updated
+
+
 @app.post("/api/books/detect-series")
 async def detect_series(
     limit: int = Query(default=25, ge=1, le=50),
@@ -1862,6 +2033,7 @@ async def import_uploaded_epubs(
     if result.imported or result.linked:
         schedule_unrefined_epub_word_analyses(udb)
         _sync_library_to_catalog_safe(udb)
+        _schedule_missing_blurbs_for_db(udb, limit=25)
     return result
 
 
@@ -1875,6 +2047,7 @@ async def import_epubs_from_folder(
     if result.imported or result.linked:
         schedule_unrefined_epub_word_analyses(udb)
         _sync_library_to_catalog_safe(udb)
+        _schedule_missing_blurbs_for_db(udb, limit=25)
     return result
 
 
@@ -2191,13 +2364,23 @@ async def swipe_super_fetch(
             shared_bytes = shared_path.read_bytes()
             shared_val = validate_epub(shared_bytes, strict=False)
             if shared_val.valid:
-                shared_lang_ok, _, _ = epub_matches_language(
-                    shared_val, shared_bytes, effective_epub_language(udb)
-                )
-                if shared_lang_ok:
-                    shared_quality_dict = (
-                        await asyncio.to_thread(analyze_epub_formatting, shared_bytes)
-                    ).to_dict()
+                req_title = str(book.get("title") or payload.title).strip()
+                req_author = str(book.get("author") or payload.author).strip()
+                if req_title and not passes_strict_match(
+                    req_title,
+                    req_author,
+                    shared_val.title or req_title,
+                    shared_val.creator or "",
+                ):
+                    shared_lang_ok = False
+                else:
+                    shared_lang_ok, _, _ = epub_matches_language(
+                        shared_val, shared_bytes, effective_epub_language(udb)
+                    )
+                    if shared_lang_ok:
+                        shared_quality_dict = (
+                            await asyncio.to_thread(analyze_epub_formatting, shared_bytes)
+                        ).to_dict()
         except OSError:
             shared_lang_ok = False
         if shared_lang_ok:
@@ -2317,12 +2500,12 @@ async def swipe_super_fetch(
                 if not lang_ok:
                     continue
                 cand_title = validation.title or opt.details or title
-                cand_author = validation.creator or ""
-                if match_score(title, author, cand_title, cand_author) < 0.65:
+                cand_author = validation.creator or _details_author(opt.details)
+                if not passes_strict_match(title, author, cand_title, cand_author):
                     continue
-                if validation.title and match_score(
-                    title, author, validation.title, validation.creator
-                ) < 0.65:
+                if validation.title and not passes_strict_match(
+                    title, author, validation.title, cand_author
+                ):
                     continue
 
                 quality = await asyncio.to_thread(analyze_epub_formatting, epub_bytes)
@@ -2411,6 +2594,17 @@ async def lookup_sources(
     return [o.model_dump() for o in options]
 
 
+def _details_author(details: str) -> str:
+    """Extract author from formatted source descriptions like 'Title — Author [2022, epub]'."""
+    raw = (details or "").strip()
+    if " — " not in raw:
+        return ""
+    after = raw.split(" — ", 1)[1].strip()
+    if "[" in after:
+        after = after.split("[", 1)[0].strip()
+    return after
+
+
 def _candidate_key(source_id: str, opt: Any) -> str:
     """Stable, opaque key identifying one downloadable candidate.
 
@@ -2437,6 +2631,7 @@ async def fetch_epub(
     series_position: float | None = Query(default=None),
     series_id: int | None = Query(default=None),
     cover_url: str = Query(default="", description="Cover to use if a new catalog record is created"),
+    description: str = Query(default="", description="Blurb to use if a new catalog record is created"),
     published_year: int | None = Query(default=None),
     page_count: int | None = Query(default=None),
     exclude: list[str] = Query(
@@ -2533,6 +2728,8 @@ async def fetch_epub(
                     series_position=series_position,
                     series_id=series_id,
                     cover_url=cover_url,
+                    description=description,
+                    epub_description=clean_blurb(validation.description),
                     published_year=published_year,
                     page_count=page_count,
                 )
@@ -2545,6 +2742,9 @@ async def fetch_epub(
                     fallback_filename=filename or safe_name,
                     quality_report=quality.to_dict(),
                 )
+                refreshed_saved = udb.get_book(int(saved_info["book_id"]))
+                if refreshed_saved and not (refreshed_saved.get("description") or "").strip():
+                    _schedule_book_enrichment(udb, int(saved_info["book_id"]))
             except Exception as exc:
                 save_error = str(exc)
                 tried.append(
@@ -2671,12 +2871,14 @@ async def fetch_epub(
                     score = 1.0 if matched else 0.0
                 else:
                     cand_title = validation.title or opt.details or title
-                    cand_author = validation.creator or ""
+                    cand_author = validation.creator or _details_author(opt.details)
                     score = match_score(title, author, cand_title, cand_author)
-                    matched = score >= 0.65
+                    matched = passes_strict_match(title, author, cand_title, cand_author)
                     # If metadata was present and clearly a different book,
                     # do not let a plausible search label override it.
-                    if validation.title and match_score(title, author, validation.title, validation.creator) < 0.65:
+                    if validation.title and not passes_strict_match(
+                        title, author, validation.title, cand_author
+                    ):
                         matched = False
                 if not matched:
                     tried.append(
@@ -2827,6 +3029,16 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
         if source.source_id != "local_folder":
             validation = validate_epub(epub_bytes, strict=False)
             if validation.valid:
+                if req.title.strip():
+                    cand_title = validation.title or req.title
+                    cand_author = validation.creator or ""
+                    if not passes_strict_match(req.title, req.author, cand_title, cand_author):
+                        got = f'"{validation.title or "unknown"}"'
+                        if validation.creator:
+                            got += f" by {validation.creator}"
+                        raise ValueError(
+                            f"Downloaded EPUB does not match the requested book (got {got})."
+                        )
                 expected_lang = effective_epub_language(udb, source.source_id)
                 lang_ok, _, lang_reason = epub_matches_language(
                     validation, epub_bytes, expected_lang
@@ -3031,7 +3243,10 @@ async def add_shared_epub_to_library(
         )
     udb.set_book_epub(int(book["id"]), rel_path)
     _sync_book_to_catalog_safe(udb, book)
-    return udb.get_book(int(book["id"])) or book
+    final_book = udb.get_book(int(book["id"])) or book
+    if not (final_book.get("description") or "").strip():
+        _schedule_book_enrichment(udb, int(final_book["id"]))
+    return final_book
 
 
 @app.post("/api/shared-epubs/{shared_id}/send-to-kindle")

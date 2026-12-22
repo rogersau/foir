@@ -158,6 +158,11 @@
   font-weight: 500;
 }
 
+.unverified-tag {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
 /* Recommendation reason as a pull-quote in the margin */
 .rec-reason {
   position: relative;
@@ -233,6 +238,26 @@
   margin: 0.4rem 0 0;
   line-height: 1.55;
   white-space: pre-line;
+}
+
+.shelf-blurb-fetch-btn {
+  font-size: 0.86rem;
+  font-style: italic;
+  color: var(--ink-muted);
+  padding: 0;
+  text-align: left;
+}
+
+.shelf-blurb-fetch-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.bd-blurb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
 }
 
 .catalog-item-main {

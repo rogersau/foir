@@ -51,7 +51,7 @@ from app.services.epub_quality import (
 )
 from app.services.epub_validation import validate_epub
 from app.services.epub_words import generate_initial_word_stats_sync
-from app.services.matching import match_score
+from app.services.matching import match_score, passes_strict_match
 from app.services.metadata import verify_and_enrich_book
 from app.services.series import build_series_overview
 from app.services.users import get_user_db, list_all_user_dbs
@@ -1099,9 +1099,9 @@ async def regrab_english_for_removed_title(
                 cand_title = validation.title or opt.details or title
                 cand_author = validation.creator or ""
                 score = match_score(title, author, cand_title, cand_author)
-                if score < 0.65 or (
+                if not passes_strict_match(title, author, cand_title, cand_author) or (
                     validation.title
-                    and match_score(title, author, validation.title, validation.creator) < 0.65
+                    and not passes_strict_match(title, author, validation.title, validation.creator)
                 ):
                     tried.append(
                         {

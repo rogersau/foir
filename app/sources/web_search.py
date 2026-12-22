@@ -16,7 +16,7 @@ import httpx
 from app.db import Database, get_effective_setting
 from app.models import SourceOption
 from app.services.epub_language import effective_epub_language, has_foreign_edition_marker
-from app.services.matching import match_score
+from app.services.matching import match_score, text_score
 from app.sources.base import BookQuery, BookSource
 from app.sources.mirror import _filename_from_response, _looks_like_epub, parse_links
 
@@ -76,7 +76,13 @@ class WebSearchSource(BookSource):
             candidate = text or re.sub(r"[^\w\s]", " ", urlparse(path).path.rsplit("/", 1)[-1])
             if lang_filter and has_foreign_edition_marker(candidate, lang_filter):
                 continue
-            score = match_score(query.title, query.author, candidate, "") if query.title else 0.9
+            if query.title:
+                score = match_score(query.title, query.author, candidate, "")
+                if query.author.strip():
+                    combined_q = f"{query.title} {query.author}".strip()
+                    score = max(score, text_score(combined_q, candidate))
+            else:
+                score = 0.9
             if score >= 0.4:
                 scored.append((score, full, candidate))
         scored.sort(key=lambda x: x[0], reverse=True)

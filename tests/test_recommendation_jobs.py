@@ -485,3 +485,153 @@ def test_mood_prompt_prioritizes_search_skips_generic_hardcover_and_filters_auth
     assert [r.title for r in resp.recommendations] == ["Give Me More"]
 
 
+def test_call_gemini_enables_google_search_and_retries_without_tools_on_400(
+    tmp_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_db.set_settings_overrides(
+        {
+            "gemini_api_key": "fake-key",
+            "gemini_model": "gemini-4-helium",
+        }
+    )
+
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        seen_bodies.append(payload)
+        if "tools" in payload:
+            return httpx.Response(
+                400, json={"error": {"code": 400, "message": "google_search tool unsupported"}}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": '[{"title": "Give Me More", "author": "Sara Cate"}]'}]}}
+                ]
+            },
+        )
+
+    real_async_client = httpx.AsyncClient
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(rec_mod.httpx, "AsyncClient", mock_client)
+
+    text = asyncio.run(rec_mod._call_gemini(tmp_db, "sys", "user", enable_search=True))
+    assert "Give Me More" in text
+    assert len(seen_bodies) == 2
+    assert seen_bodies[0].get("tools") == [{"google_search": {}}]
+    assert "tools" not in seen_bodies[1]
+
+
+def test_recommendations_drop_unverified_hallucinations_and_backfill_from_overflow(
+    tmp_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_db.set_settings_overrides(
+        {
+            "llm_provider": "gemini",
+            "gemini_api_key": "test-key",
+            "hardcover_api_key": "hc-key",
+        }
+    )
+
+    async def fake_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+        return json.dumps(
+            [
+                {
+                    "title": "Triple Threat",
+                    "author": "K.B. Ritchie",
+                    "blurb": "Totally invented book.",
+                    "reason": "Hallucinated.",
+                    "matched_tropes": ["MMF"],
+                },
+                {
+                    "title": "Severance Package",
+                    "author": "Evelyn Page",
+                    "blurb": "Indie MMF office romance.",
+                    "reason": "Verified via Hardcover.",
+                    "matched_tropes": ["MMF"],
+                },
+                {
+                    "title": "Give Me More",
+                    "author": "Sara Cate",
+                    "blurb": "Overflow verified book.",
+                    "reason": "Backfilled from overflow.",
+                    "matched_tropes": ["MMF"],
+                },
+            ]
+        )
+
+    async def fake_verify(
+        client: httpx.AsyncClient, *, title: str, author: str = "", isbn: str = ""
+    ) -> dict[str, Any]:
+        if title == "Give Me More":
+            return {
+                "title": title,
+                "author": author,
+                "isbn": "9781736988992",
+                "published_year": 2022,
+                "page_count": 360,
+                "cover_url": "https://covers.example/give-me-more.jpg",
+                "description": "Verified catalog blurb.",
+                "genres": ["Romance"],
+                "verified": True,
+            }
+        # Standard catalogs miss both the hallucination and the indie book.
+        return {
+            "title": title,
+            "author": author,
+            "isbn": "",
+            "published_year": None,
+            "page_count": None,
+            "cover_url": "",
+            "description": "",
+            "genres": [],
+            "verified": False,
+        }
+
+    async def fake_hardcover(
+        db: Database, *, title: str, author: str = "", isbn: str = "", client: Any = None
+    ) -> dict[str, Any] | None:
+        if title == "Severance Package" and author == "Evelyn Page":
+            return {
+                "title": "Severance Package",
+                "author": "Evelyn Page",
+                "isbn": "",
+                "published_year": 2023,
+                "page_count": 210,
+                "cover_url": "https://covers.example/severance.jpg",
+                "description": "Real indie MMF office romance.",
+                "genres": ["Romance"],
+            }
+        return None
+
+    async def fake_sources(query: Any, client: httpx.AsyncClient, db: Database) -> list[SourceOption]:
+        return []
+
+    monkeypatch.setattr(rec_mod, "_call_llm", fake_llm)
+    monkeypatch.setattr(rec_mod, "verify_and_enrich_book", fake_verify)
+    monkeypatch.setattr(rec_mod, "lookup_hardcover_book", fake_hardcover)
+    monkeypatch.setattr(rec_mod, "find_all_options", fake_sources)
+
+    resp = asyncio.run(
+        rec_mod.get_recommendations(
+            tmp_db,
+            RecommendationRequest(
+                mood_prompt="MMF billionaire office desk scene",
+                count=2,
+            ),
+        )
+    )
+
+    assert [r.title for r in resp.recommendations] == ["Severance Package", "Give Me More"]
+    assert all(r.verified for r in resp.recommendations)
+    # Hallucinated book must never be cached into catalog_books.
+    assert tmp_db.get_catalog_book(title="Triple Threat", author="K.B. Ritchie") is None
+    assert tmp_db.get_catalog_book(title="Severance Package", author="Evelyn Page") is not None
+
+

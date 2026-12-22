@@ -32,6 +32,7 @@ from app.services.epub_language import (
     language_matches,
     normalize_language_code,
 )
+from app.services.matching import authors_match
 from app.sources.base import BookQuery, BookSource
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
@@ -53,6 +54,21 @@ def opds_base_urls(db: Database) -> list[str]:
 
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (text or "").lower())
+
+
+def _entry_authors(entry: ET.Element) -> str:
+    names: list[str] = []
+    for author_el in entry.findall("atom:author", ATOM_NS):
+        name = (author_el.findtext("atom:name", default="", namespaces=ATOM_NS) or "").strip()
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        for el in entry.iter():
+            if el.tag.rsplit("}", 1)[-1].lower() == "creator":
+                val = (el.text or "").strip()
+                if val and val not in names:
+                    names.append(val)
+    return ", ".join(names)
 
 
 def _entry_languages(entry: ET.Element) -> list[str]:
@@ -226,6 +242,10 @@ class OPDSSource(BookSource):
                 norm_entry = _norm(entry_title)
                 if norm_target and norm_target not in norm_entry and norm_entry not in norm_target:
                     continue
+                if query.author.strip():
+                    entry_author = _entry_authors(entry)
+                    if entry_author and not authors_match(query.author, entry_author):
+                        continue
 
                 full_url = _epub_href(entry, page_url)
                 if not full_url:

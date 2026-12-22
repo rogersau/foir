@@ -759,6 +759,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/{book_id}/enrich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enrich Single Library Book
+         * @description On-demand metadata & blurb lookup for one library book.
+         */
+        post: operations["enrich_single_library_book_api_books__book_id__enrich_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/{book_id}/epub": {
         parameters: {
             query?: never;
@@ -7810,6 +7830,37 @@ export interface operations {
             };
         };
     };
+    enrich_single_library_book_api_books__book_id__enrich_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_book_epub_api_books__book_id__epub_get: {
         parameters: {
             query?: never;
@@ -8842,6 +8893,8 @@ export interface operations {
                 series_id?: number | null;
                 /** @description Cover to use if a new catalog record is created */
                 cover_url?: string;
+                /** @description Blurb to use if a new catalog record is created */
+                description?: string;
                 published_year?: number | null;
                 page_count?: number | null;
                 /** @description Candidate keys to skip (values of X-FOIR-Candidate); repeat to skip several. Used to fetch the next candidate on 'try another'. */

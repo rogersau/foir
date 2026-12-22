@@ -633,11 +633,13 @@ export async function addMissingSeriesBookToTbr(
 ): Promise<Book | null> {
   const publishedYear = "published_year" in book ? (book.published_year ?? null) : null;
   const pageCount = "page_count" in book ? (book.page_count ?? null) : null;
+  const description = "description" in book ? (book.description || "") : "";
 
   const payload: BookCreate = {
     title: book.title,
     author: book.author || "",
     cover_url: book.cover_url || "",
+    description,
     published_year: publishedYear,
     page_count: pageCount,
     shelf: "to-read",

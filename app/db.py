@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.config import settings
+from app.services.matching import authors_match
 
 
 def normalize_key(title: str, author: str = "") -> str:
@@ -1129,12 +1130,15 @@ class Database:
             if row:
                 return self._row_to_book(row)
             if title.strip():
-                row = conn.execute(
-                    "SELECT * FROM books WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1",
+                rows = conn.execute(
+                    "SELECT * FROM books WHERE LOWER(TRIM(title)) = LOWER(TRIM(?))",
                     (title,),
-                ).fetchone()
-                if row:
-                    return self._row_to_book(row)
+                ).fetchall()
+                want_author = (author or "").strip()
+                for row in rows:
+                    row_author = (row["author"] or "").strip()
+                    if not want_author or not row_author or authors_match(want_author, row_author):
+                        return self._row_to_book(row)
         return None
 
     def find_book_by_isbn(self, isbn: str) -> dict[str, Any] | None:
@@ -1708,19 +1712,64 @@ class Database:
     def list_books_needing_enrichment(
         self, limit: int = 20, include_attempted: bool = False
     ) -> tuple[list[dict[str, Any]], int]:
-        """Return (books missing cover/genres/pages up to limit, total needing enrichment)."""
+        """Return (books missing cover/description/genres/pages up to limit, total needing enrichment)."""
         missing = (
-            "(cover_url = '' OR page_count IS NULL "
+            "(cover_url = '' OR description = '' OR page_count IS NULL "
             "OR genres_json = '[]' OR genres_json = '')"
         )
         where = f"WHERE {missing}" if include_attempted else f"WHERE {missing} AND enrichment_attempted_at = ''"
         with self.connect() as conn:
             total = conn.execute(f"SELECT COUNT(*) FROM books {where}").fetchone()[0]
             rows = conn.execute(
-                f"SELECT * FROM books {where} ORDER BY id ASC LIMIT ?",
+                f"""
+                SELECT * FROM books {where}
+                ORDER BY
+                    CASE shelf
+                        WHEN 'currently-reading' THEN 0
+                        WHEN 'to-read' THEN 1
+                        ELSE 2
+                    END,
+                    id ASC
+                LIMIT ?
+                """,
                 (limit,),
             ).fetchall()
             return [self._row_to_book(r) for r in rows], total
+
+    def list_books_missing_description(
+        self,
+        limit: int = 20,
+        *,
+        include_attempted: bool = False,
+        shelves: tuple[str, ...] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return books with an empty blurb, prioritizing currently-reading and TBR shelves."""
+        clauses = ["TRIM(description) = ''"]
+        params: list[Any] = []
+        if not include_attempted:
+            clauses.append("enrichment_attempted_at = ''")
+        if shelves:
+            placeholders = ",".join("?" for _ in shelves)
+            clauses.append(f"shelf IN ({placeholders})")
+            params.extend(shelves)
+        where = "WHERE " + " AND ".join(clauses)
+        params.append(limit)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM books {where}
+                ORDER BY
+                    CASE shelf
+                        WHEN 'currently-reading' THEN 0
+                        WHEN 'to-read' THEN 1
+                        ELSE 2
+                    END,
+                    id DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+            return [self._row_to_book(r) for r in rows]
 
     def mark_book_enrichment_attempted(self, book_id: int) -> None:
         """Record that metadata enrichment was attempted for a book so it is not re-checked."""
@@ -1738,6 +1787,15 @@ class Database:
             )
             return cur.rowcount
 
+    def reset_enrichment_attempts_for_missing_descriptions(self) -> int:
+        """Clear enrichment_attempted_at only on books still missing a blurb."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE books SET enrichment_attempted_at = '' "
+                "WHERE TRIM(description) = '' AND enrichment_attempted_at != ''"
+            )
+            return cur.rowcount
+
     def apply_book_enrichment(self, book_id: int, meta: dict[str, Any]) -> dict[str, Any] | None:
         """Fill missing cover, pages, year, description, isbn, and merge genres on a book."""
         existing = self.get_book(book_id)
@@ -1746,6 +1804,8 @@ class Database:
         merged_genres = sorted(
             set(existing["genres"] or []) | set(meta.get("genres") or [])
         )[:8]
+        existing_desc = (existing.get("description") or "").strip()
+        incoming_desc = (meta.get("description") or "").strip()
         now = _now_iso()
         with self.connect() as conn:
             conn.execute(
@@ -1764,7 +1824,7 @@ class Database:
                 (
                     existing["isbn"] or meta.get("isbn") or "",
                     existing["cover_url"] or meta.get("cover_url") or "",
-                    existing["description"] or meta.get("description") or "",
+                    existing_desc or incoming_desc,
                     existing["published_year"] or meta.get("published_year"),
                     existing["page_count"] or meta.get("page_count"),
                     json.dumps(merged_genres),
@@ -2397,13 +2457,18 @@ class Database:
                 if row:
                     return self._row_to_shared_epub(row)
                 wanted_title = _normalized_title(title)
+                want_author = (author or "").strip()
                 if wanted_title:
                     rows = conn.execute(
                         "SELECT * FROM shared_epubs WHERE title != ''"
                     ).fetchall()
                     for row in rows:
-                        if _normalized_title(row["title"]) == wanted_title:
-                            return self._row_to_shared_epub(row)
+                        if _normalized_title(row["title"]) != wanted_title:
+                            continue
+                        row_author = (row["author"] or "").strip()
+                        if want_author and row_author and not authors_match(want_author, row_author):
+                            continue
+                        return self._row_to_shared_epub(row)
         return None
 
     def delete_shared_epub_by_path(self, rel_path: str) -> bool:

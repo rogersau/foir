@@ -133,8 +133,19 @@ function RecSubmeta({ book }: { book: Recommendation }) {
     bits.push(`★ ${extras.rating}`);
   }
 
-  if (!book.verified && book.enriching) {
-    bits.push(<span>Verifying…</span>);
+  if (!book.verified) {
+    bits.push(
+      book.enriching ? (
+        <span>Verifying…</span>
+      ) : (
+        <span
+          class="unverified-tag"
+          title="Could not confirm this title and author in book catalogs — double-check before downloading."
+        >
+          Unverified title
+        </span>
+      ),
+    );
   }
 
   if (bits.length === 0) return null;

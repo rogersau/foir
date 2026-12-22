@@ -537,6 +537,10 @@ export const apiClient = {
       );
     },
 
+    enrichOne(bookId: number): Promise<Book> {
+      return api<Book>(`${bookPath(bookId)}/enrich`, { method: "POST" });
+    },
+
     detectSeries(limit = 25, retry = false): Promise<DetectSeriesResult> {
       return api<DetectSeriesResult>(
         `/api/books/detect-series${buildQuery({

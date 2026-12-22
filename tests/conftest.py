@@ -18,3 +18,4 @@ def _hermetic_test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "device_auth_enabled", False)
     monkeypatch.setattr(settings, "public_url", "")
     monkeypatch.setattr(settings, "libgen_enabled", False)
+    monkeypatch.setattr(settings, "llm_provider", "none")

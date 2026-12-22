@@ -40,6 +40,7 @@ import type {
 import BookCover, { cachedCoverUrl, cleanAuthorDisplay } from "../components/BookCover";
 import BuddyReadsPanel from "../components/BuddyReadsPanel";
 import EpubGrabPanel from "../components/EpubGrabPanel";
+import FormattedBlurb from "../components/FormattedBlurb";
 import SharedLibraryPanel from "../components/SharedLibraryPanel";
 import WatchlistPanel from "../components/WatchlistPanel";
 import { offlineCachedBookIds, openEpubReader } from "../state/reader";
@@ -296,6 +297,9 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
   const [coverBusy, setCoverBusy] = useState(false);
   const [revertBusy, setRevertBusy] = useState(false);
   const [seriesSaving, setSeriesSaving] = useState(false);
+  const [blurbFetching, setBlurbFetching] = useState(false);
+  const [blurbAutoOpen, setBlurbAutoOpen] = useState(false);
+  const [blurbNotFound, setBlurbNotFound] = useState(false);
 
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -521,6 +525,26 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
       showToast(errorMessage(err, "Could not revert cover."), true);
     } finally {
       setRevertBusy(false);
+    }
+  };
+
+  const handleFetchBlurb = async (): Promise<void> => {
+    if (blurbFetching) return;
+    setBlurbFetching(true);
+    setBlurbNotFound(false);
+    try {
+      const updated = await apiClient.books.enrichOne(book.id);
+      updateBookInState(updated);
+      if ((updated.description || "").trim()) {
+        setBlurbAutoOpen(true);
+      } else {
+        setBlurbNotFound(true);
+        showToast("Couldn't find a blurb for this edition yet.");
+      }
+    } catch (err) {
+      showToast(errorMessage(err, "Couldn't fetch a blurb right now."), true);
+    } finally {
+      setBlurbFetching(false);
     }
   };
 
@@ -1065,19 +1089,34 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
         </div>
       ) : null}
 
-      {book.description || metaBits ? (
-        <div class="shelf-card-meta-row">
-          {book.description ? (
-            <details class="shelf-blurb">
-              <summary>Blurb</summary>
-              <p>{book.description}</p>
-            </details>
-          ) : (
-            <span />
-          )}
-          {metaBits ? <span class="shelf-meta-mono">{metaBits}</span> : null}
-        </div>
-      ) : null}
+      <div class="shelf-card-meta-row">
+        {book.description ? (
+          <details
+            class="shelf-blurb"
+            open={blurbAutoOpen}
+            onToggle={(event) => setBlurbAutoOpen(event.currentTarget.open)}
+          >
+            <summary>Blurb</summary>
+            <p>
+              <FormattedBlurb text={book.description} />
+            </p>
+          </details>
+        ) : (
+          <button
+            type="button"
+            class="link-btn shelf-blurb-fetch-btn"
+            disabled={blurbFetching}
+            onClick={() => void handleFetchBlurb()}
+          >
+            {blurbFetching
+              ? "Finding blurb…"
+              : blurbNotFound
+                ? "↻ Retry blurb"
+                : "› Fetch blurb"}
+          </button>
+        )}
+        {metaBits ? <span class="shelf-meta-mono">{metaBits}</span> : null}
+      </div>
 
       <div class="shelf-card-footer">
         {book.has_epub ? (
@@ -1979,7 +2018,7 @@ export function ShelvesView() {
   const [illustrateLabel, setIllustrateLabel] = useState("✦ Illustrate Series");
   const [enrichBusy, setEnrichBusy] = useState(false);
   const [enrichRunning, setEnrichRunning] = useState(false);
-  const [enrichLabel, setEnrichLabel] = useState("✦ Enrich Covers & Genres");
+  const [enrichLabel, setEnrichLabel] = useState("✦ Enrich Blurbs & Covers");
   const [qualityScanBusy, setQualityScanBusy] = useState(false);
   const [qualityScanLabel, setQualityScanLabel] = useState("✓ Check EPUB Formatting");
 
@@ -2175,7 +2214,7 @@ export function ShelvesView() {
     setEnrichRunning(true);
     setEnrichBusy(false);
     setEnrichLabel("■ Stop Enriching");
-    setBannerText("Fetching covers, page counts, and genres...");
+    setBannerText("Fetching blurbs, covers, page counts, and genres...");
 
     let totalChecked = 0;
     let totalEnriched = 0;
@@ -2207,10 +2246,10 @@ export function ShelvesView() {
 
       const doneMessage =
         totalChecked === 0
-          ? "Every book on your shelves has already been checked for covers, page counts, and genres!"
+          ? "Every book on your shelves has already been checked for blurbs, covers, page counts, and genres!"
           : enrichStopRef.current && lastRemaining > 0
             ? `Paused after checking ${totalChecked} books (${totalEnriched} enriched). ${lastRemaining} remaining — click again to resume.`
-            : `Done! Enriched ${totalEnriched} of ${totalChecked} checked books with covers, pages, and genres.`;
+            : `Done! Enriched ${totalEnriched} of ${totalChecked} checked books with blurbs, covers, pages, and genres.`;
       setBannerText(doneMessage);
       showToast(doneMessage);
       void loadShelves();
@@ -2226,7 +2265,7 @@ export function ShelvesView() {
       enrichStopRef.current = false;
       setEnrichRunning(false);
       setEnrichBusy(false);
-      setEnrichLabel("✦ Enrich Covers & Genres");
+      setEnrichLabel("✦ Enrich Blurbs & Covers");
     }
   };
 
@@ -2466,7 +2505,7 @@ export function ShelvesView() {
                   role="menuitem"
                   class="organize-menu-item"
                   id="enrich-library-btn"
-                  title="Fetch missing covers, page counts, and genres"
+                  title="Fetch missing blurbs, covers, page counts, and genres"
                   disabled={enrichBusy}
                   onClick={() => {
                     setOrganizeOpen(false);
@@ -2475,7 +2514,7 @@ export function ShelvesView() {
                 >
                   <span class="organize-menu-title">{enrichLabel}</span>
                   <span class="organize-menu-desc">
-                    Fill in missing covers, pages, and genres
+                    Fill in missing blurbs, covers, pages, and genres
                   </span>
                 </button>
                 <button

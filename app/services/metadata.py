@@ -6,7 +6,9 @@ import asyncio
 import difflib
 import html
 import json
+import os
 import re
+import time
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any
@@ -288,6 +290,15 @@ def _extract_year(raw: Any) -> int | None:
 
 def _clean_isbn(raw: str) -> str:
     return re.sub(r"[^0-9Xx]", "", raw or "")
+
+
+def _primary_author(author: str) -> str:
+    """Return the first author name from multi-author strings like 'A & B' or 'A, B, C'."""
+    raw = (author or "").strip()
+    if not raw:
+        return ""
+    parts = re.split(r"\s*(?:,|;|&|\band\b|/)\s*", raw, maxsplit=1, flags=re.IGNORECASE)
+    return (parts[0] if parts else raw).strip()
 
 
 def _canonical_title(text: str) -> str:
@@ -619,16 +630,257 @@ async def lookup_open_library(
         return None
 
 
+# Polite pacing & backoff for Goodreads HTML pages so bulk enrichment never triggers WAF 202 bursts
+_GOODREADS_PAGE_MIN_INTERVAL_SEC = 0.85
+_GOODREADS_BACKOFF_SEC = 90.0
+_goodreads_last_page_ts: float = 0.0
+_goodreads_cooldown_until: float = 0.0
+_goodreads_page_lock: asyncio.Lock | None = None
+_goodreads_page_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _get_goodreads_page_lock() -> asyncio.Lock:
+    global _goodreads_page_lock, _goodreads_page_lock_loop
+    loop = asyncio.get_running_loop()
+    if _goodreads_page_lock is None or _goodreads_page_lock_loop is not loop:
+        _goodreads_page_lock = asyncio.Lock()
+        _goodreads_page_lock_loop = loop
+    return _goodreads_page_lock
+
+
+def _strip_audio_edition_suffix(title: str) -> str:
+    return re.sub(
+        r"\s*\(\s*(?:unabridged|abridged)\s*\)\s*$",
+        "",
+        (title or "").strip(),
+        flags=re.IGNORECASE,
+    ).strip()
+
+
+async def lookup_apple_books(
+    client: httpx.AsyncClient,
+    title: str = "",
+    author: str = "",
+    isbn: str = "",
+) -> dict[str, Any] | None:
+    """Query Apple Books (iTunes Search API) for clean publisher blurbs, covers, and genres.
+
+    Tries ebooks first, then audiobooks (Kindle Unlimited exclusives are often
+    available as Apple Audiobooks with the exact same publisher blurb).
+    """
+    clean_title = (title or "").strip()
+    clean_author = (author or "").strip()
+    cleaned_isbn = _clean_isbn(isbn)
+    if not clean_title and not cleaned_isbn:
+        return None
+
+    primary_author = _primary_author(clean_author)
+    term = (
+        f"{clean_title} {primary_author}".strip()
+        if clean_title
+        else cleaned_isbn
+    )
+
+    async def _search_media(media: str) -> dict[str, Any] | None:
+        try:
+            resp = await client.get(
+                "https://itunes.apple.com/search",
+                params={
+                    "term": term,
+                    "media": media,
+                    "country": "US",
+                    "limit": 6,
+                },
+                headers={"User-Agent": USER_AGENT},
+                timeout=7.0,
+            )
+            if resp.status_code != 200:
+                return None
+            items = resp.json().get("results") or []
+            if not isinstance(items, list) or not items:
+                return None
+
+            matching: list[dict[str, Any]] = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                raw_title = str(
+                    item.get("trackName") or item.get("collectionName") or ""
+                ).strip()
+                cand_title = (
+                    _strip_audio_edition_suffix(raw_title)
+                    if media == "audiobook"
+                    else raw_title
+                )
+                cand_author = str(item.get("artistName") or "").strip()
+                if not cand_title:
+                    continue
+                if _is_same_work(
+                    clean_title,
+                    clean_author,
+                    cand_title,
+                    cand_author,
+                    requested_isbn=cleaned_isbn,
+                ):
+                    matching.append(item)
+
+            if not matching:
+                return None
+
+            def _item_desc(it: dict[str, Any]) -> str:
+                desc = clean_blurb(it.get("description") or "")
+                # Skip Apple digital-narration boilerplate blurbs that lack a real synopsis
+                if desc.lower().startswith("this is an apple books audiobook narrated"):
+                    return ""
+                return desc
+
+            chosen = next((it for it in matching if _item_desc(it)), matching[0])
+            desc = _item_desc(chosen)
+            raw_title = str(
+                chosen.get("trackName") or chosen.get("collectionName") or clean_title
+            ).strip()
+            found_title = (
+                _strip_audio_edition_suffix(raw_title)
+                if media == "audiobook"
+                else raw_title
+            )
+            cover = str(
+                chosen.get("artworkUrl100") or chosen.get("artworkUrl60") or ""
+            ).strip()
+            if cover:
+                cover = re.sub(r"/\d+x\d+bb\.", "/600x600bb.", cover)
+            raw_genres = chosen.get("genres") or (
+                [chosen["primaryGenreName"]] if chosen.get("primaryGenreName") else []
+            )
+            return {
+                "title": found_title or clean_title,
+                "author": str(chosen.get("artistName") or "").strip() or clean_author,
+                "isbn": cleaned_isbn,
+                "published_year": _extract_year(chosen.get("releaseDate")),
+                "page_count": None,
+                "cover_url": cover if media == "ebook" else "",
+                "description": desc,
+                "genres": clean_genres([str(g) for g in raw_genres if g], limit=5),
+                "verified": True,
+            }
+        except Exception:
+            return None
+
+    ebook_hit = await _search_media("ebook")
+    if ebook_hit and ebook_hit.get("description"):
+        return ebook_hit
+    audio_hit = await _search_media("audiobook")
+    if audio_hit and audio_hit.get("description"):
+        if ebook_hit:
+            if not audio_hit.get("cover_url") and ebook_hit.get("cover_url"):
+                audio_hit["cover_url"] = ebook_hit["cover_url"]
+            if ebook_hit.get("genres"):
+                audio_hit["genres"] = clean_genres(
+                    list(ebook_hit["genres"]) + list(audio_hit.get("genres") or []),
+                    limit=5,
+                )
+        return audio_hit
+    return ebook_hit or audio_hit
+
+
+async def lookup_goodreads(
+    client: httpx.AsyncClient,
+    title: str = "",
+    author: str = "",
+    isbn: str = "",
+    timeout: float = 6.0,
+) -> dict[str, Any] | None:
+    """Lookup a single verified book (with blurb, pages, genres) on Goodreads."""
+    cleaned_isbn = _clean_isbn(isbn)
+    clean_title = (title or "").strip()
+    clean_author = (author or "").strip()
+    if not cleaned_isbn and not clean_title:
+        return None
+
+    primary_author = _primary_author(clean_author)
+
+    async def _find_match(query_str: str, *, as_isbn: str = "") -> dict[str, Any] | None:
+        hits = await _search_goodreads_catalog(
+            client, query_str, isbn_query=as_isbn, limit=6
+        )
+        matching = [
+            h
+            for h in hits
+            if _is_same_work(
+                clean_title,
+                clean_author,
+                h.get("title") or "",
+                h.get("author") or "",
+                requested_isbn=cleaned_isbn,
+                found_isbns=[h["isbn"]] if h.get("isbn") else (),
+            )
+        ]
+        if not matching:
+            return None
+        return next((m for m in matching if m.get("_goodreads_url")), matching[0])
+
+    chosen: dict[str, Any] | None = None
+    if cleaned_isbn:
+        chosen = await _find_match(cleaned_isbn, as_isbn=cleaned_isbn)
+    if chosen is None and clean_title:
+        q = f"{clean_title} {primary_author}".strip() if primary_author else clean_title
+        chosen = await _find_match(q)
+        if chosen is None and primary_author:
+            chosen = await _find_match(clean_title)
+    if chosen is None:
+        return None
+
+    page: dict[str, Any] | None = None
+    gr_url = str(chosen.get("_goodreads_url") or "").strip()
+    if gr_url:
+        candidate_page = await lookup_goodreads_url(client, gr_url, timeout=timeout)
+        if candidate_page and _is_same_work(
+            clean_title,
+            clean_author,
+            candidate_page.get("title") or "",
+            candidate_page.get("author") or "",
+            requested_isbn=cleaned_isbn,
+            found_isbns=[candidate_page["isbn"]] if candidate_page.get("isbn") else (),
+        ):
+            page = candidate_page
+
+    if page:
+        return {
+            "title": page.get("title") or chosen.get("title") or clean_title,
+            "author": page.get("author") or chosen.get("author") or clean_author,
+            "isbn": page.get("isbn") or chosen.get("isbn") or cleaned_isbn,
+            "published_year": page.get("published_year"),
+            "page_count": page.get("page_count"),
+            "cover_url": page.get("cover_url") or chosen.get("cover_url") or "",
+            "description": page.get("description") or "",
+            "genres": clean_genres(page.get("genres") or [], limit=6),
+            "verified": True,
+        }
+
+    return {
+        "title": chosen.get("title") or clean_title,
+        "author": chosen.get("author") or clean_author,
+        "isbn": chosen.get("isbn") or cleaned_isbn,
+        "published_year": None,
+        "page_count": None,
+        "cover_url": chosen.get("cover_url") or "",
+        "description": "",
+        "genres": [],
+        "verified": True,
+    }
+
+
 async def verify_and_enrich_book(
     client: httpx.AsyncClient,
     title: str,
     author: str = "",
     isbn: str = "",
 ) -> dict[str, Any]:
-    """Enrich a book from Open Library + Google Books (including blurb) and verify publication."""
+    """Enrich a book from Open Library + Google Books + Apple Books (+ Goodreads fallback)."""
     ol_task = lookup_open_library(client, title=title, author=author, isbn=isbn, fetch_blurb=True)
     gb_task = lookup_google_books(client, title=title, author=author, isbn=isbn)
-    ol, gb = await asyncio.gather(ol_task, gb_task)
+    ab_task = lookup_apple_books(client, title=title, author=author, isbn=isbn)
+    ol, gb, ab = await asyncio.gather(ol_task, gb_task, ab_task)
 
     merged: dict[str, Any] = {
         "title": title,
@@ -642,9 +894,9 @@ async def verify_and_enrich_book(
         "verified": False,
     }
 
-    for src in (ol, gb):
+    def _merge_source(src: dict[str, Any] | None) -> None:
         if not src:
-            continue
+            return
         merged["verified"] = True
         if not merged["author"] and src.get("author"):
             merged["author"] = src["author"]
@@ -656,21 +908,24 @@ async def verify_and_enrich_book(
             merged["page_count"] = src["page_count"]
         if not merged["cover_url"] and src.get("cover_url"):
             merged["cover_url"] = src["cover_url"]
-        if not merged["description"] and src.get("description"):
-            merged["description"] = src["description"]
+        if src.get("description") and len(str(src["description"])) > len(
+            merged["description"]
+        ):
+            merged["description"] = str(src["description"])
         if src.get("genres"):
             merged["genres"] = clean_genres(
                 list(merged["genres"]) + list(src["genres"]),
                 limit=6,
             )
 
-    # Prefer the longer / richer blurb between Google Books and Open Library
-    ol_desc = (ol or {}).get("description") or ""
-    gb_desc = (gb or {}).get("description") or ""
-    if gb_desc and len(gb_desc) >= len(ol_desc):
-        merged["description"] = gb_desc
-    elif ol_desc:
-        merged["description"] = ol_desc
+    _merge_source(ol)
+    _merge_source(gb)
+    _merge_source(ab)
+
+    # Goodreads fallback only when official APIs still didn't yield a blurb or cover
+    if not merged["description"] or not merged["cover_url"] or not merged["verified"]:
+        gr = await lookup_goodreads(client, title=title, author=author, isbn=isbn)
+        _merge_source(gr)
 
     current_year = datetime.now().year
     if merged["published_year"] and merged["published_year"] > current_year:
@@ -794,7 +1049,7 @@ def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
                     break
             if book_node:
                 title = html.unescape(str(book_node.get("title") or "")).strip()
-                description = clean_blurb(book_node.get("description"), max_len=600)
+                description = clean_blurb(book_node.get("description"), max_len=900)
                 cover_url = _clean_goodreads_cover(str(book_node.get("imageUrl") or ""))
                 details = book_node.get("details") or {}
                 isbn = _clean_isbn(str(details.get("isbn13") or details.get("isbn") or ""))
@@ -849,6 +1104,8 @@ def _parse_goodreads_page(html_text: str) -> dict[str, Any] | None:
             page_count = ld["numberOfPages"]
         if not cover_url and ld.get("image"):
             cover_url = _clean_goodreads_cover(str(ld["image"]))
+        if not description and ld.get("description"):
+            description = clean_blurb(ld["description"], max_len=900)
         break
 
     if not title:
@@ -872,16 +1129,39 @@ async def lookup_goodreads_url(
     timeout: float = 8.0,
 ) -> dict[str, Any] | None:
     """Fetch a Goodreads book page and extract normalized catalog metadata."""
+    global _goodreads_last_page_ts, _goodreads_cooldown_until
     canonical = _extract_goodreads_url(url)
     if not canonical:
         return None
+    in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    if not in_pytest and time.monotonic() < _goodreads_cooldown_until:
+        return None
     try:
-        resp = await client.get(
-            canonical,
-            headers={"User-Agent": BROWSER_USER_AGENT},
-            follow_redirects=True,
-            timeout=timeout,
-        )
+        if in_pytest:
+            resp = await client.get(
+                canonical,
+                headers={"User-Agent": BROWSER_USER_AGENT},
+                follow_redirects=True,
+                timeout=timeout,
+            )
+        else:
+            async with _get_goodreads_page_lock():
+                now = time.monotonic()
+                if now < _goodreads_cooldown_until:
+                    return None
+                wait_for = _GOODREADS_PAGE_MIN_INTERVAL_SEC - (now - _goodreads_last_page_ts)
+                if wait_for > 0:
+                    await asyncio.sleep(wait_for)
+                resp = await client.get(
+                    canonical,
+                    headers={"User-Agent": BROWSER_USER_AGENT},
+                    follow_redirects=True,
+                    timeout=timeout,
+                )
+                _goodreads_last_page_ts = time.monotonic()
+                if resp.status_code in (202, 429):
+                    _goodreads_cooldown_until = _goodreads_last_page_ts + _GOODREADS_BACKOFF_SEC
+                    return None
         if resp.status_code != 200:
             return None
         return _parse_goodreads_page(resp.text)
@@ -1236,6 +1516,23 @@ async def search_catalog(
             reverse=True,
         )
         top_hits = merged[:limit]
+
+        # 6. Hydrate blurbs, page counts, and genres from Goodreads pages for top hits still missing a blurb
+        gr_hydrate_targets = [
+            (idx, str(hit.get("_goodreads_url") or "").strip())
+            for idx, hit in enumerate(top_hits)
+            if not (hit.get("description") or "").strip() and hit.get("_goodreads_url")
+        ][:5]
+        if gr_hydrate_targets:
+            gr_pages = await asyncio.gather(
+                *(
+                    lookup_goodreads_url(active_client, url, timeout=4.5)
+                    for _, url in gr_hydrate_targets
+                )
+            )
+            for (idx, _), page in zip(gr_hydrate_targets, gr_pages):
+                if page:
+                    _merge_hit(top_hits[idx], page)
 
         for hit in top_hits:
             hit["genres"] = clean_genres(hit.get("genres"), limit=4)
