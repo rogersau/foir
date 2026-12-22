@@ -44,13 +44,14 @@ import {
   REC_JOB_STORAGE_KEY,
   TROPE_GROUPS,
 } from "../lib/constants";
-import { formatElapsed, normTitleKey, splitCsv } from "../lib/format";
+import { formatElapsed, formatRouteHash, normTitleKey, splitCsv } from "../lib/format";
 import {
   activeTab,
   refreshHeaderStats,
   saveMoodModalOpen,
   showToast,
   switchTab,
+  syncLastAppliedHash,
 } from "./app";
 
 /* ------------------------------------------------------------------ */
@@ -70,6 +71,33 @@ export type RecommendationShelfTarget =
 
 /** Retry delay after a transient gateway failure while polling a job. */
 const REC_POLL_RETRY_MS = 1800;
+const RECENT_BOOK_SEARCHES_KEY = "foir-recent-book-searches";
+const MAX_RECENT_BOOK_SEARCHES = 6;
+
+function readRecentBookSearches(): string[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(RECENT_BOOK_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => (typeof item === "string" ? item.trim() : ""))
+      .filter(Boolean)
+      .slice(0, MAX_RECENT_BOOK_SEARCHES);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentBookSearches(items: string[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(RECENT_BOOK_SEARCHES_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function errorMessage(err: unknown, fallback = "Something went wrong."): string {
   if (err instanceof Error && err.message) return err.message;
@@ -183,6 +211,8 @@ export const directSearchResults = signal<DirectSearchBook[]>([]);
 export const directSearchLoading = signal<boolean>(false);
 export const directSearchError = signal<string>("");
 export const directSearchHasRun = signal<boolean>(false);
+export const directSearchFocusNonce = signal<number>(0);
+export const recentBookSearches = signal<string[]>(readRecentBookSearches());
 
 /* Quick picks from the Taste Profile (top 5 of each, matching legacy) */
 export interface DiscoverQuickPicks {
@@ -204,8 +234,54 @@ export const friendFavoritesLoaded = signal<boolean>(false);
 /* Mode & mood-builder helpers                                          */
 /* ------------------------------------------------------------------ */
 
-export function setDiscoverMode(mode: DiscoverMode): void {
+export function setDiscoverMode(
+  mode: DiscoverMode,
+  opts: { updateUrl?: boolean } = {},
+): void {
+  const { updateUrl = true } = opts;
   discoverMode.value = mode;
+
+  if (updateUrl && typeof window !== "undefined" && activeTab.value === "discover") {
+    const nextHash = formatRouteHash("discover", "all", mode);
+    if (window.location.hash !== nextHash) {
+      window.history.pushState(null, "", nextHash);
+      syncLastAppliedHash(nextHash);
+    }
+  }
+}
+
+/**
+ * Jump directly to Search a Book from anywhere in the app and focus the input.
+ * Optionally pre-fills and runs an initial search query.
+ */
+export function openDirectBookSearch(initialQuery?: string): void {
+  const trimmed = typeof initialQuery === "string" ? initialQuery.trim() : "";
+  discoverMode.value = "search";
+  if (trimmed) {
+    directSearchQuery.value = trimmed;
+  }
+  switchTab("discover", { discoverMode: "search" });
+  directSearchFocusNonce.value += 1;
+  if (trimmed) {
+    void runDirectBookSearch(trimmed);
+  }
+}
+
+export function recordRecentBookSearch(query: string): void {
+  const trimmed = query.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return;
+  const lower = trimmed.toLowerCase();
+  const next = [
+    trimmed,
+    ...recentBookSearches.value.filter((item) => item.toLowerCase() !== lower),
+  ].slice(0, MAX_RECENT_BOOK_SEARCHES);
+  recentBookSearches.value = next;
+  writeRecentBookSearches(next);
+}
+
+export function clearRecentBookSearches(): void {
+  recentBookSearches.value = [];
+  writeRecentBookSearches([]);
 }
 
 export function setActiveTropeTab(label: string): void {
@@ -1156,6 +1232,17 @@ export async function runTbrPick(
 
 let directSearchToken = 0;
 
+/** Reset direct book search state and focus the search box. */
+export function clearDirectBookSearch(): void {
+  directSearchToken += 1;
+  directSearchQuery.value = "";
+  directSearchResults.value = [];
+  directSearchError.value = "";
+  directSearchHasRun.value = false;
+  directSearchLoading.value = false;
+  directSearchFocusNonce.value += 1;
+}
+
 /**
  * Search the catalog and progressively enrich results with download/link
  * sources (3 concurrent workers, matching the legacy browser).
@@ -1167,6 +1254,7 @@ export async function runDirectBookSearch(
   const q = directSearchQuery.value.trim();
   if (!q) return null;
 
+  recordRecentBookSearch(q);
   const token = ++directSearchToken;
   directSearchLoading.value = true;
   directSearchError.value = "";

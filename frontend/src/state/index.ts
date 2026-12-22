@@ -25,6 +25,7 @@ import {
   loadSavedMoods,
   loadTropeCounts,
   resumeActiveRecommendationJob,
+  setDiscoverMode,
 } from "./discover";
 import { ensureSwipeDeckLoaded } from "./swipe";
 import { loadWatchlist } from "./watchlist";
@@ -56,7 +57,10 @@ export function registerDefaultTabLoadHooks(): () => void {
       }
       void loadShelves();
     }),
-    registerTabLoadHook("discover", () => {
+    registerTabLoadHook("discover", ({ discoverMode }) => {
+      if (discoverMode) {
+        setDiscoverMode(discoverMode, { updateUrl: false });
+      }
       void loadSavedMoods();
       void loadTropeCounts();
       void loadRecommendationHistory();

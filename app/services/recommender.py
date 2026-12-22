@@ -138,7 +138,7 @@ async def _call_anthropic(db: Database, system_prompt: str, user_prompt: str) ->
         return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
 
 
-DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
 
 
 async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> str:
@@ -150,25 +150,43 @@ async def _call_gemini(db: Database, system_prompt: str, user_prompt: str) -> st
     if not api_key:
         raise ValueError("Gemini API key is not configured.")
 
-    body = {
+    body: dict[str, Any] = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {"temperature": 0.7},
+        "generationConfig": {
+            "temperature": 0.7,
+            # Bound thinking on Gemini 2.5+/3 Flash models so structured JSON
+            # batches don't burn 45s+ reasoning and trigger fallbacks.
+            "thinkingConfig": {"thinkingBudget": 512},
+        },
     }
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        active_model = model
         resp = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
             params={"key": api_key},
             json=body,
         )
         # If a previously saved model ID has been retired (404), fall back once
-        # to Google's current cheapest Flash-Lite alias.
-        if resp.status_code == 404 and model != DEFAULT_GEMINI_MODEL:
+        # to Google's current Flash alias.
+        if resp.status_code == 404 and active_model != DEFAULT_GEMINI_MODEL:
+            active_model = DEFAULT_GEMINI_MODEL
             resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{DEFAULT_GEMINI_MODEL}:generateContent",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
                 params={"key": api_key},
                 json=body,
+            )
+        # Older Gemini models reject thinkingConfig with 400; retry cleanly without it.
+        if resp.status_code == 400 and "thinking" in resp.text.lower():
+            fallback_body = {
+                **body,
+                "generationConfig": {"temperature": 0.7},
+            }
+            resp = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent",
+                params={"key": api_key},
+                json=fallback_body,
             )
         resp.raise_for_status()
         candidates = resp.json().get("candidates") or []
@@ -298,6 +316,13 @@ async def _call_llm(db: Database, provider: str, system_prompt: str, user_prompt
 def _norm_title(title: str) -> str:
     t = re.sub(r"\([^)]*\)", "", (title or "").lower())
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def _is_author_as_title(title: str, author: str) -> bool:
+    """Reject hallucinated candidates where the model emitted the author name as the title."""
+    tn = _norm_title(title)
+    an = _norm_title(author)
+    return bool(tn and an and tn == an)
 
 
 async def _metadata_fallback_candidates(
@@ -502,7 +527,18 @@ async def run_recommendations_pipeline(
     hardcover_candidates: list[dict[str, Any]] = []
     hardcover_by_key: dict[str, dict[str, Any]] = {}
 
-    if hardcover_active:
+    mood_query = (req.mood_prompt or "").strip()
+    has_explicit_query = bool(
+        mood_query or req.tropes or req.similar_books or req.similar_authors
+    )
+    # When an LLM is handling a specific free-text mood/trope search (and the user
+    # didn't ask for new releases only), skip pre-fetching generic Hardcover
+    # recent releases so unrelated catalog titles don't drown out the search prompt.
+    skip_hardcover_prefetch = (
+        provider != "none" and bool(mood_query) and not req.new_releases_only
+    )
+
+    if hardcover_active and not skip_hardcover_prefetch:
         if on_stage:
             on_stage("catalog", "Checking live Hardcover catalog…")
         try:
@@ -532,17 +568,37 @@ async def run_recommendations_pipeline(
             "You are an expert, enthusiastic book concierge for FOIR (Fuck Off I'm Reading). "
             "Recommend REAL, ALREADY PUBLISHED books (published in or before "
             f"{current_year}, never unreleased or invented books). "
-            "Never recommend any book on the reader's excluded list. "
+            "Never recommend any book on the reader's excluded list, and NEVER output an author's name as the book title. "
+            "CRITICAL PRIORITY RULE: Whenever the reader provides a specific mood/trope search prompt, requested tropes, "
+            "or similar books/authors, EVERY SINGLE book you recommend MUST genuinely satisfy that explicit request. "
+            "Treat the Reader's Taste Profile and live swipe signals as SECONDARY tie-breakers for writing style, spice, "
+            "and subgenre—NEVER let the general taste profile override or dilute the reader's explicit search request. "
+            "Interpret romance & BookTok trope shorthand accurately: for example, 'when her boyfriends are boyfriends', "
+            "'sword crossing', or 'MMF / MMFM' specifically means polyamorous / why-choose romance where the male love "
+            "interests are romantically or sexually involved with EACH OTHER as well as the heroine—do NOT recommend plain MF "
+            "monogamous romances or MFM reverse harems where the men only interact with the heroine. "
             "Prefer standalones or Book #1 of a series unless the reader has already read "
             "earlier books in that series. "
             "Respond ONLY with valid JSON: an array of objects with keys: "
-            '"title" (string), "author" (string), '
+            '"title" (string — real published book title, distinct from author), "author" (string), '
             '"blurb" (2-3 sentence engaging back-cover plot summary without spoilers), '
-            '"reason" (2 crisp sentences explaining why it hits their exact tropes & vibe), and '
+            '"reason" (2 crisp sentences explaining specifically how this book delivers on their exact requested mood/tropes), and '
             '"matched_tropes" (array of 2-5 short trope strings).'
         )
 
-        user_parts = [f"Please recommend {req.count + 2} distinct books."]
+        user_parts = [f"Please recommend {req.count + 3} distinct books."]
+        if mood_query:
+            user_parts.append(
+                f"PRIMARY SEARCH REQUEST (NON-NEGOTIABLE — EVERY SINGLE BOOK MUST MATCH THIS): {mood_query}"
+            )
+        if req.tropes:
+            user_parts.append(
+                f"REQUIRED TROPES / TAGS (every pick must fit these): {', '.join(req.tropes)}"
+            )
+        if req.similar_books:
+            user_parts.append(f"Books she's been loving lately: {', '.join(req.similar_books)}")
+        if req.similar_authors:
+            user_parts.append(f"Authors she's been enjoying: {', '.join(req.similar_authors)}")
         if req.discovery_dial == "comfort":
             user_parts.append(
                 "DISCOVERY DIAL — COMFORT: Favor beloved, widely acclaimed crowd-pleasers and "
@@ -556,14 +612,6 @@ async def run_recommendations_pipeline(
                 "Twisted Love). Dig up underrated indie, Kindle Unlimited, backlist cult hits, "
                 "and lesser-known authors with strong reviews instead of mainstream bestsellers."
             )
-        if req.tropes:
-            user_parts.append(f"Requested tropes / tags: {', '.join(req.tropes)}")
-        if req.similar_books:
-            user_parts.append(f"Books she's been loving lately: {', '.join(req.similar_books)}")
-        if req.similar_authors:
-            user_parts.append(f"Authors she's been enjoying: {', '.join(req.similar_authors)}")
-        if req.mood_prompt:
-            user_parts.append(f"What she's in the mood for: {req.mood_prompt}")
         if req.spice_level and req.spice_level != "any":
             user_parts.append(f"Spice / heat level: {req.spice_level}")
         if req.length_pref and req.length_pref != "any":
@@ -611,10 +659,24 @@ async def run_recommendations_pipeline(
         if req.use_taste_profile:
             profile_text = format_profile_for_prompt(profile)
             if profile_text:
-                user_parts.append(f"\nReader's Taste Profile:\n{profile_text}")
+                if has_explicit_query:
+                    user_parts.append(
+                        "\nReader's Taste Profile (SECONDARY tie-breaker for style, spice, and subgenre ONLY — "
+                        "NEVER override the primary search request above):\n"
+                        + profile_text
+                    )
+                else:
+                    user_parts.append(f"\nReader's Taste Profile:\n{profile_text}")
             live_signals = format_live_signals_for_prompt(db)
             if live_signals:
-                user_parts.append(f"\nLive feedback & swipe signals:\n{live_signals}")
+                if has_explicit_query:
+                    user_parts.append(
+                        "\nLive feedback & swipe signals (secondary context ONLY — "
+                        "do NOT override the primary search request):\n"
+                        + live_signals
+                    )
+                else:
+                    user_parts.append(f"\nLive feedback & swipe signals:\n{live_signals}")
 
         if session_exclude_titles:
             shown_sample = ", ".join(
@@ -631,6 +693,19 @@ async def run_recommendations_pipeline(
             )
             user_parts.append(
                 f"\nALREADY READ / EXCLUDE (DO NOT RECOMMEND ANY OF THESE): {excl_sample}"
+            )
+
+        if mood_query or req.tropes:
+            reminder_bits: list[str] = []
+            if mood_query:
+                reminder_bits.append(f'mood/trope search "{mood_query}"')
+            if req.tropes:
+                reminder_bits.append(f"tropes [{', '.join(req.tropes)}]")
+            user_parts.append(
+                "\nFINAL CHECK BEFORE RESPONDING: Verify that ALL recommended books genuinely satisfy the "
+                + " and ".join(reminder_bits)
+                + " (not just the general taste profile), have real book titles distinct from their authors, "
+                "and are not on the excluded list."
             )
 
         try:
@@ -654,6 +729,18 @@ async def run_recommendations_pipeline(
             if raw_candidates and hardcover_candidates:
                 provider = f"{provider}+hardcover"
         except Exception as exc:
+            if not hardcover_candidates and hardcover_active and skip_hardcover_prefetch:
+                try:
+                    hardcover_candidates = await discover_hardcover_candidates(
+                        db,
+                        req,
+                        [a["author"] for a in profile.top_authors],
+                        exclude_keys,
+                        exclude_titles_lower,
+                        limit=max(req.count * 2, 16),
+                    )
+                except Exception:
+                    hardcover_candidates = []
             if hardcover_candidates:
                 warning = f"LLM provider '{provider}' failed ({exc}); fell back to live Hardcover catalog."
                 provider = "hardcover"
@@ -695,6 +782,7 @@ async def run_recommendations_pipeline(
         tn = _norm_title(title)
         if (
             not title
+            or _is_author_as_title(title, author)
             or k in exclude_keys
             or title.lower() in exclude_titles_lower
             or tn in exclude_titles_norm

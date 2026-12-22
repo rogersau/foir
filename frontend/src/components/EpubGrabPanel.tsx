@@ -42,6 +42,10 @@ export interface EpubGrabBook {
 export interface EpubSavedInfo {
   bookId: number;
   filename: string;
+  formattingStatus?: string;
+  formattingScore?: number | null;
+  formattingIssues?: string[];
+  formattingRepairable?: boolean;
 }
 
 export interface EpubGrabContext {
@@ -87,6 +91,11 @@ interface GrabbedEpub {
   savedBookId: string;
   savedFilename: string;
   saveError: string;
+  formattingStatus: string;
+  formattingScore: number | null;
+  formattingIssues: string;
+  formattingRepairable: boolean;
+  repairedNote: string;
 }
 
 interface GrabError {
@@ -168,6 +177,12 @@ async function fetchGrabbedEpub(
 
   const blob = await response.blob();
 
+  const rawFmtScore = response.headers.get("x-foir-formatting-score");
+  const parsedFmtScore =
+    rawFmtScore !== null && rawFmtScore !== "" && Number.isFinite(Number(rawFmtScore))
+      ? Number(rawFmtScore)
+      : null;
+
   return {
     blob,
     filename:
@@ -185,6 +200,11 @@ async function fetchGrabbedEpub(
     savedBookId: response.headers.get("x-foir-book-id") || "",
     savedFilename: decodeHeader(response, "x-foir-library-filename"),
     saveError: decodeHeader(response, "x-foir-save-error"),
+    formattingStatus: (response.headers.get("x-foir-formatting-status") || "").trim(),
+    formattingScore: parsedFmtScore,
+    formattingIssues: decodeHeader(response, "x-foir-formatting-issues"),
+    formattingRepairable: response.headers.get("x-foir-formatting-repairable") === "1",
+    repairedNote: "",
   };
 }
 
@@ -202,7 +222,7 @@ export function EpubGrabPanel({
   const [grabbed, setGrabbed] = useState<GrabbedEpub | null>(null);
   const [objectUrl, setObjectUrl] = useState<string>("");
   const [tries, setTries] = useState(0);
-  const [busy, setBusy] = useState<"grab" | "send" | null>(null);
+  const [busy, setBusy] = useState<"grab" | "send" | "repair" | null>(null);
   const [panelVisible, setPanelVisible] = useState(false);
   const [error, setError] = useState<GrabError | null>(null);
   const [sendLabel, setSendLabel] = useState("Send to Kindle →");
@@ -309,6 +329,12 @@ export function EpubGrabPanel({
           context.onSaved({
             bookId: savedId,
             filename: next.savedFilename || next.filename,
+            formattingStatus: next.formattingStatus,
+            formattingScore: next.formattingScore,
+            formattingIssues: next.formattingIssues
+              ? next.formattingIssues.split("; ").filter(Boolean)
+              : [],
+            formattingRepairable: next.formattingRepairable,
           });
         }
       }
@@ -375,6 +401,84 @@ export function EpubGrabPanel({
             : undefined,
       });
       showToast("Kindle send failed — you can download the EPUB instead.", true);
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setBusy(null);
+    }
+  };
+
+  const repairCurrent = async (): Promise<void> => {
+    if (busyRef.current || !grabbed || !grabbed.saved || !grabbed.savedBookId) return;
+    const bookIdNum = Number(grabbed.savedBookId);
+    if (!Number.isFinite(bookIdNum) || bookIdNum <= 0) return;
+
+    busyRef.current = true;
+    setBusy("repair");
+    setError(null);
+
+    try {
+      const res = await apiClient.books.repairEpub(bookIdNum);
+      if (!mountedRef.current) return;
+
+      if (!res.repaired) {
+        showToast(res.reason || "No formatting repairs could be applied.");
+        return;
+      }
+
+      const freshResp = await apiClient.books.downloadEpub(bookIdNum);
+      const freshBlob = await freshResp.blob();
+      if (!mountedRef.current) return;
+
+      releaseObjectUrl();
+      const url = URL.createObjectURL(freshBlob);
+      objectUrlRef.current = url;
+      setObjectUrl(url);
+
+      const fixBits: string[] = [];
+      if (res.merged_paragraphs > 0) {
+        fixBits.push(
+          `rejoined ${res.merged_paragraphs.toLocaleString()} broken paragraph${res.merged_paragraphs === 1 ? "" : "s"}`,
+        );
+      }
+      if (res.removed_page_numbers > 0) {
+        fixBits.push(`removed ${res.removed_page_numbers.toLocaleString()} stray page numbers`);
+      }
+      if (res.collapsed_double_spaces > 0) {
+        fixBits.push("cleaned PDF spacing");
+      }
+      const note = fixBits.length ? `Formatting cleaned up (${fixBits.join(", ")}).` : "Formatting cleaned up.";
+      const after = res.after;
+
+      setGrabbed((cur) =>
+        cur
+          ? {
+              ...cur,
+              blob: freshBlob,
+              formattingStatus: after?.status || "ok",
+              formattingScore: after?.score ?? 100,
+              formattingIssues: (after?.issues || []).join("; "),
+              formattingRepairable: Boolean(after?.repairable),
+              repairedNote: note,
+            }
+          : cur,
+      );
+
+      if (context.onSaved) {
+        context.onSaved({
+          bookId: bookIdNum,
+          filename: grabbed.savedFilename || grabbed.filename,
+          formattingStatus: after?.status || "ok",
+          formattingScore: after?.score ?? 100,
+          formattingIssues: after?.issues || [],
+          formattingRepairable: Boolean(after?.repairable),
+        });
+      }
+      showToast(note);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      const { message } = errorDetails(err);
+      setError({ text: `Couldn't repair formatting: ${message}` });
+      showToast("Couldn't repair EPUB formatting.", true);
     } finally {
       busyRef.current = false;
       if (mountedRef.current) setBusy(null);
@@ -462,6 +566,35 @@ export function EpubGrabPanel({
           ) : null}
         </p>
 
+        {grabbed &&
+        (grabbed.formattingStatus === "warning" || grabbed.formattingStatus === "poor") ? (
+          <div
+            class={
+              grabbed.formattingStatus === "poor"
+                ? "epub-format-alert is-poor"
+                : "epub-format-alert is-warning"
+            }
+          >
+            <div class="epub-format-alert-head">
+              <strong>
+                {grabbed.formattingStatus === "poor"
+                  ? "⚠ Formatting issues detected"
+                  : "⚠ Minor formatting issues"}
+              </strong>
+              {grabbed.formattingScore !== null ? (
+                <span class="epub-format-score">{grabbed.formattingScore}/100</span>
+              ) : null}
+            </div>
+            {grabbed.formattingIssues ? (
+              <p class="epub-format-alert-text">{grabbed.formattingIssues}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {grabbed && grabbed.repairedNote ? (
+          <p class="epub-format-repaired-note">✓ {grabbed.repairedNote}</p>
+        ) : null}
+
         <div class={grabbed ? "epub-grab-actions" : "epub-grab-actions hidden"}>
           <button
             type="button"
@@ -483,6 +616,22 @@ export function EpubGrabPanel({
           >
             Download ↓
           </a>
+          {grabbed &&
+          grabbed.saved &&
+          grabbed.savedBookId &&
+          grabbed.formattingRepairable &&
+          (grabbed.formattingStatus === "warning" || grabbed.formattingStatus === "poor") ? (
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm epub-repair-btn"
+              disabled={busy !== null}
+              onClick={() => {
+                void repairCurrent();
+              }}
+            >
+              {busy === "repair" ? "Cleaning up…" : "✦ Fix formatting"}
+            </button>
+          ) : null}
           <button
             type="button"
             class="btn btn-ghost btn-sm epub-try-another-btn"

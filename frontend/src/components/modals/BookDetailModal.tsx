@@ -28,6 +28,7 @@ import type {
   BookUpdate,
   Clipping,
   DnfType,
+  EpubQualityReport,
   Shelf,
   WordStatEntry,
   WordStatsResponse,
@@ -272,6 +273,11 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
   );
   const [wordsError, setWordsError] = useState<string>("");
   const [wordsRefreshing, setWordsRefreshing] = useState<boolean>(false);
+  const [epubQuality, setEpubQuality] = useState<EpubQualityReport | null>(null);
+  const [qualityLoading, setQualityLoading] = useState<boolean>(false);
+  const [qualityRepairing, setQualityRepairing] = useState<boolean>(false);
+  const [qualityRepairNote, setQualityRepairNote] = useState<string>("");
+  const [qualityError, setQualityError] = useState<string>("");
   const [clippings, setClippings] = useState<Clipping[]>([]);
   const [coverFailed, setCoverFailed] = useState<boolean>(false);
   const [coverLoaded, setCoverLoaded] = useState<boolean>(false);
@@ -280,6 +286,7 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
   const [sendingKindle, setSendingKindle] = useState<boolean>(false);
 
   const wordsWrapRef = useRef<HTMLDivElement | null>(null);
+  const qualityWrapRef = useRef<HTMLDivElement | null>(null);
   const tagInputRef = useRef<HTMLInputElement | null>(null);
   const heroImgRef = useRef<HTMLImageElement | null>(null);
   const wordRetryTimerRef = useRef<number | null>(null);
@@ -350,6 +357,42 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
       }
     };
   }, [book.id, book.has_epub]);
+
+  /* ----- EPUB formatting quality check ------------------------------- */
+  useEffect(() => {
+    if (!book.has_epub) {
+      setEpubQuality(null);
+      return;
+    }
+    let cancelled = false;
+    setQualityLoading(true);
+    setQualityError("");
+    setQualityRepairNote("");
+    apiClient.books
+      .epubQuality(book.id)
+      .then((res) => {
+        if (cancelled || !aliveRef.current) return;
+        setEpubQuality(res.report || null);
+      })
+      .catch((err) => {
+        if (cancelled || !aliveRef.current) return;
+        setQualityError(errorMessage(err, "Could not inspect EPUB formatting."));
+      })
+      .finally(() => {
+        if (!cancelled && aliveRef.current) setQualityLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, book.has_epub]);
+
+  useEffect(() => {
+    if (scrollTo !== "formatting" || !book.has_epub) return;
+    const timer = window.setTimeout(() => {
+      qualityWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [scrollTo, book.has_epub, epubQuality]);
 
   /* ----- Kindle highlights for this book ---------------------------- */
   useEffect(() => {
@@ -472,6 +515,76 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
       showToast(errorMessage(err, "Could not refresh word stats."), true);
     } finally {
       if (aliveRef.current) setWordsRefreshing(false);
+    }
+  };
+
+  const handleRecheckQuality = async (): Promise<void> => {
+    if (qualityLoading || !book.has_epub) return;
+    setQualityLoading(true);
+    setQualityError("");
+    try {
+      const res = await apiClient.books.epubQuality(book.id, true);
+      if (!aliveRef.current) return;
+      setEpubQuality(res.report || null);
+      if (res.report) {
+        updateBookInState({
+          ...book,
+          epub_quality_status: res.report.status,
+          epub_quality_score: res.report.score,
+          epub_quality_issues: res.report.issues.slice(0, 4),
+          epub_quality_repairable: res.report.repairable,
+        });
+      }
+      showToast("EPUB formatting re-checked.");
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setQualityError(errorMessage(err, "Could not check EPUB formatting."));
+      showToast("Could not check EPUB formatting.", true);
+    } finally {
+      if (aliveRef.current) setQualityLoading(false);
+    }
+  };
+
+  const handleRepairEpub = async (): Promise<void> => {
+    if (qualityRepairing || !book.has_epub) return;
+    setQualityRepairing(true);
+    setQualityError("");
+    try {
+      const res = await apiClient.books.repairEpub(book.id);
+      if (!aliveRef.current) return;
+      if (!res.repaired) {
+        showToast(res.reason || "No safely repairable issues found.");
+        return;
+      }
+      if (res.after) setEpubQuality(res.after);
+      if (res.book) updateBookInState(res.book);
+      const fixBits: string[] = [];
+      if (res.merged_paragraphs > 0) {
+        fixBits.push(
+          `rejoined ${res.merged_paragraphs.toLocaleString()} broken paragraph${res.merged_paragraphs === 1 ? "" : "s"}`,
+        );
+      }
+      if (res.rejoined_hyphens > 0) {
+        fixBits.push(`fixed ${res.rejoined_hyphens.toLocaleString()} split hyphens`);
+      }
+      if (res.removed_page_numbers > 0) {
+        fixBits.push(`removed ${res.removed_page_numbers.toLocaleString()} stray page numbers`);
+      }
+      if (res.collapsed_double_spaces > 0) {
+        fixBits.push("cleaned PDF spacing");
+      }
+      const note = fixBits.length
+        ? `Formatting cleaned up (${fixBits.join(", ")}).`
+        : "Formatting cleaned up.";
+      setQualityRepairNote(note);
+      showToast(note);
+      void loadShelves();
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setQualityError(errorMessage(err, "Could not repair EPUB formatting."));
+      showToast("Could not repair EPUB formatting.", true);
+    } finally {
+      if (aliveRef.current) setQualityRepairing(false);
     }
   };
 
@@ -1172,6 +1285,101 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
               <FormattedBlurb text={book.description} />
             </p>
           </details>
+
+          {/* EPUB Formatting Quality */}
+          {book.has_epub ? (
+            <div ref={qualityWrapRef} id="bd-quality-wrap" class="bd-quality-wrap">
+              <div class="row-between" style={{ marginBottom: "0.35rem" }}>
+                <span class="oc-scale-name">EPUB Formatting</span>
+                <button
+                  type="button"
+                  class="link-btn small"
+                  id="bd-quality-recheck-btn"
+                  disabled={qualityLoading || qualityRepairing}
+                  onClick={() => void handleRecheckQuality()}
+                >
+                  {qualityLoading ? "Checking…" : "↻ Re-check"}
+                </button>
+              </div>
+              {qualityError ? (
+                <p class="small muted">{qualityError}</p>
+              ) : !epubQuality ? (
+                <p class="small muted">Inspecting paragraph structure &amp; text formatting…</p>
+              ) : (
+                <div class={`bd-quality-card is-${epubQuality.status}`}>
+                  <div class="bd-quality-head">
+                    <span class={`bd-quality-pill is-${epubQuality.status}`}>
+                      {epubQuality.status === "ok"
+                        ? "✓ Clean formatting"
+                        : epubQuality.status === "warning"
+                          ? "⚠ Minor formatting issues"
+                          : "⚠ Formatting issues detected"}
+                    </span>
+                    <span class="bd-quality-meta">
+                      Score {epubQuality.score}/100
+                      {epubQuality.total_words > 0
+                        ? ` · ${epubQuality.total_words.toLocaleString()} words`
+                        : ""}
+                    </span>
+                  </div>
+
+                  {epubQuality.issues.length > 0 ? (
+                    <ul class="bd-quality-issues">
+                      {epubQuality.issues.map((issue, idx) => (
+                        <li key={idx}>{issue}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p class="small muted" style={{ margin: "0.3rem 0 0" }}>
+                      Paragraph flow, punctuation boundaries, and text encoding look clean.
+                    </p>
+                  )}
+
+                  {epubQuality.samples.length > 0 ? (
+                    <details class="bd-quality-samples">
+                      <summary>Preview detected breaks ({epubQuality.samples.length})</summary>
+                      <div class="bd-quality-sample-list">
+                        {epubQuality.samples.map((sample, idx) => (
+                          <div class="bd-quality-sample" key={idx}>
+                            <span class="bd-quality-sample-part">…{sample.before}</span>
+                            <span class="bd-quality-sample-break" aria-label="broken paragraph">
+                              ↵
+                            </span>
+                            <span class="bd-quality-sample-part">{sample.after}…</span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
+
+                  {qualityRepairNote ? (
+                    <p class="bd-quality-repaired-note">✓ {qualityRepairNote}</p>
+                  ) : null}
+
+                  {epubQuality.status !== "ok" && epubQuality.repairable ? (
+                    <div class="bd-quality-actions">
+                      <button
+                        type="button"
+                        class="btn btn-accent btn-sm"
+                        id="bd-quality-repair-btn"
+                        disabled={qualityRepairing || qualityLoading}
+                        onClick={() => void handleRepairEpub()}
+                      >
+                        {qualityRepairing ? "Cleaning up…" : "✦ Clean Up Formatting"}
+                      </button>
+                      <span class="small muted">
+                        Rejoins broken mid-sentence paragraphs in place (or use ⋯ → Replace EPUB on the shelf to grab a cleaner copy).
+                      </span>
+                    </div>
+                  ) : epubQuality.status !== "ok" ? (
+                    <p class="small muted" style={{ margin: "0.4rem 0 0" }}>
+                      Use <strong>⋯ → Replace EPUB</strong> on the shelf card to try another edition.
+                    </p>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {/* EPUB Word Stats */}
           <div

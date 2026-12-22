@@ -579,6 +579,10 @@ _CURATED_TROPE_RULES: dict[str, tuple[frozenset[str], re.Pattern[str] | None]] =
         frozenset({"mmf / ménage", "mmf", "mfm", "ménage", "menage", "mmf romance", "mfm romance", "throuple", "mmm", "mmmf"}),
         re.compile(r"\b(?:mmf|mfm|mmmf|m[eé]nage|throuple)\b", re.IGNORECASE),
     ),
+    "mmf / sword crossing": (
+        frozenset({"mmf / sword crossing", "sword crossing", "mmf", "mmfm", "mmf romance", "mmfm romance", "bi awakening", "polyamorous"}),
+        re.compile(r"\b(?:sword[- ]crossing|mmf|mmfm|boyfriends?\s+are\s+boyfriends?)\b", re.IGNORECASE),
+    ),
     "cowboy / ranch romance": (
         # Deliberately excludes "western romance" (which also tags Chicago hockey books in live libraries)
         frozenset({"cowboy / ranch romance", "cowboy", "cowboy romance", "ranch romance", "ranch", "rodeo", "bull rider"}),

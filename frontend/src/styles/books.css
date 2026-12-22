@@ -382,3 +382,55 @@
   color: var(--ink);
 }
 
+.epub-format-alert {
+  margin: 0 0 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius);
+  border: 1px solid #d5b47c;
+  background: #fbf3e4;
+  color: #5e3f10;
+  font-size: 0.85rem;
+}
+
+.epub-format-alert.is-poor {
+  border-color: #d69c8e;
+  background: #f9ebe7;
+  color: #6d261a;
+}
+
+[data-theme="dark"] .epub-format-alert {
+  border-color: #634c26;
+  background: #282117;
+  color: #e3be79;
+}
+
+[data-theme="dark"] .epub-format-alert.is-poor {
+  border-color: #6e372d;
+  background: #2b1b18;
+  color: #eba092;
+}
+
+.epub-format-alert-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.epub-format-score {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  opacity: 0.85;
+}
+
+.epub-format-alert-text {
+  margin: 0.25rem 0 0;
+  line-height: 1.4;
+}
+
+.epub-format-repaired-note {
+  margin: 0 0 0.55rem;
+  font-size: 0.84rem;
+  color: var(--euc-deep);
+}
+

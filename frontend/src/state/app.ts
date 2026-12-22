@@ -18,6 +18,7 @@ import type {
   ChangeRequest,
   ChangeRequestStatus,
   ClippingResponse,
+  DiscoverMode,
   MarkSeenResponse,
   PairedDevice,
   ReaderSettings,
@@ -108,6 +109,8 @@ export interface TabLoadContext {
   tab: TabName;
   /** Only set when navigating to (or within) the shelves tab. */
   shelf: string | null;
+  /** Only set when navigating to the discover tab with an explicit mode. */
+  discoverMode?: DiscoverMode | null;
 }
 
 export type TabLoadHook = (context: TabLoadContext) => void | Promise<void>;
@@ -131,12 +134,16 @@ export function registerTabLoadHook(tab: TabName, hook: TabLoadHook): () => void
   };
 }
 
-function runTabLoadHooks(tab: TabName, shelf: string | null): void {
+function runTabLoadHooks(
+  tab: TabName,
+  shelf: string | null,
+  discoverMode: DiscoverMode | null = null,
+): void {
   const hooks = tabLoadHooks.get(tab);
   if (!hooks) return;
   for (const hook of Array.from(hooks)) {
     try {
-      const result = hook({ tab, shelf });
+      const result = hook({ tab, shelf, discoverMode });
       if (result && typeof (result as Promise<void>).catch === "function") {
         (result as Promise<void>).catch((err) => console.error(err));
       }
@@ -157,6 +164,8 @@ export interface SwitchTabOptions {
   skipLoad?: boolean;
   /** Shelf to select when entering the shelves tab. */
   shelf?: string | null;
+  /** Discover mode to select when entering the discover tab. */
+  discoverMode?: DiscoverMode | null;
 }
 
 let lastAppliedHash = "";
@@ -178,6 +187,7 @@ export function switchTab(target: TabName | string, opts: SwitchTabOptions = {})
     scrollTop = true,
     skipLoad = false,
     shelf = null,
+    discoverMode = null,
   } = opts;
 
   const nextTab: TabName = VALID_TABS.has(target as ValidTab)
@@ -194,7 +204,11 @@ export function switchTab(target: TabName | string, opts: SwitchTabOptions = {})
 
   if (updateHistory && typeof window !== "undefined") {
     const hashShelf = nextTab === "shelves" ? (shelf ?? storedShelfForHash()) : "all";
-    const nextHash = formatRouteHash(nextTab, hashShelf);
+    const nextHash = formatRouteHash(
+      nextTab,
+      hashShelf,
+      nextTab === "discover" ? discoverMode : null,
+    );
     if (window.location.hash !== nextHash) {
       if (replace) {
         window.history.replaceState(null, "", nextHash);
@@ -210,7 +224,11 @@ export function switchTab(target: TabName | string, opts: SwitchTabOptions = {})
   }
 
   if (!skipLoad) {
-    runTabLoadHooks(nextTab, nextTab === "shelves" ? shelf : null);
+    runTabLoadHooks(
+      nextTab,
+      nextTab === "shelves" ? shelf : null,
+      nextTab === "discover" ? discoverMode : null,
+    );
   }
 }
 
@@ -228,12 +246,15 @@ export function initRouting(opts: InitRoutingOptions = {}): () => void {
 
   const initial = getInitialRoute();
   const initialShelf = initial.tab === "shelves" ? initial.shelf : null;
+  const initialDiscoverMode =
+    initial.tab === "discover" ? initial.discoverMode : null;
 
   switchTab(initial.tab, {
     replace: true,
     scrollTop: false,
     skipLoad: true,
     shelf: initialShelf,
+    discoverMode: initialDiscoverMode,
   });
 
   lastAppliedHash = window.location.hash;
@@ -245,14 +266,16 @@ export function initRouting(opts: InitRoutingOptions = {}): () => void {
     const route = parseRouteFromHash();
     const target: TabName = route?.tab ?? "swipe";
     const shelf = target === "shelves" ? (route?.shelf ?? "all") : null;
-    switchTab(target, { updateHistory: false, shelf });
+    const discoverMode =
+      target === "discover" ? (route?.discoverMode ?? "mood") : null;
+    switchTab(target, { updateHistory: false, shelf, discoverMode });
   };
 
   window.addEventListener("popstate", syncFromLocation);
   window.addEventListener("hashchange", syncFromLocation);
 
   if (opts.load !== false) {
-    runTabLoadHooks(initial.tab, initialShelf);
+    runTabLoadHooks(initial.tab, initialShelf, initialDiscoverMode);
   }
 
   return () => {

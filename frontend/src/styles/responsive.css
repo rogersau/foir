@@ -3,6 +3,21 @@
    with a bottom toolbar instead of a crowded header.
    ========================================================================== */
 
+@media (max-width: 1120px) {
+  .quick-search-btn-label {
+    display: none;
+  }
+
+  .header-utils .quick-search-trigger {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
+    gap: 0;
+  }
+}
+
 @media (max-width: 1080px) {
   .topbar-inner {
     padding: 0.62rem 1.15rem;
@@ -25,6 +40,7 @@
 }
 
 @media (max-width: 900px) {
+  .quick-search-btn-label,
   .release-radar-btn-label,
   #change-request-btn-label,
   #theme-toggle-label {

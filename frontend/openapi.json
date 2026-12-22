@@ -418,6 +418,17 @@
             ],
             "title": "Christmas Greeting Enabled"
           },
+          "epub_formatting_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epub Formatting Check"
+          },
           "epub_language": {
             "anyOf": [
               {
@@ -1379,6 +1390,27 @@
         "title": "BookCreate",
         "type": "object"
       },
+      "BookEpubQualityResponse": {
+        "properties": {
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpubQualityReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BookEpubQualityResponse",
+        "type": "object"
+      },
       "BookOut": {
         "properties": {
           "asin": {
@@ -1435,6 +1467,34 @@
           "epub_filename": {
             "default": "",
             "title": "Epub Filename",
+            "type": "string"
+          },
+          "epub_quality_issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Epub Quality Issues",
+            "type": "array"
+          },
+          "epub_quality_repairable": {
+            "default": false,
+            "title": "Epub Quality Repairable",
+            "type": "boolean"
+          },
+          "epub_quality_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epub Quality Score"
+          },
+          "epub_quality_status": {
+            "default": "",
+            "title": "Epub Quality Status",
             "type": "string"
           },
           "epub_saved_at": {
@@ -2267,6 +2327,306 @@
           "updated_at"
         ],
         "title": "ChangeRequestOut",
+        "type": "object"
+      },
+      "EpubQualityReportOut": {
+        "properties": {
+          "br_wall_chapters": {
+            "default": 0,
+            "title": "Br Wall Chapters",
+            "type": "integer"
+          },
+          "broken_hyphens": {
+            "default": 0,
+            "title": "Broken Hyphens",
+            "type": "integer"
+          },
+          "checked_at": {
+            "default": "",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "double_space_rate": {
+            "default": 0.0,
+            "title": "Double Space Rate",
+            "type": "number"
+          },
+          "image_only": {
+            "default": false,
+            "title": "Image Only",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "mid_sentence_break_rate": {
+            "default": 0.0,
+            "title": "Mid Sentence Break Rate",
+            "type": "number"
+          },
+          "mid_sentence_breaks": {
+            "default": 0,
+            "title": "Mid Sentence Breaks",
+            "type": "integer"
+          },
+          "mojibake_count": {
+            "default": 0,
+            "title": "Mojibake Count",
+            "type": "integer"
+          },
+          "paragraph_count": {
+            "default": 0,
+            "title": "Paragraph Count",
+            "type": "integer"
+          },
+          "paragraph_pairs": {
+            "default": 0,
+            "title": "Paragraph Pairs",
+            "type": "integer"
+          },
+          "repairable": {
+            "default": false,
+            "title": "Repairable",
+            "type": "boolean"
+          },
+          "running_headers": {
+            "default": 0,
+            "title": "Running Headers",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/EpubQualitySampleOut"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "score": {
+            "default": 100,
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "default": "ok",
+            "enum": [
+              "ok",
+              "warning",
+              "poor"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stray_page_numbers": {
+            "default": 0,
+            "title": "Stray Page Numbers",
+            "type": "integer"
+          },
+          "total_words": {
+            "default": 0,
+            "title": "Total Words",
+            "type": "integer"
+          },
+          "wall_of_text_count": {
+            "default": 0,
+            "title": "Wall Of Text Count",
+            "type": "integer"
+          }
+        },
+        "title": "EpubQualityReportOut",
+        "type": "object"
+      },
+      "EpubQualitySampleOut": {
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "kind": {
+            "default": "mid_sentence_break",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "EpubQualitySampleOut",
+        "type": "object"
+      },
+      "EpubQualityScanItemOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "epub_filename": {
+            "default": "",
+            "title": "Epub Filename",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "repairable": {
+            "default": false,
+            "title": "Repairable",
+            "type": "boolean"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warning",
+              "poor"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book_id",
+          "title",
+          "status",
+          "score"
+        ],
+        "title": "EpubQualityScanItemOut",
+        "type": "object"
+      },
+      "EpubQualityScanResponse": {
+        "properties": {
+          "cached": {
+            "default": 0,
+            "title": "Cached",
+            "type": "integer"
+          },
+          "flagged": {
+            "items": {
+              "$ref": "#/components/schemas/EpubQualityScanItemOut"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "ok_count": {
+            "default": 0,
+            "title": "Ok Count",
+            "type": "integer"
+          },
+          "poor_count": {
+            "default": 0,
+            "title": "Poor Count",
+            "type": "integer"
+          },
+          "scanned": {
+            "default": 0,
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "total_epubs": {
+            "default": 0,
+            "title": "Total Epubs",
+            "type": "integer"
+          },
+          "warning_count": {
+            "default": 0,
+            "title": "Warning Count",
+            "type": "integer"
+          }
+        },
+        "title": "EpubQualityScanResponse",
+        "type": "object"
+      },
+      "EpubRepairResponse": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpubQualityReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpubQualityReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collapsed_double_spaces": {
+            "default": 0,
+            "title": "Collapsed Double Spaces",
+            "type": "integer"
+          },
+          "files_modified": {
+            "default": 0,
+            "title": "Files Modified",
+            "type": "integer"
+          },
+          "merged_paragraphs": {
+            "default": 0,
+            "title": "Merged Paragraphs",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "rejoined_hyphens": {
+            "default": 0,
+            "title": "Rejoined Hyphens",
+            "type": "integer"
+          },
+          "removed_page_numbers": {
+            "default": 0,
+            "title": "Removed Page Numbers",
+            "type": "integer"
+          },
+          "repaired": {
+            "default": false,
+            "title": "Repaired",
+            "type": "boolean"
+          }
+        },
+        "title": "EpubRepairResponse",
         "type": "object"
       },
       "FriendFavoriteOut": {
@@ -6150,6 +6510,49 @@
         "summary": "Enrich Books"
       }
     },
+    "/api/books/epub-quality/scan": {
+      "post": {
+        "description": "Audit formatting quality across all saved EPUBs in this reader's library.",
+        "operationId": "scan_library_epub_quality_api_books_epub_quality_scan_post",
+        "parameters": [
+          {
+            "description": "Re-scan EPUBs that already have a cached report",
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Re-scan EPUBs that already have a cached report",
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpubQualityScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Library Epub Quality"
+      }
+    },
     "/api/books/search": {
       "get": {
         "description": "Search external book catalogs (title, author, ISBN, or Goodreads book URL).",
@@ -6445,6 +6848,98 @@
           }
         },
         "summary": "Download Book Epub"
+      }
+    },
+    "/api/books/{book_id}/epub/quality": {
+      "get": {
+        "description": "Return formatting quality diagnostics for a book's saved EPUB.",
+        "operationId": "get_book_epub_quality_api_books__book_id__epub_quality_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Force re-analyzing the EPUB file",
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Force re-analyzing the EPUB file",
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookEpubQualityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Epub Quality"
+      }
+    },
+    "/api/books/{book_id}/epub/repair": {
+      "post": {
+        "description": "Apply safe deterministic reflow repairs to a book's saved EPUB.",
+        "operationId": "repair_book_epub_api_books__book_id__epub_repair_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpubRepairResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Book Epub"
       }
     },
     "/api/books/{book_id}/generate-cover": {

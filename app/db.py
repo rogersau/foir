@@ -147,6 +147,7 @@ class Database:
                     epub_path TEXT NOT NULL DEFAULT '',
                     epub_saved_at TEXT NOT NULL DEFAULT '',
                     word_stats_json TEXT NOT NULL DEFAULT '',
+                    epub_quality_json TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -507,6 +508,10 @@ class Database:
                 conn.execute(
                     "ALTER TABLE books ADD COLUMN word_stats_json TEXT NOT NULL DEFAULT ''"
                 )
+            if "epub_quality_json" not in book_cols:
+                conn.execute(
+                    "ALTER TABLE books ADD COLUMN epub_quality_json TEXT NOT NULL DEFAULT ''"
+                )
             if "spice_rating" not in book_cols:
                 conn.execute("ALTER TABLE books ADD COLUMN spice_rating INTEGER")
             if "tears_rating" not in book_cols:
@@ -713,6 +718,9 @@ class Database:
                 Path(row["epub_path"]).name
                 if "epub_path" in keys and row["epub_path"]
                 else ""
+            ),
+            **Database._epub_quality_summary(
+                row["epub_quality_json"] if "epub_quality_json" in keys else ""
             ),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -1131,8 +1139,88 @@ class Database:
         now = _now_iso()
         with self.connect() as conn:
             conn.execute(
-                "UPDATE books SET epub_path = '', epub_saved_at = '', word_stats_json = '', updated_at = ? WHERE id = ?",
+                "UPDATE books SET epub_path = '', epub_saved_at = '', word_stats_json = '', epub_quality_json = '', updated_at = ? WHERE id = ?",
                 (now, book_id),
+            )
+
+    @staticmethod
+    def _epub_quality_summary(raw_json: str | None) -> dict[str, Any]:
+        text = (raw_json or "").strip()
+        if not text:
+            return {
+                "epub_quality_status": "",
+                "epub_quality_score": None,
+                "epub_quality_issues": [],
+                "epub_quality_repairable": False,
+            }
+        try:
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict):
+                raise ValueError("not dict")
+        except Exception:
+            return {
+                "epub_quality_status": "",
+                "epub_quality_score": None,
+                "epub_quality_issues": [],
+                "epub_quality_repairable": False,
+            }
+        status = str(parsed.get("status") or "").strip().lower()
+        if status not in ("ok", "warning", "poor"):
+            status = ""
+        score_raw = parsed.get("score")
+        score = int(score_raw) if isinstance(score_raw, (int, float)) else None
+        raw_issues = parsed.get("issues")
+        issues = (
+            [str(i) for i in raw_issues[:4] if str(i or "").strip()]
+            if isinstance(raw_issues, list)
+            else []
+        )
+        return {
+            "epub_quality_status": status,
+            "epub_quality_score": score,
+            "epub_quality_issues": issues,
+            "epub_quality_repairable": bool(parsed.get("repairable")),
+        }
+
+    def get_book_epub_quality(self, book_id: int) -> dict[str, Any] | None:
+        """Return stored EPUB formatting quality report for a book, if any."""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT epub_quality_json FROM books WHERE id = ?",
+                (book_id,),
+            ).fetchone()
+            if not row:
+                return None
+            raw = (row["epub_quality_json"] or "").strip()
+            if not raw:
+                return None
+            try:
+                parsed = json.loads(raw)
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:
+                return None
+
+    def set_book_epub_quality(self, book_id: int, report: dict[str, Any]) -> None:
+        """Persist EPUB formatting quality JSON for a book."""
+        now = _now_iso()
+        payload = json.dumps(report, ensure_ascii=False)
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET epub_quality_json = ?, updated_at = ? WHERE id = ?",
+                (payload, now, book_id),
+            )
+
+    def set_epub_quality_by_path(self, epub_path: str, report: dict[str, Any]) -> None:
+        """Update cached quality report on every book record pointing at epub_path."""
+        clean_path = (epub_path or "").strip()
+        if not clean_path:
+            return
+        now = _now_iso()
+        payload = json.dumps(report, ensure_ascii=False)
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE books SET epub_quality_json = ?, updated_at = ? WHERE epub_path = ?",
+                (payload, now, clean_path),
             )
 
     def get_book_word_stats(self, book_id: int) -> dict[str, Any] | None:

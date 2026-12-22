@@ -274,8 +274,10 @@ def scan_epub_folder(db: Database, *, shelf: str = "to-read") -> ImportResult:
             except Exception:
                 pass
             from app.services.epub_words import generate_initial_word_stats_sync
+            from app.services.epub_quality import analyze_epub_formatting
 
             generate_initial_word_stats_sync(db, book["id"], data)
+            db.set_book_epub_quality(book["id"], analyze_epub_formatting(data).to_dict())
         except Exception as exc:
             skipped += 1
             if len(notes) < 12:

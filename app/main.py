@@ -30,6 +30,7 @@ from app.models import (
     AppSettingsUpdate,
     BookCoverGenerateRequest,
     BookCreate,
+    BookEpubQualityResponse,
     BookOut,
     BookUpdate,
     ChangeRequestCreate,
@@ -38,6 +39,8 @@ from app.models import (
     ChangeRequestFollowUp,
     ChangeRequestGitActionOut,
     ChangeRequestOut,
+    EpubQualityScanResponse,
+    EpubRepairResponse,
     FriendFavoriteOut,
     ImportResult,
     MonitoredSeriesCreate,
@@ -146,6 +149,12 @@ from app.services.users import (
 )
 from app.services.epub_import import import_epub_payloads, scan_epub_folder
 from app.services.epub_language import effective_epub_language, epub_matches_language
+from app.services.epub_quality import (
+    EpubQualityReport,
+    analyze_epub_formatting,
+    effective_epub_formatting_mode,
+    repair_epub_formatting,
+)
 from app.services.epub_validation import validate_epub
 from app.services.epub_words import (
     analyze_and_save_book_words,
@@ -279,6 +288,7 @@ ALL_SETTING_KEYS = [
     "hardcover_api_key",
     "amazon_domain",
     "epub_language",
+    "epub_formatting_check",
     "opds_url",
     "opds_urls",
     "opds_username",
@@ -1135,6 +1145,160 @@ async def refresh_book_word_stats(book_id: int) -> dict[str, Any]:
     return {"has_epub": True, "status": "ready", "stats": stats}
 
 
+@app.get("/api/books/{book_id}/epub/quality", response_model=BookEpubQualityResponse)
+async def get_book_epub_quality(
+    book_id: int,
+    refresh: bool = Query(default=False, description="Force re-analyzing the EPUB file"),
+) -> dict[str, Any]:
+    """Return formatting quality diagnostics for a book's saved EPUB."""
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        return {"has_epub": False, "report": None}
+
+    if not refresh:
+        cached = udb.get_book_epub_quality(book_id)
+        if cached:
+            return {"has_epub": True, "report": cached}
+
+    path = saved_epub_path(book.get("epub_path") or "")
+    if not path or not path.is_file():
+        udb.clear_book_epub(book_id)
+        return {"has_epub": False, "report": None}
+
+    epub_bytes = await asyncio.to_thread(path.read_bytes)
+    report = (await asyncio.to_thread(analyze_epub_formatting, epub_bytes)).to_dict()
+    udb.set_book_epub_quality(book_id, report)
+    return {"has_epub": True, "report": report}
+
+
+@app.post("/api/books/{book_id}/epub/repair", response_model=EpubRepairResponse)
+async def repair_book_epub(book_id: int) -> dict[str, Any]:
+    """Apply safe deterministic reflow repairs to a book's saved EPUB."""
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+
+    rel_path = (book.get("epub_path") or "").strip()
+    path = saved_epub_path(rel_path)
+    if not path or not path.is_file():
+        udb.clear_book_epub(book_id)
+        raise HTTPException(
+            status_code=404,
+            detail="The saved EPUB file is missing from the books directory.",
+        )
+
+    epub_bytes = await asyncio.to_thread(path.read_bytes)
+    repaired_bytes, result = await asyncio.to_thread(repair_epub_formatting, epub_bytes)
+    if result.repaired:
+        temp_path = path.with_name(f".{path.name}.repair.part")
+        try:
+            await asyncio.to_thread(temp_path.write_bytes, repaired_bytes)
+            os.replace(temp_path, path)
+        finally:
+            if temp_path.exists():
+                temp_path.unlink(missing_ok=True)
+
+        after_dict = result.after.to_dict() if result.after else analyze_epub_formatting(repaired_bytes).to_dict()
+        udb.set_book_epub_quality(book_id, after_dict)
+        # Keep cached quality in sync for any other reader linked to the same shared file.
+        central = _central_db()
+        for _u, other_db in list_all_user_dbs(central):
+            if other_db.db_path != udb.db_path:
+                other_db.set_epub_quality_by_path(rel_path, after_dict)
+        central.upsert_shared_epub(
+            {
+                "rel_path": rel_path,
+                "title": str(book.get("title") or ""),
+                "author": str(book.get("author") or ""),
+                "size_bytes": len(repaired_bytes),
+            }
+        )
+        await asyncio.to_thread(generate_initial_word_stats_sync, udb, book_id, repaired_bytes)
+
+    updated_book = udb.get_book(book_id)
+    payload = result.to_dict()
+    payload["book"] = updated_book
+    return payload
+
+
+@app.post("/api/books/epub-quality/scan", response_model=EpubQualityScanResponse)
+async def scan_library_epub_quality(
+    refresh: bool = Query(default=False, description="Re-scan EPUBs that already have a cached report"),
+) -> dict[str, Any]:
+    """Audit formatting quality across all saved EPUBs in this reader's library."""
+    udb = _user_db()
+    books_with_epub = udb.list_books(shelf="downloaded", limit=5000)
+
+    scanned = 0
+    cached_hits = 0
+    ok_count = 0
+    warning_count = 0
+    poor_count = 0
+    flagged: list[dict[str, Any]] = []
+
+    for book in books_with_epub:
+        book_id = int(book["id"])
+        rel_path = (book.get("epub_path") or "").strip()
+        path = saved_epub_path(rel_path)
+        if not path or not path.is_file():
+            continue
+
+        report: dict[str, Any] | None = None
+        if not refresh:
+            report = udb.get_book_epub_quality(book_id)
+        if report is not None:
+            cached_hits += 1
+        else:
+            try:
+                epub_bytes = await asyncio.to_thread(path.read_bytes)
+                report = (await asyncio.to_thread(analyze_epub_formatting, epub_bytes)).to_dict()
+                udb.set_book_epub_quality(book_id, report)
+                scanned += 1
+            except Exception as exc:
+                logger.warning("EPUB quality scan failed for book %s: %s", book_id, exc)
+                continue
+
+        status = str(report.get("status") or "ok")
+        score = int(report.get("score") if report.get("score") is not None else 100)
+        if status == "poor":
+            poor_count += 1
+        elif status == "warning":
+            warning_count += 1
+        else:
+            ok_count += 1
+
+        if status != "ok":
+            flagged.append(
+                {
+                    "book_id": book_id,
+                    "title": str(book.get("title") or ""),
+                    "author": str(book.get("author") or ""),
+                    "epub_filename": str(book.get("epub_filename") or path.name),
+                    "status": status,
+                    "score": score,
+                    "repairable": bool(report.get("repairable")),
+                    "issues": [str(i) for i in (report.get("issues") or [])[:4]],
+                }
+            )
+
+    flagged.sort(key=lambda item: (item["score"], item["title"].lower()))
+    return {
+        "total_epubs": scanned + cached_hits,
+        "scanned": scanned,
+        "cached": cached_hits,
+        "ok_count": ok_count,
+        "warning_count": warning_count,
+        "poor_count": poor_count,
+        "flagged": flagged,
+    }
+
+
 @app.get("/api/catalog/search")
 async def catalog_search(
     q: str = Query(..., min_length=1),
@@ -1672,6 +1836,7 @@ async def swipe_super_fetch(
     shared_path = saved_epub_path(shared_rel) if shared_rel else None
     if shared and shared_path and shared_path.is_file():
         shared_lang_ok = True
+        shared_quality_dict: dict[str, Any] | None = None
         try:
             shared_bytes = shared_path.read_bytes()
             shared_val = validate_epub(shared_bytes, strict=False)
@@ -1679,10 +1844,16 @@ async def swipe_super_fetch(
                 shared_lang_ok, _, _ = epub_matches_language(
                     shared_val, shared_bytes, effective_epub_language(udb)
                 )
+                if shared_lang_ok:
+                    shared_quality_dict = (
+                        await asyncio.to_thread(analyze_epub_formatting, shared_bytes)
+                    ).to_dict()
         except OSError:
             shared_lang_ok = False
         if shared_lang_ok:
             udb.set_book_epub(book_id, shared_rel)
+            if shared_quality_dict is not None:
+                udb.set_book_epub_quality(book_id, shared_quality_dict)
             udb.reconcile_watchlist_with_library()
             updated = udb.get_book(book_id) or book
             return {
@@ -1721,6 +1892,57 @@ async def swipe_super_fetch(
     isbn = str(book.get("isbn") or payload.isbn).strip()
     query = BookQuery(title=title, author=author, isbn=isbn)
     ordered = fetch_order_sources(udb)
+    formatting_mode = effective_epub_formatting_mode(udb)
+    best_fallback: tuple[Any, bytes, str, Any, EpubQualityReport] | None = None
+
+    def _finalize_super_fetch(
+        src: Any,
+        epub_bytes: bytes,
+        filename: str,
+        validation: Any,
+        quality: EpubQualityReport,
+    ) -> dict[str, Any]:
+        nonlocal used_today
+        patched_bytes, _ = maybe_patch_epub_for_book(
+            udb,
+            epub_bytes,
+            title=validation.title or title,
+            author=validation.creator or author,
+        )
+        saved_info = save_epub_to_library(
+            udb,
+            book,
+            patched_bytes,
+            title=validation.title or title,
+            author=validation.creator or author,
+            fallback_filename=filename or "book.epub",
+            quality_report=quality.to_dict(),
+        )
+        is_external = src.source_id != "local_folder"
+        if is_external:
+            central.record_auto_fetch_usage(
+                user_id=user_id,
+                book_title=title,
+                source_id=src.source_id,
+            )
+            used_today += 1
+        updated = udb.get_book(book_id) or book
+        warn_note = (
+            " (formatting issues detected — check Shelves to repair or replace)"
+            if not quality.is_clean
+            else ""
+        )
+        return {
+            "status": "fetched" if is_external else "linked_shared",
+            "book": updated,
+            "has_epub": True,
+            "source_name": src.display_name,
+            "filename": saved_info["filename"],
+            "used_quota": is_external,
+            "daily_limit": daily_limit,
+            "remaining_today": _remaining(used_today),
+            "message": f'EPUB ready for "{title}"!{warn_note}',
+        }
 
     async with httpx.AsyncClient() as client:
         for src in ordered:
@@ -1753,40 +1975,22 @@ async def swipe_super_fetch(
                 ) < 0.65:
                     continue
 
-                epub_bytes, _ = maybe_patch_epub_for_book(
-                    udb,
-                    epub_bytes,
-                    title=validation.title or title,
-                    author=validation.creator or author,
-                )
-                saved_info = save_epub_to_library(
-                    udb,
-                    book,
-                    epub_bytes,
-                    title=validation.title or title,
-                    author=validation.creator or author,
-                    fallback_filename=filename or "book.epub",
-                )
-                is_external = src.source_id != "local_folder"
-                if is_external:
-                    central.record_auto_fetch_usage(
-                        user_id=user_id,
-                        book_title=title,
-                        source_id=src.source_id,
+                quality = await asyncio.to_thread(analyze_epub_formatting, epub_bytes)
+                if formatting_mode != "off" and not quality.is_clean:
+                    fallback_allowed = (
+                        not quality.is_unreadable
+                        and (formatting_mode == "prefer_clean" or quality.status == "warning")
                     )
-                    used_today += 1
-                updated = udb.get_book(book_id) or book
-                return {
-                    "status": "fetched" if is_external else "linked_shared",
-                    "book": updated,
-                    "has_epub": True,
-                    "source_name": src.display_name,
-                    "filename": saved_info["filename"],
-                    "used_quota": is_external,
-                    "daily_limit": daily_limit,
-                    "remaining_today": _remaining(used_today),
-                    "message": f'EPUB ready for "{title}"!',
-                }
+                    if fallback_allowed and (
+                        best_fallback is None or quality.score > best_fallback[4].score
+                    ):
+                        best_fallback = (src, epub_bytes, filename, validation, quality)
+                    continue
+
+                return _finalize_super_fetch(src, epub_bytes, filename, validation, quality)
+
+    if best_fallback is not None:
+        return _finalize_super_fetch(*best_fallback)
 
     return {
         "status": "not_found",
@@ -1938,6 +2142,104 @@ async def fetch_epub(
         tried.append({"source": source.strip(), "status": "not_configured", "detail": skipped_note})
     saw_candidate_bytes = False
     saw_excluded = False
+    formatting_mode = effective_epub_formatting_mode(udb)
+    best_fallback: tuple[Any, Any, str, bytes, str, Any, float, EpubQualityReport] | None = None
+
+    def _build_epub_response(
+        src: Any,
+        opt: Any,
+        candidate: str,
+        epub_bytes: bytes,
+        filename: str,
+        validation: Any,
+        score: float,
+        quality: EpubQualityReport,
+    ) -> Response:
+        # Embed custom book cover if the reader generated one in FOIR
+        patched_bytes, cover_patched = maybe_patch_epub_for_book(
+            udb,
+            epub_bytes,
+            title=validation.title or title,
+            author=validation.creator or author,
+        )
+
+        safe_name = _sanitize_filename(
+            validation.title or title or opt.details or "book",
+            validation.creator or author,
+            fallback=filename or "book.epub",
+        )
+        saved_info: dict[str, Any] | None = None
+        save_error = ""
+        if save:
+            try:
+                library_book = resolve_book_for_library(
+                    udb,
+                    book_id=book_id,
+                    title=title,
+                    author=author,
+                    epub_title=validation.title or "",
+                    epub_creator=validation.creator or "",
+                    series_name=series_name,
+                    series_position=series_position,
+                    series_id=series_id,
+                    cover_url=cover_url,
+                    published_year=published_year,
+                    page_count=page_count,
+                )
+                saved_info = save_epub_to_library(
+                    udb,
+                    library_book,
+                    patched_bytes,
+                    title=validation.title or title or library_book["title"],
+                    author=validation.creator or author or library_book["author"],
+                    fallback_filename=filename or safe_name,
+                    quality_report=quality.to_dict(),
+                )
+            except Exception as exc:
+                save_error = str(exc)
+                tried.append(
+                    {"source": src.source_id, "status": "save_failed", "detail": save_error}
+                )
+
+        headers = {
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-FOIR-Source": src.source_id,
+            "X-FOIR-Validated": "epub-structure-ok",
+            "X-FOIR-Match-Score": f"{score:.3f}",
+            # Percent-encoded so clients can mark exactly which
+            # candidate was grabbed and exclude it on the next try.
+            "X-FOIR-Candidate": quote(candidate, safe=""),
+            "X-FOIR-Source-Name": quote(src.display_name or src.source_id, safe=""),
+            "X-FOIR-Formatting-Status": quality.status,
+            "X-FOIR-Formatting-Score": str(quality.score),
+            "X-FOIR-Formatting-Repairable": "1" if quality.repairable else "0",
+        }
+        if quality.issues:
+            headers["X-FOIR-Formatting-Issues"] = quote(
+                "; ".join(quality.issues[:3])[:400], safe=""
+            )
+        if save:
+            headers["X-FOIR-Saved"] = "1" if saved_info else "0"
+            if saved_info:
+                headers["X-FOIR-Book-Id"] = str(saved_info["book_id"])
+                headers["X-FOIR-Library-Filename"] = quote(
+                    saved_info["filename"], safe=""
+                )
+            elif save_error:
+                headers["X-FOIR-Save-Error"] = quote(save_error[:300], safe="")
+        if cover_patched:
+            headers["X-FOIR-Custom-Cover"] = "applied"
+        if validation.title:
+            headers["X-FOIR-Epub-Title"] = validation.title[:200]
+        if validation.creator:
+            headers["X-FOIR-Epub-Creator"] = quote(validation.creator[:200], safe="")
+        if validation.language:
+            headers["X-FOIR-Epub-Language"] = quote(validation.language[:40], safe="")
+        if opt.label:
+            headers["X-FOIR-Option-Label"] = quote(opt.label[:200], safe="")
+        if opt.details:
+            headers["X-FOIR-Option-Details"] = quote(opt.details[:300], safe="")
+        return Response(content=patched_bytes, media_type="application/epub+zip", headers=headers)
 
     async with httpx.AsyncClient() as client:
         for src in ordered:
@@ -2040,89 +2342,50 @@ async def fetch_epub(
                     )
                     continue
 
-                # Embed custom book cover if the reader generated one in FOIR
-                epub_bytes, cover_patched = maybe_patch_epub_for_book(
-                    udb,
-                    epub_bytes,
-                    title=validation.title or title,
-                    author=validation.creator or author,
-                )
-
-                safe_name = _sanitize_filename(
-                    validation.title or title or opt.details or "book",
-                    validation.creator or author,
-                    fallback=filename or "book.epub",
-                )
-                saved_info: dict[str, Any] | None = None
-                save_error = ""
-                if save:
-                    try:
-                        library_book = resolve_book_for_library(
-                            udb,
-                            book_id=book_id,
-                            title=title,
-                            author=author,
-                            epub_title=validation.title or "",
-                            epub_creator=validation.creator or "",
-                            series_name=series_name,
-                            series_position=series_position,
-                            series_id=series_id,
-                            cover_url=cover_url,
-                            published_year=published_year,
-                            page_count=page_count,
-                        )
-                        saved_info = save_epub_to_library(
-                            udb,
-                            library_book,
+                quality = await asyncio.to_thread(analyze_epub_formatting, epub_bytes)
+                if formatting_mode != "off" and not quality.is_clean:
+                    tried.append(
+                        {
+                            "source": src.source_id,
+                            "status": "formatting_issues",
+                            "candidate": candidate,
+                            "url": opt.url,
+                            "formatting_status": quality.status,
+                            "formatting_score": quality.score,
+                            "issues": quality.issues,
+                        }
+                    )
+                    fallback_allowed = (
+                        not quality.is_unreadable
+                        and (formatting_mode == "prefer_clean" or quality.status == "warning")
+                    )
+                    if fallback_allowed and (
+                        best_fallback is None or quality.score > best_fallback[7].score
+                    ):
+                        best_fallback = (
+                            src,
+                            opt,
+                            candidate,
                             epub_bytes,
-                            title=validation.title or title or library_book["title"],
-                            author=validation.creator or author or library_book["author"],
-                            fallback_filename=filename or safe_name,
+                            filename,
+                            validation,
+                            score,
+                            quality,
                         )
-                    except Exception as exc:
-                        save_error = str(exc)
-                        tried.append(
-                            {"source": src.source_id, "status": "save_failed", "detail": save_error}
-                        )
+                    continue
 
-                headers = {
-                    "Content-Disposition": f'attachment; filename="{safe_name}"',
-                    "X-FOIR-Source": src.source_id,
-                    "X-FOIR-Validated": "epub-structure-ok",
-                    "X-FOIR-Match-Score": f"{score:.3f}",
-                    # Percent-encoded so clients can mark exactly which
-                    # candidate was grabbed and exclude it on the next try.
-                    "X-FOIR-Candidate": quote(candidate, safe=""),
-                    "X-FOIR-Source-Name": quote(src.display_name or src.source_id, safe=""),
-                }
-                if save:
-                    headers["X-FOIR-Saved"] = "1" if saved_info else "0"
-                    if saved_info:
-                        headers["X-FOIR-Book-Id"] = str(saved_info["book_id"])
-                        headers["X-FOIR-Library-Filename"] = quote(
-                            saved_info["filename"], safe=""
-                        )
-                    elif save_error:
-                        headers["X-FOIR-Save-Error"] = quote(save_error[:300], safe="")
-                if cover_patched:
-                    headers["X-FOIR-Custom-Cover"] = "applied"
-                if validation.title:
-                    headers["X-FOIR-Epub-Title"] = validation.title[:200]
-                if validation.creator:
-                    headers["X-FOIR-Epub-Creator"] = quote(validation.creator[:200], safe="")
-                if validation.language:
-                    headers["X-FOIR-Epub-Language"] = quote(validation.language[:40], safe="")
-                if opt.label:
-                    headers["X-FOIR-Option-Label"] = quote(opt.label[:200], safe="")
-                if opt.details:
-                    headers["X-FOIR-Option-Details"] = quote(opt.details[:300], safe="")
-                return Response(content=epub_bytes, media_type="application/epub+zip", headers=headers)
+                return _build_epub_response(
+                    src, opt, candidate, epub_bytes, filename, validation, score, quality
+                )
+
+    if best_fallback is not None:
+        return _build_epub_response(*best_fallback)
 
     status = 422 if saw_candidate_bytes else 404
     if saw_candidate_bytes:
         detail = (
             "Candidate EPUB(s) were downloaded but rejected (invalid EPUB, "
-            "wrong language, or title/author mismatch). See 'tried'."
+            "wrong language, poor formatting, or title/author mismatch). See 'tried'."
         )
     elif excluded and saw_excluded:
         detail = (
@@ -2208,6 +2471,13 @@ async def send_from_source_to_kindle(req: SendToKindleRequest) -> dict[str, str]
                         lang_reason
                         or f"Downloaded EPUB does not match required language ({expected_lang})."
                     )
+                if effective_epub_formatting_mode(udb) == "strict":
+                    quality = await asyncio.to_thread(analyze_epub_formatting, epub_bytes)
+                    if quality.status == "poor":
+                        summary = "; ".join(quality.issues[:2]) or "poor text formatting"
+                        raise ValueError(
+                            f"Downloaded EPUB failed formatting validation ({summary})."
+                        )
         epub_bytes, _ = maybe_patch_epub_for_book(
             udb,
             epub_bytes,

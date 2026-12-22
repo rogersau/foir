@@ -15,6 +15,11 @@ from app.db import Database, normalize_key
 from app.services.artwork import get_series_banner_url, maybe_patch_epub_for_book
 from app.services.ebook_library import resolve_book_for_library, save_epub_to_library
 from app.services.epub_language import effective_epub_language, epub_matches_language
+from app.services.epub_quality import (
+    EpubQualityReport,
+    analyze_epub_formatting,
+    effective_epub_formatting_mode,
+)
 from app.services.epub_validation import validate_epub
 from app.services.hardcover import (
     fetch_hardcover_series_books,
@@ -546,6 +551,70 @@ async def try_download_watchlist_item(
 
     owns_client = client is None
     active_client = client or httpx.AsyncClient(timeout=25.0)
+    formatting_mode = effective_epub_formatting_mode(db)
+    best_fallback: tuple[Any, bytes, str, Any, EpubQualityReport] | None = None
+    saw_formatting_reject = False
+
+    def _finalize_watchlist_download(
+        src: Any,
+        epub_bytes: bytes,
+        filename: str,
+        validation: Any,
+        quality: EpubQualityReport,
+    ) -> dict[str, Any]:
+        patched_bytes, _ = maybe_patch_epub_for_book(
+            db,
+            epub_bytes,
+            title=validation.title or title,
+            author=validation.creator or author,
+        )
+
+        library_book = resolve_book_for_library(
+            db,
+            book_id=item.get("book_id") or (existing_book["id"] if existing_book else None),
+            title=title,
+            author=author,
+            epub_title=validation.title or "",
+            epub_creator=validation.creator or "",
+            series_name=item.get("series_name") or "",
+            series_position=item.get("series_position"),
+            series_id=item.get("series_id"),
+            cover_url=item.get("cover_url") or "",
+            published_year=item.get("published_year"),
+        )
+        saved_info = save_epub_to_library(
+            db,
+            library_book,
+            patched_bytes,
+            title=validation.title or title or library_book["title"],
+            author=validation.creator or author or library_book["author"],
+            fallback_filename=filename or "book.epub",
+            quality_report=quality.to_dict(),
+        )
+        source_label = src.display_name or src.source_id
+        note = f"Auto-downloaded from {source_label}"
+        if not quality.is_clean:
+            note += " (formatting warning)"
+        updated = db.update_watchlist_item(
+            item["id"],
+            {
+                "status": "downloaded",
+                "book_id": saved_info["book_id"],
+                "downloaded_at": now_iso,
+                "downloaded_source": source_label,
+                "last_checked_at": now_iso,
+                "last_check_note": note,
+            },
+        )
+        db.reconcile_release_alerts_with_library()
+        return {
+            "downloaded": True,
+            "item": decorate_watchlist_item(updated or item),
+            "book_id": saved_info["book_id"],
+            "source": source_label,
+            "filename": saved_info["filename"],
+        }
+
     try:
         saw_candidate = False
         for src in ordered:
@@ -591,58 +660,30 @@ async def try_download_watchlist_item(
                 if not matched:
                     continue
 
-                epub_bytes, _ = maybe_patch_epub_for_book(
-                    db,
-                    epub_bytes,
-                    title=validation.title or title,
-                    author=validation.creator or author,
+                quality = await asyncio.to_thread(analyze_epub_formatting, epub_bytes)
+                if formatting_mode != "off" and not quality.is_clean:
+                    saw_formatting_reject = True
+                    fallback_allowed = (
+                        not quality.is_unreadable
+                        and (formatting_mode == "prefer_clean" or quality.status == "warning")
+                    )
+                    if fallback_allowed and (
+                        best_fallback is None or quality.score > best_fallback[4].score
+                    ):
+                        best_fallback = (src, epub_bytes, filename, validation, quality)
+                    continue
+
+                return _finalize_watchlist_download(
+                    src, epub_bytes, filename, validation, quality
                 )
 
-                library_book = resolve_book_for_library(
-                    db,
-                    book_id=item.get("book_id") or (existing_book["id"] if existing_book else None),
-                    title=title,
-                    author=author,
-                    epub_title=validation.title or "",
-                    epub_creator=validation.creator or "",
-                    series_name=item.get("series_name") or "",
-                    series_position=item.get("series_position"),
-                    series_id=item.get("series_id"),
-                    cover_url=item.get("cover_url") or "",
-                    published_year=item.get("published_year"),
-                )
-                saved_info = save_epub_to_library(
-                    db,
-                    library_book,
-                    epub_bytes,
-                    title=validation.title or title or library_book["title"],
-                    author=validation.creator or author or library_book["author"],
-                    fallback_filename=filename or "book.epub",
-                )
-                source_label = src.display_name or src.source_id
-                note = f"Auto-downloaded from {source_label}"
-                updated = db.update_watchlist_item(
-                    item["id"],
-                    {
-                        "status": "downloaded",
-                        "book_id": saved_info["book_id"],
-                        "downloaded_at": now_iso,
-                        "downloaded_source": source_label,
-                        "last_checked_at": now_iso,
-                        "last_check_note": note,
-                    },
-                )
-                db.reconcile_release_alerts_with_library()
-                return {
-                    "downloaded": True,
-                    "item": decorate_watchlist_item(updated or item),
-                    "book_id": saved_info["book_id"],
-                    "source": source_label,
-                    "filename": saved_info["filename"],
-                }
+        if best_fallback is not None:
+            return _finalize_watchlist_download(*best_fallback)
 
         released = is_item_released(item.get("release_date"), item.get("published_year"))
-        if saw_candidate:
+        if saw_formatting_reject:
+            note = "Candidates found had poor text formatting — waiting for a cleaner EPUB"
+        elif saw_candidate:
             note = "Candidates found but didn't pass strict book match — will retry"
         elif released:
             note = "Out now — not on EPUB sources yet, will keep checking"

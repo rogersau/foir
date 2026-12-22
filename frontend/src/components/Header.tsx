@@ -26,6 +26,7 @@ import {
   switchTab,
   type TabName,
 } from "../state/app";
+import { discoverMode, openDirectBookSearch } from "../state/discover";
 
 interface NavTab {
   tab: TabName;
@@ -132,11 +133,13 @@ const NAV_TABS: readonly NavTab[] = [
   },
 ];
 
+const QUICK_SEARCH_TITLE = "Search for a specific book (press /)";
 const RELEASE_RADAR_TITLE = "New releases from your series & favorite authors";
 const CHANGE_REQUEST_TITLE = "Wish List — request a tweak";
 
 export function Header() {
   const tab = activeTab.value;
+  const bookSearchActive = tab === "discover" && discoverMode.value === "search";
   const bookCount = navCount.value;
   const unreadReleases = releaseUnreadCount.value;
   const theme = resolvedTheme.value;
@@ -164,6 +167,36 @@ export function Header() {
   /* Prime Wish List availability so the modal opens with fresh status. */
   useEffect(() => {
     void loadChangeRequestStatus();
+  }, []);
+
+  /* Global `/` shortcut jumps straight into direct book search. */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.key !== "/" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.defaultPrevented
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector(".modal, .ol-sheet-layer")) return;
+      event.preventDefault();
+      openDirectBookSearch();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   /* Keep the sliding underline under the active nav tab (and on resize). */
@@ -274,6 +307,36 @@ export function Header() {
           </nav>
 
           <div class="header-utils">
+            <button
+              type="button"
+              class={
+                bookSearchActive
+                  ? "theme-toggle quick-search-trigger is-active"
+                  : "theme-toggle quick-search-trigger"
+              }
+              id="open-book-search-btn"
+              title={QUICK_SEARCH_TITLE}
+              aria-label="Search for a book"
+              aria-pressed={bookSearchActive ? "true" : "false"}
+              onClick={() => openDirectBookSearch()}
+            >
+              <svg
+                class="quick-search-icon"
+                viewBox="0 0 24 24"
+                width={15}
+                height={15}
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="M20 20l-4.2-4.2" />
+              </svg>
+              <span class="quick-search-btn-label">Search</span>
+            </button>
+
             <button
               type="button"
               class={

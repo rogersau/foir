@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # Google Gemini
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-flash-lite-latest"
+    gemini_model: str = "gemini-flash-latest"
 
     # Ollama (local)
     ollama_base_url: str = "http://host.docker.internal:11434"
@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     # Book sources
     amazon_domain: str = "amazon.com"
     epub_language: str = "english"  # default download language ("english"; set "any" to allow all)
+    epub_formatting_check: str = "prefer_clean"  # prefer_clean | strict | off
     opds_url: str = ""
     opds_urls: str = ""  # additional comma-separated OPDS catalogs
     opds_username: str = ""

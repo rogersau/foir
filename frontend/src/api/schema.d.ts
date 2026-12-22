@@ -508,6 +508,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/epub-quality/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan Library Epub Quality
+         * @description Audit formatting quality across all saved EPUBs in this reader's library.
+         */
+        post: operations["scan_library_epub_quality_api_books_epub_quality_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/search": {
         parameters: {
             query?: never;
@@ -605,6 +625,46 @@ export interface paths {
          * @description Remove the stored EPUB file but keep the book on its shelf.
          */
         delete: operations["delete_book_epub_api_books__book_id__epub_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/books/{book_id}/epub/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Book Epub Quality
+         * @description Return formatting quality diagnostics for a book's saved EPUB.
+         */
+        get: operations["get_book_epub_quality_api_books__book_id__epub_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/books/{book_id}/epub/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repair Book Epub
+         * @description Apply safe deterministic reflow repairs to a book's saved EPUB.
+         */
+        post: operations["repair_book_epub_api_books__book_id__epub_repair_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2168,6 +2228,8 @@ export interface components {
             anthropic_model?: string | null;
             /** Christmas Greeting Enabled */
             christmas_greeting_enabled?: boolean | null;
+            /** Epub Formatting Check */
+            epub_formatting_check?: string | null;
             /** Epub Language */
             epub_language?: string | null;
             /** Gemini Api Key */
@@ -2473,6 +2535,15 @@ export interface components {
              */
             would_reread: boolean;
         };
+        /** BookEpubQualityResponse */
+        BookEpubQualityResponse: {
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            report?: components["schemas"]["EpubQualityReportOut"] | null;
+        };
         /** BookOut */
         BookOut: {
             /** Asin */
@@ -2514,6 +2585,20 @@ export interface components {
              * @default
              */
             epub_filename: string;
+            /** Epub Quality Issues */
+            epub_quality_issues?: string[];
+            /**
+             * Epub Quality Repairable
+             * @default false
+             */
+            epub_quality_repairable: boolean;
+            /** Epub Quality Score */
+            epub_quality_score?: number | null;
+            /**
+             * Epub Quality Status
+             * @default
+             */
+            epub_quality_status: string;
             /**
              * Epub Saved At
              * @default
@@ -2832,6 +2917,224 @@ export interface components {
              * @default
              */
             user_name: string;
+        };
+        /** EpubQualityReportOut */
+        EpubQualityReportOut: {
+            /**
+             * Br Wall Chapters
+             * @default 0
+             */
+            br_wall_chapters: number;
+            /**
+             * Broken Hyphens
+             * @default 0
+             */
+            broken_hyphens: number;
+            /**
+             * Checked At
+             * @default
+             */
+            checked_at: string;
+            /**
+             * Double Space Rate
+             * @default 0
+             */
+            double_space_rate: number;
+            /**
+             * Image Only
+             * @default false
+             */
+            image_only: boolean;
+            /** Issues */
+            issues?: string[];
+            /**
+             * Mid Sentence Break Rate
+             * @default 0
+             */
+            mid_sentence_break_rate: number;
+            /**
+             * Mid Sentence Breaks
+             * @default 0
+             */
+            mid_sentence_breaks: number;
+            /**
+             * Mojibake Count
+             * @default 0
+             */
+            mojibake_count: number;
+            /**
+             * Paragraph Count
+             * @default 0
+             */
+            paragraph_count: number;
+            /**
+             * Paragraph Pairs
+             * @default 0
+             */
+            paragraph_pairs: number;
+            /**
+             * Repairable
+             * @default false
+             */
+            repairable: boolean;
+            /**
+             * Running Headers
+             * @default 0
+             */
+            running_headers: number;
+            /** Samples */
+            samples?: components["schemas"]["EpubQualitySampleOut"][];
+            /**
+             * Score
+             * @default 100
+             */
+            score: number;
+            /**
+             * Status
+             * @default ok
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "poor";
+            /**
+             * Stray Page Numbers
+             * @default 0
+             */
+            stray_page_numbers: number;
+            /**
+             * Total Words
+             * @default 0
+             */
+            total_words: number;
+            /**
+             * Wall Of Text Count
+             * @default 0
+             */
+            wall_of_text_count: number;
+        };
+        /** EpubQualitySampleOut */
+        EpubQualitySampleOut: {
+            /**
+             * After
+             * @default
+             */
+            after: string;
+            /**
+             * Before
+             * @default
+             */
+            before: string;
+            /**
+             * Kind
+             * @default mid_sentence_break
+             */
+            kind: string;
+        };
+        /** EpubQualityScanItemOut */
+        EpubQualityScanItemOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Epub Filename
+             * @default
+             */
+            epub_filename: string;
+            /** Issues */
+            issues?: string[];
+            /**
+             * Repairable
+             * @default false
+             */
+            repairable: boolean;
+            /** Score */
+            score: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "poor";
+            /** Title */
+            title: string;
+        };
+        /** EpubQualityScanResponse */
+        EpubQualityScanResponse: {
+            /**
+             * Cached
+             * @default 0
+             */
+            cached: number;
+            /** Flagged */
+            flagged?: components["schemas"]["EpubQualityScanItemOut"][];
+            /**
+             * Ok Count
+             * @default 0
+             */
+            ok_count: number;
+            /**
+             * Poor Count
+             * @default 0
+             */
+            poor_count: number;
+            /**
+             * Scanned
+             * @default 0
+             */
+            scanned: number;
+            /**
+             * Total Epubs
+             * @default 0
+             */
+            total_epubs: number;
+            /**
+             * Warning Count
+             * @default 0
+             */
+            warning_count: number;
+        };
+        /** EpubRepairResponse */
+        EpubRepairResponse: {
+            after?: components["schemas"]["EpubQualityReportOut"] | null;
+            before?: components["schemas"]["EpubQualityReportOut"] | null;
+            book?: components["schemas"]["BookOut"] | null;
+            /**
+             * Collapsed Double Spaces
+             * @default 0
+             */
+            collapsed_double_spaces: number;
+            /**
+             * Files Modified
+             * @default 0
+             */
+            files_modified: number;
+            /**
+             * Merged Paragraphs
+             * @default 0
+             */
+            merged_paragraphs: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Rejoined Hyphens
+             * @default 0
+             */
+            rejoined_hyphens: number;
+            /**
+             * Removed Page Numbers
+             * @default 0
+             */
+            removed_page_numbers: number;
+            /**
+             * Repaired
+             * @default false
+             */
+            repaired: boolean;
         };
         /** FriendFavoriteOut */
         FriendFavoriteOut: {
@@ -5226,6 +5529,38 @@ export interface operations {
             };
         };
     };
+    scan_library_epub_quality_api_books_epub_quality_scan_post: {
+        parameters: {
+            query?: {
+                /** @description Re-scan EPUBs that already have a cached report */
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpubQualityScanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_books_api_books_search_get: {
         parameters: {
             query: {
@@ -5434,6 +5769,71 @@ export interface operations {
                     "application/json": {
                         [key: string]: boolean;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_book_epub_quality_api_books__book_id__epub_quality_get: {
+        parameters: {
+            query?: {
+                /** @description Force re-analyzing the EPUB file */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookEpubQualityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_book_epub_api_books__book_id__epub_repair_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpubRepairResponse"];
                 };
             };
             /** @description Validation Error */

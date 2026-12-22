@@ -120,8 +120,79 @@ class BookOut(BaseModel):
     has_epub: bool = False
     epub_filename: str = ""
     epub_saved_at: str = ""
+    epub_quality_status: str = ""
+    epub_quality_score: int | None = None
+    epub_quality_issues: list[str] = Field(default_factory=list)
+    epub_quality_repairable: bool = False
     created_at: str
     updated_at: str
+
+
+class EpubQualitySampleOut(BaseModel):
+    before: str = ""
+    after: str = ""
+    kind: str = "mid_sentence_break"
+
+
+class EpubQualityReportOut(BaseModel):
+    status: Literal["ok", "warning", "poor"] = "ok"
+    score: int = 100
+    total_words: int = 0
+    paragraph_count: int = 0
+    paragraph_pairs: int = 0
+    mid_sentence_breaks: int = 0
+    mid_sentence_break_rate: float = 0.0
+    broken_hyphens: int = 0
+    stray_page_numbers: int = 0
+    running_headers: int = 0
+    mojibake_count: int = 0
+    wall_of_text_count: int = 0
+    br_wall_chapters: int = 0
+    double_space_rate: float = 0.0
+    image_only: bool = False
+    repairable: bool = False
+    issues: list[str] = Field(default_factory=list)
+    samples: list[EpubQualitySampleOut] = Field(default_factory=list)
+    checked_at: str = ""
+
+
+class BookEpubQualityResponse(BaseModel):
+    has_epub: bool = False
+    report: EpubQualityReportOut | None = None
+
+
+class EpubRepairResponse(BaseModel):
+    repaired: bool = False
+    merged_paragraphs: int = 0
+    rejoined_hyphens: int = 0
+    removed_page_numbers: int = 0
+    collapsed_double_spaces: int = 0
+    files_modified: int = 0
+    reason: str = ""
+    before: EpubQualityReportOut | None = None
+    after: EpubQualityReportOut | None = None
+    book: BookOut | None = None
+
+
+class EpubQualityScanItemOut(BaseModel):
+    book_id: int
+    title: str
+    author: str = ""
+    epub_filename: str = ""
+    status: Literal["ok", "warning", "poor"]
+    score: int
+    repairable: bool = False
+    issues: list[str] = Field(default_factory=list)
+
+
+class EpubQualityScanResponse(BaseModel):
+    total_epubs: int = 0
+    scanned: int = 0
+    cached: int = 0
+    ok_count: int = 0
+    warning_count: int = 0
+    poor_count: int = 0
+    flagged: list[EpubQualityScanItemOut] = Field(default_factory=list)
 
 
 class SharedEpubOut(BaseModel):
@@ -609,6 +680,7 @@ class AppSettingsUpdate(BaseModel):
     hardcover_api_key: str | None = None
     amazon_domain: str | None = None
     epub_language: str | None = None
+    epub_formatting_check: str | None = None
     opds_url: str | None = None
     opds_urls: str | None = None
     opds_username: str | None = None

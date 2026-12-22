@@ -26,6 +26,7 @@ import type {
   AuthStatusResponse,
   Book,
   BookCreate,
+  BookEpubQualityResponse,
   BookFilters,
   BookTagCount,
   BookUpdate,
@@ -41,6 +42,8 @@ import type {
   DeletedResponse,
   DetectSeriesResult,
   EnrichResult,
+  EpubQualityScanResponse,
+  EpubRepairResponse,
   FetchEpubParams,
   FriendFavorite,
   GenerateCoverInput,
@@ -487,6 +490,25 @@ export const apiClient = {
       return api<WordStatsResponse>(`${bookPath(bookId)}/word-stats/refresh`, {
         method: "POST",
       });
+    },
+
+    epubQuality(bookId: number, refresh = false): Promise<BookEpubQualityResponse> {
+      return api<BookEpubQualityResponse>(
+        `${bookPath(bookId)}/epub/quality${buildQuery({ refresh: refresh ? true : undefined })}`,
+      );
+    },
+
+    repairEpub(bookId: number): Promise<EpubRepairResponse> {
+      return api<EpubRepairResponse>(`${bookPath(bookId)}/epub/repair`, {
+        method: "POST",
+      });
+    },
+
+    scanEpubQuality(refresh = false): Promise<EpubQualityScanResponse> {
+      return api<EpubQualityScanResponse>(
+        `/api/books/epub-quality/scan${buildQuery({ refresh: refresh ? true : undefined })}`,
+        { method: "POST" },
+      );
     },
 
     enrich(limit = 20, retry = false): Promise<EnrichResult> {

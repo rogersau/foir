@@ -46,6 +46,7 @@ import {
   splitCsv,
   toRoman,
 } from "../lib/format";
+import { syncSlidingIndicator } from "../lib/slidingIndicator";
 import {
   activeTab,
   latestProfile,
@@ -67,11 +68,14 @@ import {
   autoLoadMoreRecommendations,
   cancelActiveRecJob,
   clearActiveSavedMood,
+  clearDirectBookSearch,
+  clearRecentBookSearches,
   clearSelectedTropes,
   clearWarnings,
   completedSeriesOnly,
   deleteSavedMood,
   directSearchError,
+  directSearchFocusNonce,
   directSearchHasRun,
   directSearchLoading,
   directSearchQuery,
@@ -99,6 +103,7 @@ import {
   recLoading,
   recLoadingMore,
   recStatusMessage,
+  recentBookSearches,
   recsCount,
   recommendationHistory,
   recommendations,
@@ -401,6 +406,7 @@ interface SourceBook {
   published_year: number | null;
   page_count: number | null;
   cover_url: string;
+  library_book_id?: number;
   sources: SourceOption[];
   enriching: boolean;
 }
@@ -449,7 +455,13 @@ function Blurb({ text, id }: { text: string; id: string }) {
   );
 }
 
-function RecSources({ book }: { book: SourceBook }) {
+function RecSources({
+  book,
+  onSaved,
+}: {
+  book: SourceBook;
+  onSaved?: (info: { bookId: number; filename: string }) => void;
+}) {
   if (book.enriching) {
     return (
       <div class="rec-sources-pending">
@@ -472,6 +484,11 @@ function RecSources({ book }: { book: SourceBook }) {
           published_year: book.published_year,
           page_count: book.page_count,
           cover_url: book.cover_url,
+          book_id: book.library_book_id ?? null,
+        }}
+        context={{
+          bookId: book.library_book_id,
+          onSaved,
         }}
         sources={linkSources}
         compact
@@ -633,7 +650,18 @@ function DirectSearchCard({ book, index }: DirectSearchCardProps) {
           class="rec-sources-slot"
           data-wired={book.enriching ? "0" : "1"}
         >
-          <RecSources book={book} />
+          <RecSources
+            book={book}
+            onSaved={({ bookId }) => {
+              directSearchResults.value = directSearchResults.value.map(
+                (item, idx) =>
+                  idx === index && item.title === book.title
+                    ? { ...item, has_epub: true, library_book_id: bookId }
+                    : item,
+              );
+              void refreshHeaderStats();
+            }}
+          />
         </div>
 
         <div class="shelf-actions">
@@ -774,7 +802,18 @@ function TbrPickCard({ book, index }: TbrPickCardProps) {
           class="rec-sources-slot"
           data-wired={book.enriching ? "0" : "1"}
         >
-          <RecSources book={book} />
+          <RecSources
+            book={book}
+            onSaved={({ bookId }) => {
+              directSearchResults.value = directSearchResults.value.map(
+                (item, idx) =>
+                  idx === index && item.title === book.title
+                    ? { ...item, has_epub: true, library_book_id: bookId }
+                    : item,
+              );
+              void refreshHeaderStats();
+            }}
+          />
         </div>
 
         <div class="shelf-actions">
@@ -1450,6 +1489,7 @@ export function DiscoverView() {
 
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const modeSwitchRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const moodsWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -1479,6 +1519,57 @@ export function DiscoverView() {
   const showLoadMore = doomScrollActive.value || recLoadingMore.value;
   const recCount = recs.length;
   const hasAnyResults = recCount > 0 || tbrRecs.length > 0;
+
+  /* Keep the sliding pill under the active By Mood / Search a Book button. */
+  useEffect(() => {
+    if (!isActiveTab) return;
+    const container = modeSwitchRef.current;
+    if (!container) return;
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const sync = (instant = false): void => {
+      syncSlidingIndicator(container, ".discover-mode-btn.active", {
+        mode: "pill",
+        instant,
+      });
+    };
+
+    const raf = requestAnimationFrame(() => sync(false));
+    const onResize = (): void => {
+      if (resizeTimer !== null) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => sync(true), 80);
+    };
+    window.addEventListener("resize", onResize);
+
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready
+        .then(() => {
+          if (!cancelled) sync(true);
+        })
+        .catch(() => {
+          // Font loading failed — indicator is already positioned.
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (resizeTimer !== null) clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [mode, isActiveTab]);
+
+  /* Focus the direct search box whenever Search a Book opens or is triggered. */
+  const searchFocusNonce = directSearchFocusNonce.value;
+  useEffect(() => {
+    if (!isActiveTab || !isSearch) return;
+    const raf = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isActiveTab, isSearch, searchFocusNonce]);
 
   /* Lazily load friends' 4.5–5★ favorites when Discover opens (quietly). */
   useEffect(() => {
@@ -1666,6 +1757,16 @@ export function DiscoverView() {
     void runDirectBookSearch();
   };
 
+  const handleRunRecentBookSearch = (term: string): void => {
+    setSearchedQuery(term);
+    void runDirectBookSearch(term);
+  };
+
+  const handleClearBookSearch = (): void => {
+    setSearchedQuery("");
+    clearDirectBookSearch();
+  };
+
   /* ---------- Derived UI state ---------- */
 
   const selected = Array.from(selectedTropes.value);
@@ -1787,28 +1888,63 @@ export function DiscoverView() {
     </div>
   );
 
+  const recentBooks = recentBookSearches.value;
+
   return (
     <section
       id="tab-discover"
       class={isActiveTab ? "tab-panel active" : "tab-panel"}
     >
+      <div
+        class="discover-mode-switch"
+        role="tablist"
+        aria-label="How would you like to find a book?"
+        ref={modeSwitchRef}
+      >
+        <span class="sliding-indicator" aria-hidden="true" />
+        <button
+          type="button"
+          role="tab"
+          id="discover-mode-mood-btn"
+          aria-selected={!isSearch ? "true" : "false"}
+          class={!isSearch ? "discover-mode-btn active" : "discover-mode-btn"}
+          onClick={() => handleModeChange("mood")}
+        >
+          <span aria-hidden="true">✦</span>
+          <span>By Mood</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="discover-mode-search-btn"
+          aria-selected={isSearch ? "true" : "false"}
+          class={isSearch ? "discover-mode-btn active" : "discover-mode-btn"}
+          onClick={() => handleModeChange("search")}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width={15}
+            height={15}
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="M20 20l-4.2-4.2" />
+          </svg>
+          <span>Search a Book</span>
+        </button>
+      </div>
+
       {/* ==================== DIRECT CATALOG SEARCH ==================== */}
       {isSearch ? (
         <div class="ol-wrap">
           <div class="ol-compose-col">
-            <div class="ol-top-nav">
-              <button
-                type="button"
-                class="ol-back-link"
-                onClick={() => handleModeChange("mood")}
-              >
-                ← Back to describing a mood
-              </button>
-            </div>
-
-            <div class="eyebrow">Catalog Lookup</div>
+            <div class="eyebrow">Book Lookup</div>
             <h2 class="ol-heading">
-              Look up a specific <em>book</em>
+              Search for a <em>book</em>
             </h2>
 
             <form
@@ -1854,6 +1990,33 @@ export function DiscoverView() {
               Read the blurb, grab an EPUB, send to Kindle, or save straight to
               your shelves.
             </p>
+
+            {!directSearchHasRun.value && recentBooks.length > 0 ? (
+              <div class="ol-recent-searches" aria-label="Recent book searches">
+                <div class="ol-section-row">
+                  <span class="field-label">Recent lookups</span>
+                  <button
+                    type="button"
+                    class="link-btn small"
+                    onClick={clearRecentBookSearches}
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div class="ol-chip-grid">
+                  {recentBooks.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      class="ol-chip"
+                      onClick={() => handleRunRecentBookSearch(term)}
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div id="discover-search-results-wrap" class="ol-results-area">
@@ -1880,6 +2043,32 @@ export function DiscoverView() {
                   : "Checking download sources…"}
               </span>
             </div>
+            {!searchBusy && (searchTotal > 0 || searchEmpty || directSearchError.value) ? (
+              <div class="ol-results-head">
+                <h3>
+                  {searchTotal > 0 ? (
+                    <>
+                      {searchTotal} {searchTotal === 1 ? "match" : "matches"} for{" "}
+                      <em>“{searchedQuery || directSearchQuery.value}”</em>
+                    </>
+                  ) : (
+                    <>
+                      Results for{" "}
+                      <em>“{searchedQuery || directSearchQuery.value}”</em>
+                    </>
+                  )}
+                </h3>
+                <div class="ol-results-head-acts">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    onClick={handleClearBookSearch}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <div id="book-search-results" class="book-grid">
               {directSearchResults.value.map((book, index) => (
                 <DirectSearchCard
@@ -2431,17 +2620,6 @@ export function DiscoverView() {
                 </section>
 
                 <div class="ol-footer-links">
-                  <p>
-                    Know exactly what you want?{" "}
-                    <button
-                      type="button"
-                      class="link-btn"
-                      id="discover-mode-search-btn"
-                      onClick={() => handleModeChange("search")}
-                    >
-                      Search the catalog →
-                    </button>
-                  </p>
                   <p class="ol-footer-sub">
                     Not sure what you want?{" "}
                     <button

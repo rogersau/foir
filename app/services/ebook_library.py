@@ -337,6 +337,7 @@ def save_epub_to_library(
     title: str,
     author: str = "",
     fallback_filename: str = "",
+    quality_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write EPUB bytes into the books directory and point the book at them."""
     if not epub_bytes:
@@ -371,6 +372,14 @@ def save_epub_to_library(
 
                 generate_initial_word_stats_sync(db, book["id"], epub_bytes)
                 schedule_book_word_analysis(db, book["id"])
+            if quality_report is not None:
+                db.set_book_epub_quality(book["id"], quality_report)
+            elif not db.get_book_epub_quality(book["id"]):
+                from app.services.epub_quality import analyze_epub_formatting
+
+                db.set_book_epub_quality(
+                    book["id"], analyze_epub_formatting(epub_bytes).to_dict()
+                )
             return {
                 "book_id": book["id"],
                 "rel_path": existing_rel,
@@ -439,6 +448,14 @@ def save_epub_to_library(
 
     generate_initial_word_stats_sync(db, book["id"], epub_bytes)
     schedule_book_word_analysis(db, book["id"])
+    if quality_report is not None:
+        db.set_book_epub_quality(book["id"], quality_report)
+    else:
+        from app.services.epub_quality import analyze_epub_formatting
+
+        db.set_book_epub_quality(
+            book["id"], analyze_epub_formatting(epub_bytes).to_dict()
+        )
     return {
         "book_id": book["id"],
         "rel_path": rel_path,

@@ -488,7 +488,8 @@ async def _generate_live_swipe_deck(
             if isinstance(parsed, list):
                 raw_candidates = [item for item in parsed if isinstance(item, dict) and item.get("title")]
         except Exception as exc:
-            warning = f"Swipe deck AI call failed ({exc}); using open catalog picks."
+            detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            warning = f"Swipe deck AI call failed ({detail}); using open catalog picks."
             provider = "metadata-fallback"
 
     if not raw_candidates:
@@ -560,8 +561,8 @@ async def _generate_live_swipe_deck(
             if not genres:
                 genres = [str(g) for g in (cached.get("genres") or []) if str(g).strip()]
 
-        skip_external = bool(cached and cached.get("verified") and cover_url)
-        if not skip_external and (not cover_url or not verified):
+        skip_external = bool(cached and cached.get("verified") and cover_url and blurb)
+        if not skip_external and (not cover_url or not verified or not blurb):
             try:
                 meta = await verify_and_enrich_book(client, title=title, author=author, isbn=isbn)
                 cover_url = cover_url or meta.get("cover_url") or ""
@@ -729,6 +730,10 @@ async def refresh_swipe_pool(db: Database, *, force: bool = False) -> int:
         ),
     )
     if not resp.cards:
+        return 0
+    if resp.provider_used == "metadata-fallback" and resolve_llm_provider(db) != "none":
+        # Never poison the warm pool with sparse catalog fallback cards after a
+        # transient LLM timeout or error.
         return 0
     return db.add_swipe_pool_cards(
         [c.model_dump() for c in resp.cards],

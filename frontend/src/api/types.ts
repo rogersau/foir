@@ -38,9 +38,12 @@ export type ThemePreference = "light" | "dark" | "device";
 export type ResolvedTheme = "light" | "dark";
 export type AdminPasswordSource = "db" | "env" | "none";
 
+export type DiscoverMode = "mood" | "search";
+
 export interface Route {
   tab: ValidTab;
   shelf: ValidShelf | null;
+  discoverMode?: DiscoverMode | null;
 }
 
 export interface TropeGroup {
@@ -100,9 +103,82 @@ export interface Book {
   has_epub: boolean;
   epub_filename: string;
   epub_saved_at: string;
+  epub_quality_status?: EpubQualityStatus | "";
+  epub_quality_score?: number | null;
+  epub_quality_issues?: string[];
+  epub_quality_repairable?: boolean;
   has_word_stats?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export type EpubQualityStatus = "ok" | "warning" | "poor";
+
+export interface EpubQualitySample {
+  before: string;
+  after: string;
+  kind: string;
+}
+
+export interface EpubQualityReport {
+  status: EpubQualityStatus;
+  score: number;
+  total_words: number;
+  paragraph_count: number;
+  paragraph_pairs: number;
+  mid_sentence_breaks: number;
+  mid_sentence_break_rate: number;
+  broken_hyphens: number;
+  stray_page_numbers: number;
+  running_headers: number;
+  mojibake_count: number;
+  wall_of_text_count: number;
+  br_wall_chapters: number;
+  double_space_rate: number;
+  image_only: boolean;
+  repairable: boolean;
+  issues: string[];
+  samples: EpubQualitySample[];
+  checked_at: string;
+}
+
+export interface BookEpubQualityResponse {
+  has_epub: boolean;
+  report: EpubQualityReport | null;
+}
+
+export interface EpubRepairResponse {
+  repaired: boolean;
+  merged_paragraphs: number;
+  rejoined_hyphens: number;
+  removed_page_numbers: number;
+  collapsed_double_spaces: number;
+  files_modified: number;
+  reason: string;
+  before: EpubQualityReport | null;
+  after: EpubQualityReport | null;
+  book: Book | null;
+}
+
+export interface EpubQualityScanItem {
+  book_id: number;
+  title: string;
+  author: string;
+  epub_filename: string;
+  status: EpubQualityStatus;
+  score: number;
+  repairable: boolean;
+  issues: string[];
+}
+
+export interface EpubQualityScanResponse {
+  total_epubs: number;
+  scanned: number;
+  cached: number;
+  ok_count: number;
+  warning_count: number;
+  poor_count: number;
+  flagged: EpubQualityScanItem[];
 }
 
 /** Payload accepted by `POST /api/books`. Only `title` is required. */
@@ -983,6 +1059,7 @@ export interface AdminSettings extends ReaderSettings {
   hardcover_api_key: string;
   hardcover_api_key_set: boolean;
   epub_language: string;
+  epub_formatting_check: string;
   opds_url: string;
   opds_urls: string;
   opds_username: string;

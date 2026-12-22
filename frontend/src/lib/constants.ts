@@ -38,6 +38,7 @@ export const TROPE_GROUPS: readonly TropeGroup[] = [
       "Sports Romance",
       "Why Choose / Reverse Harem",
       "MMF / Ménage",
+      "MMF / Sword Crossing",
       "Cowboy / Ranch Romance",
       "Small Town Romance",
       "Possessive / Alpha MMC",

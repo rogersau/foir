@@ -390,3 +390,98 @@ def test_doom_scroll_exclude_titles_filters_repeats_and_skips_history_clutter(
     assert resp.recommendation_id is None
     assert tmp_db.get_recent_recommendations(limit=5) == []
 
+
+def test_mood_prompt_prioritizes_search_skips_generic_hardcover_and_filters_author_as_title(
+    tmp_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_db.set_settings_overrides(
+        {
+            "llm_provider": "gemini",
+            "gemini_api_key": "test-key",
+            "hardcover_api_key": "hc-key",
+        }
+    )
+    tmp_db.upsert_book(
+        {
+            "title": "Behind the Net",
+            "author": "Stephanie Archer",
+            "shelf": "read",
+            "rating": 5,
+            "genres": ["Hockey Romance"],
+            "source_origin": "test",
+        }
+    )
+
+    hardcover_calls = 0
+
+    async def fake_discover(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        nonlocal hardcover_calls
+        hardcover_calls += 1
+        return []
+
+    captured: dict[str, str] = {}
+
+    async def fake_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+        captured["system"] = system_prompt
+        captured["user"] = user_prompt
+        return json.dumps(
+            [
+                {
+                    "title": "Carissa Broadbent",
+                    "author": "Carissa Broadbent",
+                    "blurb": "Hallucinated author name as title.",
+                    "reason": "Should be filtered out.",
+                    "matched_tropes": ["Romantasy"],
+                },
+                {
+                    "title": "Give Me More",
+                    "author": "Sara Cate",
+                    "blurb": "A husband, wife, and best friend explore a polyamorous MMF bond.",
+                    "reason": "Hits the exact MMF sword-crossing dynamic where her boyfriends are together.",
+                    "matched_tropes": ["MMF / Sword Crossing", "Spicy"],
+                },
+            ]
+        )
+
+    async def fake_verify(client: httpx.AsyncClient, *, title: str, author: str = "", isbn: str = "") -> dict[str, Any]:
+        return {
+            "title": title,
+            "author": author,
+            "isbn": "",
+            "published_year": 2022,
+            "page_count": 360,
+            "cover_url": "",
+            "description": "",
+            "genres": ["Romance"],
+            "verified": True,
+        }
+
+    async def fake_sources(query: Any, client: httpx.AsyncClient, db: Database) -> list[SourceOption]:
+        return []
+
+    monkeypatch.setattr(rec_mod, "discover_hardcover_candidates", fake_discover)
+    monkeypatch.setattr(rec_mod, "_call_llm", fake_llm)
+    monkeypatch.setattr(rec_mod, "verify_and_enrich_book", fake_verify)
+    monkeypatch.setattr(rec_mod, "find_all_options", fake_sources)
+
+    resp = asyncio.run(
+        rec_mod.get_recommendations(
+            tmp_db,
+            RecommendationRequest(
+                mood_prompt="When her boyfriends are boyfriends",
+                use_taste_profile=True,
+                count=4,
+            ),
+        )
+    )
+
+    assert hardcover_calls == 0
+    assert resp.provider_used == "gemini"
+    assert "CRITICAL PRIORITY RULE" in captured["system"]
+    assert "PRIMARY SEARCH REQUEST (NON-NEGOTIABLE" in captured["user"]
+    assert "When her boyfriends are boyfriends" in captured["user"]
+    assert "SECONDARY tie-breaker" in captured["user"]
+    assert "FINAL CHECK BEFORE RESPONDING" in captured["user"]
+    assert [r.title for r in resp.recommendations] == ["Give Me More"]
+
+

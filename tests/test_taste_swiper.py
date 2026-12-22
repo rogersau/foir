@@ -477,3 +477,51 @@ def test_extract_epub_opening_excerpt_and_swipe_red_flag(
     assert disc_resp.cards[0].red_flag == "Slow world-building in the first 70 pages."
 
 
+def test_refresh_swipe_pool_skips_caching_fallback_when_llm_configured(
+    tmp_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_db.set_settings_overrides({"llm_provider": "gemini", "gemini_api_key": "test-key"})
+
+    async def failing_llm(db: Database, provider: str, system_prompt: str, user_prompt: str) -> str:
+        raise httpx.ReadTimeout("")
+
+    async def fake_fallback(req: SwipeDeckRequest, exclude_keys: set[str], exclude_titles_norm: set[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "title": "Sparse Catalog Entry",
+                "author": "Some Author",
+                "cover_url": "https://covers.example/sparse.jpg",
+                "blurb": "",
+                "tropes": ["Romantasy"],
+                "vibe": "Romantasy",
+                "spice_level": "any",
+                "verified": True,
+            }
+        ]
+
+    async def fake_verify(client: httpx.AsyncClient, *, title: str, author: str = "", isbn: str = "") -> dict[str, Any]:
+        return {
+            "title": title,
+            "author": author,
+            "cover_url": "https://covers.example/sparse.jpg",
+            "description": "Enriched jacket blurb from catalog lookup.",
+            "verified": True,
+        }
+
+    monkeypatch.setattr(swiper_mod, "_call_llm", failing_llm)
+    monkeypatch.setattr(swiper_mod, "_fallback_swipe_candidates", fake_fallback)
+    monkeypatch.setattr(swiper_mod, "verify_and_enrich_book", fake_verify)
+
+    # Direct deck call enriches missing blurb even on fallback and surfaces exception type.
+    live = asyncio.run(swiper_mod._generate_live_swipe_deck(tmp_db, SwipeDeckRequest(count=2)))
+    assert live.provider_used == "metadata-fallback"
+    assert "ReadTimeout" in live.warning
+    assert live.cards[0].blurb == "Enriched jacket blurb from catalog lookup."
+
+    # Warm pool refresh must NOT store those fallback cards when an LLM is configured.
+    added = asyncio.run(swiper_mod.refresh_swipe_pool(tmp_db, force=True))
+    assert added == 0
+    assert tmp_db.list_swipe_pool_cards(limit=10) == []
+
+
+

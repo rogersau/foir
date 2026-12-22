@@ -175,3 +175,27 @@ def test_trope_counts_endpoint_smart_matching_and_custom_tags(
     # No false positives
     assert "cowboy / ranch romance" not in counts
     assert "omegaverse" not in counts
+
+
+def test_trope_counts_mmf_sword_crossing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_db = Database(db_path=tmp_path / "api_trope_mmf.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    monkeypatch.setattr(main_module.settings, "device_auth_enabled", False)
+    client = TestClient(main_module.app)
+
+    test_db.upsert_book(
+        {
+            "title": "Give Me More",
+            "author": "Sara Cate",
+            "shelf": "read",
+            "genres": ["Romance"],
+            "description": "A spicy MMF romance with sword crossing.",
+            "source_origin": "test",
+        }
+    )
+
+    res = client.get("/api/tropes/counts")
+    assert res.status_code == 200
+    counts = res.json()["counts"]
+    assert counts["mmf / sword crossing"] == 1
+

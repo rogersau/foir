@@ -272,11 +272,18 @@
   background: var(--euc-tint);
 }
 
+.quick-search-icon,
 .release-radar-bell-icon {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
   display: block;
+}
+
+.quick-search-trigger.is-active {
+  border-color: var(--euc-rule);
+  color: var(--euc-deep);
+  background: color-mix(in srgb, var(--euc-tint) 60%, var(--page));
 }
 
 .release-radar-trigger {

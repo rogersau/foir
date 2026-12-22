@@ -6,7 +6,7 @@
  * route hashes, and filenames.
  */
 
-import type { Route, ValidShelf, ValidTab } from "../api/types";
+import type { DiscoverMode, Route, ValidShelf, ValidTab } from "../api/types";
 import {
   ACTIVE_SHELF_STORAGE_KEY,
   ACTIVE_TAB_STORAGE_KEY,
@@ -197,34 +197,52 @@ export function parseRouteFromHash(hash: string = currentHash()): Route | null {
     .replace(/^#\/?/, "")
     .split("?")[0];
   if (!cleaned) return null;
-  const [rawTab, rawShelf] = cleaned.split("/");
+  const [rawTab, rawSub] = cleaned.split("/");
   const tab = (rawTab === "import" ? "settings" : rawTab) as ValidTab;
   if (!VALID_TABS.has(tab)) return null;
   const shelf: ValidShelf | null =
-    tab === "shelves" && VALID_SHELVES.has(rawShelf as ValidShelf)
-      ? (rawShelf as ValidShelf)
+    tab === "shelves" && VALID_SHELVES.has(rawSub as ValidShelf)
+      ? (rawSub as ValidShelf)
       : null;
-  return { tab, shelf };
+  const discoverMode: DiscoverMode | null =
+    tab === "discover"
+      ? rawSub === "search"
+        ? "search"
+        : "mood"
+      : null;
+  return { tab, shelf, discoverMode };
 }
 
-/** Build the canonical hash for a tab (and optional shelf). */
+/** Build the canonical hash for a tab (and optional shelf / discover mode). */
 export function formatRouteHash(
   tab: ValidTab | string,
   shelf: string = DEFAULT_SHELF,
+  discoverMode?: DiscoverMode | null,
 ): string {
   if (tab === "shelves" && shelf && shelf !== "all" && VALID_SHELVES.has(shelf as ValidShelf)) {
     return `#shelves/${shelf}`;
+  }
+  if (tab === "discover" && discoverMode === "search") {
+    return "#discover/search";
   }
   return `#${tab}`;
 }
 
 /** Initial tab/shelf resolution shared by boot and hash navigation. */
-export function getInitialRoute(): { tab: ValidTab; shelf: string } {
+export function getInitialRoute(): {
+  tab: ValidTab;
+  shelf: string;
+  discoverMode: DiscoverMode;
+} {
   const fromHash = parseRouteFromHash();
   if (fromHash) {
     return {
       tab: fromHash.tab,
       shelf: fromHash.tab === "shelves" ? fromHash.shelf || "all" : "all",
+      discoverMode:
+        fromHash.tab === "discover" && fromHash.discoverMode === "search"
+          ? "search"
+          : "mood",
     };
   }
   let savedTab: string | null = null;
@@ -246,5 +264,5 @@ export function getInitialRoute(): { tab: ValidTab; shelf: string } {
     tab === "shelves" && VALID_SHELVES.has(savedShelf as ValidShelf)
       ? (savedShelf as string)
       : "all";
-  return { tab, shelf };
+  return { tab, shelf, discoverMode: "mood" };
 }

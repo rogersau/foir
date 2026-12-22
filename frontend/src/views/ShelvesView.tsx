@@ -604,6 +604,30 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
       </span>,
     );
   }
+  if (
+    book.has_epub &&
+    (book.epub_quality_status === "warning" || book.epub_quality_status === "poor")
+  ) {
+    const firstIssue =
+      book.epub_quality_issues && book.epub_quality_issues.length
+        ? book.epub_quality_issues[0]
+        : "Formatting issues detected — click to inspect or clean up";
+    bespokeBits.push(
+      <button
+        key="epub-quality"
+        type="button"
+        class={
+          book.epub_quality_status === "poor"
+            ? "bespoke-pill bespoke-pill-quality-poor"
+            : "bespoke-pill bespoke-pill-quality-warn"
+        }
+        title={firstIssue}
+        onClick={() => openBookDetail(book, { scrollTo: "formatting" })}
+      >
+        {book.epub_quality_status === "poor" ? "⚠ Formatting issues" : "⚠ Formatting"}
+      </button>,
+    );
+  }
 
   const customTagPills = (book.custom_tags || []).map((tag, index) => (
     <span key={`${tag}-${index}`} class="bespoke-pill">
@@ -626,11 +650,37 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
 
   const epubGrabContext = {
     bookId: book.id,
-    onSaved: ({ filename }: { filename: string }) => {
+    onSaved: ({
+      filename,
+      formattingStatus,
+      formattingScore,
+      formattingIssues,
+      formattingRepairable,
+    }: {
+      filename: string;
+      formattingStatus?: string;
+      formattingScore?: number | null;
+      formattingIssues?: string[];
+      formattingRepairable?: boolean;
+    }) => {
       updateBookInState({
         ...book,
         has_epub: true,
         epub_filename: filename || book.epub_filename,
+        epub_quality_status:
+          formattingStatus === "ok" ||
+          formattingStatus === "warning" ||
+          formattingStatus === "poor"
+            ? formattingStatus
+            : book.epub_quality_status,
+        epub_quality_score:
+          formattingScore !== undefined ? formattingScore : book.epub_quality_score,
+        epub_quality_issues:
+          formattingIssues !== undefined ? formattingIssues : book.epub_quality_issues,
+        epub_quality_repairable:
+          formattingRepairable !== undefined
+            ? formattingRepairable
+            : book.epub_quality_repairable,
       });
       void refreshHeaderStats();
     },
@@ -716,6 +766,25 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
                     >
                       <span class="shelf-menu-icon" aria-hidden="true">✦</span>
                       <span>Word Stats</span>
+                    </button>
+                  ) : null}
+                  {book.has_epub ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="shelf-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        openBookDetail(book, { scrollTo: "formatting" });
+                      }}
+                    >
+                      <span class="shelf-menu-icon" aria-hidden="true">
+                        {book.epub_quality_status === "warning" ||
+                        book.epub_quality_status === "poor"
+                          ? "⚠"
+                          : "✓"}
+                      </span>
+                      <span>EPUB Formatting</span>
                     </button>
                   ) : null}
                   <button
@@ -1886,13 +1955,15 @@ export function ShelvesView() {
   const [enrichBusy, setEnrichBusy] = useState(false);
   const [enrichRunning, setEnrichRunning] = useState(false);
   const [enrichLabel, setEnrichLabel] = useState("✦ Enrich Covers & Genres");
+  const [qualityScanBusy, setQualityScanBusy] = useState(false);
+  const [qualityScanLabel, setQualityScanLabel] = useState("✓ Check EPUB Formatting");
 
   const detectRunningRef = useRef(false);
   const detectStopRef = useRef(false);
   const enrichRunningRef = useRef(false);
   const enrichStopRef = useRef(false);
 
-  const organizeRunning = detectRunning || illustrateBusy || enrichRunning;
+  const organizeRunning = detectRunning || illustrateBusy || enrichRunning || qualityScanBusy;
 
   const isWatchlistShelf = shelf === "watchlist";
   const isSharedShelf = shelf === "shared";
@@ -2166,6 +2237,43 @@ export function ShelvesView() {
     }
   };
 
+  const handleScanEpubQuality = async (): Promise<void> => {
+    if (qualityScanBusy) return;
+    setQualityScanBusy(true);
+    setQualityScanLabel("Checking EPUBs…");
+    setBannerText("Scanning saved EPUBs for mid-sentence paragraph breaks & PDF glitches…");
+    try {
+      const res = await apiClient.books.scanEpubQuality(false);
+      const flaggedCount = res.warning_count + res.poor_count;
+      let message = "";
+      if (res.total_epubs === 0) {
+        message = "No saved EPUBs found on your shelves to inspect.";
+      } else if (flaggedCount === 0) {
+        message = `Checked ${res.total_epubs} EPUB${res.total_epubs === 1 ? "" : "s"} — all clean!`;
+      } else {
+        const preview = res.flagged
+          .slice(0, 3)
+          .map((item) => item.title)
+          .join(", ");
+        const extra = res.flagged.length > 3 ? ` (+${res.flagged.length - 3} more)` : "";
+        message = `Checked ${res.total_epubs} EPUBs · ${res.ok_count} clean · ${flaggedCount} with formatting issues: ${preview}${extra}. Click any ⚠ badge to inspect, repair, or replace.`;
+      }
+      setBannerText(message);
+      showToast(
+        flaggedCount > 0
+          ? `Found ${flaggedCount} EPUB${flaggedCount === 1 ? "" : "s"} with formatting issues.`
+          : message,
+      );
+      await loadShelves();
+    } catch (err) {
+      showToast(errorMessage(err, "Could not scan EPUB formatting."), true);
+      setBannerText("");
+    } finally {
+      setQualityScanBusy(false);
+      setQualityScanLabel("✓ Check EPUB Formatting");
+    }
+  };
+
   /* ----- Shelf list body -------------------------------------------- */
 
   let listBody: ComponentChildren = null;
@@ -2339,6 +2447,23 @@ export function ShelvesView() {
                   <span class="organize-menu-title">{enrichLabel}</span>
                   <span class="organize-menu-desc">
                     Fill in missing covers, pages, and genres
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="organize-menu-item"
+                  id="scan-epub-quality-btn"
+                  title="Scan saved EPUBs for broken paragraphs, PDF artifacts, and garbled text"
+                  disabled={qualityScanBusy}
+                  onClick={() => {
+                    setOrganizeOpen(false);
+                    void handleScanEpubQuality();
+                  }}
+                >
+                  <span class="organize-menu-title">{qualityScanLabel}</span>
+                  <span class="organize-menu-desc">
+                    Audit saved EPUBs for broken paragraphs &amp; PDF rips
                   </span>
                 </button>
               </div>

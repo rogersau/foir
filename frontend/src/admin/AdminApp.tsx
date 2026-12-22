@@ -123,6 +123,7 @@ interface SettingsFormState {
   libgen_enabled: boolean;
   libgen_mirrors: string;
   libgen_language: string;
+  epub_formatting_check: string;
   kindle_email: string;
   nightmail_api_key: string;
   nightmail_base_url: string;
@@ -159,6 +160,7 @@ const EMPTY_SETTINGS_FORM: SettingsFormState = {
   libgen_enabled: true,
   libgen_mirrors: "",
   libgen_language: "english",
+  epub_formatting_check: "prefer_clean",
   kindle_email: "",
   nightmail_api_key: "",
   nightmail_base_url: "https://nightmail.dev",
@@ -196,6 +198,7 @@ function settingsToForm(settings: AdminSettings): SettingsFormState {
     libgen_enabled: settings.libgen_enabled !== false,
     libgen_mirrors: settings.libgen_mirrors || "",
     libgen_language: settings.libgen_language || "english",
+    epub_formatting_check: settings.epub_formatting_check || "prefer_clean",
     kindle_email: settings.kindle_email || "",
     nightmail_api_key: "",
     nightmail_base_url: settings.nightmail_base_url || "https://nightmail.dev",
@@ -591,6 +594,7 @@ export function AdminApp() {
       libgen_enabled: form.libgen_enabled,
       libgen_mirrors: form.libgen_mirrors.trim(),
       libgen_language: form.libgen_language.trim(),
+      epub_formatting_check: form.epub_formatting_check,
       kindle_email: form.kindle_email.trim(),
       nightmail_api_key: form.nightmail_api_key,
       nightmail_base_url: form.nightmail_base_url.trim(),
@@ -1173,7 +1177,7 @@ export function AdminApp() {
                   <input
                     type="text"
                     id="set-gemini-model"
-                    placeholder="gemini-flash-lite-latest"
+                    placeholder="gemini-flash-latest"
                     value={form.gemini_model}
                     onInput={(event) => updateForm("gemini_model", event.currentTarget.value)}
                   />
@@ -1401,6 +1405,36 @@ export function AdminApp() {
                 <p class="small muted" id="libgen-status">
                   {libgenStatusText}
                 </p>
+              </div>
+
+              <div class="card stack">
+                <h3>EPUB Formatting Validation</h3>
+                <p class="muted small">
+                  Inspects downloaded EPUB prose for mid-sentence paragraph breaks, PDF line-wrap
+                  artifacts, stray page numbers, garbled encoding, and image-only scans.
+                </p>
+                <div class="field-group">
+                  <label class="field-label" for="set-epub-formatting-check">
+                    Validation Mode
+                  </label>
+                  <select
+                    id="set-epub-formatting-check"
+                    value={form.epub_formatting_check}
+                    onChange={(event) =>
+                      updateForm("epub_formatting_check", event.currentTarget.value)
+                    }
+                  >
+                    <option value="prefer_clean">
+                      Prefer clean copies (skip messy PDF rips, fall back with warning if none found)
+                    </option>
+                    <option value="strict">
+                      Strict (reject poorly formatted EPUBs outright)
+                    </option>
+                    <option value="off">
+                      Off (skip formatting check during downloads)
+                    </option>
+                  </select>
+                </div>
               </div>
 
               <div class="card stack">

@@ -253,8 +253,6 @@
 
 .dj-side-cue {
   position: absolute;
-  top: 44%;
-  transform: translateY(-50%);
   z-index: 3;
   font-family: var(--font-mono);
   font-size: 0.56rem;
@@ -262,11 +260,18 @@
   text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0.82;
+  opacity: 0.88;
   padding: 0.2rem 0.44rem;
   border-radius: var(--pill);
   border: 1px solid var(--rule-soft);
-  background: color-mix(in srgb, var(--page) 78%, transparent);
+  background: color-mix(in srgb, var(--page) 82%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.dj-side-cue.left,
+.dj-side-cue.right {
+  top: 44%;
+  transform: translateY(-50%);
 }
 
 .dj-side-cue.left {
@@ -278,7 +283,37 @@
   right: 8px;
   color: var(--euc-deep);
   border-color: var(--euc-rule);
-  background: color-mix(in srgb, var(--euc-tint) 76%, transparent);
+  background: color-mix(in srgb, var(--euc-tint) 80%, transparent);
+  opacity: 0.92;
+}
+
+.dj-side-cue.up,
+.dj-side-cue.down {
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+}
+
+.dj-side-cue.up {
+  top: 10px;
+  color: var(--euc-deep);
+  border-color: var(--euc-soft);
+  background: var(--euc-tint);
+  opacity: 0.96;
+  box-shadow: 0 2px 6px -3px rgba(20, 24, 18, 0.35);
+}
+
+.dj-side-cue.down {
+  bottom: 14px;
+  color: var(--ink-muted);
+  border-color: var(--rule);
+  background: color-mix(in srgb, var(--page) 88%, transparent);
+  opacity: 0.94;
+  box-shadow: 0 2px 6px -3px rgba(20, 24, 18, 0.22);
+}
+
+.dj-front.has-slip .dj-side-cue.down {
+  bottom: 104px;
 }
 
 .dj-flip-pill {
@@ -2173,4 +2208,897 @@
 .dj-dock-utilities .link-btn:disabled {
   opacity: 0.38;
   cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Mood Swipe v3 — Option B (One Control Row + Inline Card Ribbon + Deck Sheet)
+   & Option D (Desktop Two-Page Spread ≥900px)
+   ========================================================================== */
+
+/* Single quiet control row (replaces stacked controls + 4rem ribbon hacks) */
+.swipe-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.swipe-controls-bar .swipe-mode-toggle {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+}
+
+.swipe-mix-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-shrink: 0;
+  padding: 0.32rem 0.68rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--rule);
+  background: var(--page);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.swipe-mix-chip:hover {
+  border-color: var(--euc);
+  color: var(--ink);
+}
+
+.swipe-mix-spark {
+  color: var(--euc-deep);
+}
+
+.swipe-mix-caret {
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+/* One-line dismissible hangover notice (only when active) */
+.swipe-hangover-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding: 0.3rem 0.5rem 0.3rem 0.68rem;
+  border-left: 2px solid var(--rule-strong);
+  background: color-mix(in srgb, var(--page-tint) 75%, transparent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.swipe-hangover-notice .swipe-hangover-text {
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swipe-hangover-dismiss {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0.1rem 0.28rem;
+  cursor: pointer;
+}
+
+.swipe-hangover-dismiss:hover {
+  color: var(--ink);
+}
+
+/* Inline bookmark ribbon hanging from top-right edge of the card itself */
+.swipe-ribbon.swipe-ribbon-inline {
+  position: absolute;
+  top: -1px;
+  right: 14px;
+  z-index: 12;
+  width: 48px;
+  min-height: 62px;
+  padding: 0.38rem 0.2rem 0.82rem;
+  border: 1px solid var(--rule);
+  border-top: 0;
+  background: var(--page-tint);
+  color: var(--ink-soft);
+  box-shadow: none;
+  filter: drop-shadow(0 3px 6px rgba(15, 18, 14, 0.28));
+}
+
+.swipe-ribbon.swipe-ribbon-inline.is-tbr,
+.swipe-ribbon.swipe-ribbon-inline.is-ready {
+  width: 54px;
+}
+
+.swipe-ribbon.swipe-ribbon-inline .swipe-ribbon-num {
+  font-size: 1.26rem;
+  color: var(--ink);
+}
+
+.swipe-ribbon.swipe-ribbon-inline .swipe-ribbon-state {
+  font-size: 0.44rem;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+
+.swipe-ribbon.swipe-ribbon-inline.is-ready {
+  background: var(--euc);
+  border-color: var(--euc);
+  color: var(--on-euc);
+}
+
+.swipe-ribbon.swipe-ribbon-inline.is-ready .swipe-ribbon-num,
+.swipe-ribbon.swipe-ribbon-inline.is-ready .swipe-ribbon-state {
+  color: var(--on-euc);
+}
+
+.swipe-ribbon-meter {
+  display: block;
+  width: 18px;
+  height: 2.5px;
+  margin-top: 0.18rem;
+  border-radius: 99px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.swipe-ribbon-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--euc);
+  transition: width 0.28s ease;
+}
+
+/* Reclaimed card height (+~75px on mobile so the book is the hero) */
+.dj-deck {
+  height: clamp(355px, 47dvh, 435px);
+  margin-top: 0.1rem;
+}
+
+.dj-peek.dj-peek-blind {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(120, 88, 52, 0.03) 0px,
+      rgba(120, 88, 52, 0.03) 3px,
+      transparent 3px,
+      transparent 8px
+    ),
+    linear-gradient(155deg, rgba(216, 195, 165, 0.32) 0%, rgba(198, 170, 132, 0.25) 100%);
+}
+
+[data-theme="dark"] .dj-peek.dj-peek-blind {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 232, 200, 0.025) 0px,
+      rgba(255, 232, 200, 0.025) 3px,
+      transparent 3px,
+      transparent 8px
+    ),
+    linear-gradient(155deg, #2b241d 0%, #201b16 100%);
+}
+
+/* Accent discipline on card front: calm neutrals so Save TBR & pinned tropes stand out */
+.dj-blind-stamp {
+  color: var(--ink-muted);
+}
+
+.dj-slip {
+  border-left: 2.5px solid var(--rule);
+}
+
+.dj-slip-prose {
+  border-left-color: var(--ink-muted);
+}
+
+.dj-tape {
+  background: var(--page-tint);
+  border: 1px solid var(--rule-soft);
+  opacity: 0.9;
+}
+
+.dj-slip-kicker {
+  color: var(--ink-muted);
+}
+
+.dj-back-top {
+  padding: 0 4.1rem 0.5rem 0;
+  color: var(--ink-muted);
+}
+
+/* Floating calibration pulse overlay inside deck (never bounces dock) */
+.dj-calibration-overlay {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 14;
+  margin-top: 0;
+  background: color-mix(in srgb, var(--page) 95%, var(--euc-tint));
+  box-shadow: var(--sheet-shadow-lift);
+}
+
+/* Flat wrapper below 900px; transforms into 2-page spread at ≥900px */
+.dj-spread,
+.dj-spread-left,
+.dj-spread-right,
+.dj-right-footer {
+  display: contents;
+}
+
+.dj-spread-gutter {
+  display: none;
+}
+
+.dj-signal-desktop-only {
+  display: none;
+}
+
+/* Clean below-card editorial metadata (Option A content rules) */
+.dj-title-block {
+  min-width: 0;
+}
+
+.dj-title-block h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.26rem, 5vw, 1.52rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dj-title-block h3.is-blind-vibe {
+  font-style: italic;
+  font-weight: 400;
+}
+
+.dj-title-by.is-blind-sub {
+  margin-top: 0.22rem;
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 0.56rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+/* Plain monospace spec line (zero pills!) */
+.swipe-commitment-strip {
+  gap: 0.18rem 0.36rem;
+  font-size: 0.61rem;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+}
+
+.swipe-spec-sep {
+  color: var(--ink-faint);
+}
+
+.swipe-spec-friend {
+  color: #8c5c2e;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .swipe-spec-friend {
+  color: #d9b38c;
+}
+
+.swipe-spec-match {
+  color: var(--ink-soft);
+}
+
+.swipe-headsup-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.swipe-headsup-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.swipe-card-why {
+  padding: 0.08rem 0 0.08rem 0.55rem;
+  border-left: 2px solid var(--rule-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+/* Single-row thumb dock: Undo · Pass / EPUB / Save TBR · Overflow ⋯ */
+.dj-dock.dj-dock-bar {
+  margin-top: 0.65rem;
+  padding: 0 0.15rem 1.05rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dj-dock-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.95rem;
+}
+
+.dj-dock-bar .dj-big {
+  width: 54px;
+  height: 54px;
+  font-size: 1.22rem;
+}
+
+.dj-dock-bar .dj-yes-btn {
+  width: 60px;
+  height: 60px;
+  font-size: 1.38rem;
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--euc) 55%, transparent);
+}
+
+/* Neutral EPUB button so Save TBR is the lone dominant sage button */
+.dj-dock-bar .dj-super-btn {
+  background: var(--page);
+  border-color: var(--rule);
+  color: var(--ink-soft);
+}
+
+.dj-dock-bar .dj-super-btn:hover {
+  border-color: var(--ink-soft);
+  color: var(--ink);
+  background: var(--page-tint);
+}
+
+.dj-dock-bar .dj-super-btn.has-epub {
+  border-color: var(--ink-muted);
+}
+
+.dj-edge-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--rule-soft);
+  background: transparent;
+  color: var(--ink-muted);
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.dj-edge-btn:hover:not(:disabled) {
+  border-color: var(--rule);
+  background: var(--page);
+  color: var(--ink);
+}
+
+.dj-edge-btn:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.dj-more-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.dj-overflow-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.55rem);
+  z-index: 30;
+  min-width: 172px;
+  padding: 0.3rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  box-shadow: var(--sheet-shadow-lift);
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  animation: calibration-pop 0.15s ease-out;
+}
+
+.dj-overflow-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.48rem 0.65rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.dj-overflow-item:hover {
+  background: var(--page-tint);
+  color: var(--ink);
+}
+
+.dj-overflow-item.dj-overflow-danger:hover {
+  color: #a9442c;
+}
+
+[data-theme="dark"] .dj-overflow-item.dj-overflow-danger:hover {
+  color: #dc836d;
+}
+
+/* Deck Mix & Presentation Sheet (SwipeDeckSheet) */
+.swipe-sheet-card {
+  width: min(440px, 100%);
+  padding: 1.25rem 1.35rem 1.4rem;
+}
+
+.swipe-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.swipe-sheet-section + .swipe-sheet-section {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.swipe-sheet-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.swipe-sheet-radio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.62rem 0.78rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--rule-soft);
+  background: var(--page);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.swipe-sheet-radio:hover {
+  border-color: var(--rule);
+  background: var(--page-tint);
+}
+
+.swipe-sheet-radio.is-selected {
+  border-color: var(--euc-rule);
+  background: var(--euc-tint);
+}
+
+.swipe-sheet-radio-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.swipe-sheet-radio-label {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.swipe-sheet-radio-desc {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
+.swipe-sheet-radio-mark {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  color: var(--ink-muted);
+}
+
+.swipe-sheet-radio.is-selected .swipe-sheet-radio-mark {
+  color: var(--euc-deep);
+}
+
+.swipe-sheet-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.swipe-sheet-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.swipe-sheet-switch-title {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.swipe-sheet-switch-desc {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
+.swipe-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--pill);
+  background: var(--page-tint);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.swipe-switch.is-on {
+  background: var(--euc);
+  border-color: var(--euc);
+}
+
+.swipe-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.swipe-switch.is-on .swipe-switch-thumb {
+  transform: translateX(20px);
+  background: var(--on-euc);
+}
+
+.swipe-sheet-hangover {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.swipe-sheet-hangover-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.swipe-sheet-label {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.swipe-sheet-hangover-title {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.swipe-sheet-signal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.swipe-sheet-signal-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--ink-muted);
+}
+
+.swipe-sheet-signal-lines b {
+  color: var(--euc-deep);
+  font-weight: 500;
+}
+
+.swipe-sheet-signal-lines s {
+  color: var(--ink-faint);
+}
+
+/* Mobile sizing: bigger hero card & clean bottom sheet */
+@media (max-width: 768px) {
+  .dj-deck {
+    height: clamp(332px, 46dvh, 415px);
+  }
+
+  .dj-cover-frame {
+    width: clamp(148px, 40vw, 174px);
+    height: clamp(222px, 31dvh, 260px);
+  }
+
+  .dj-front.has-slip .dj-side-cue.down {
+    bottom: 96px;
+  }
+
+  .dj-meta-below {
+    margin-top: 0.62rem;
+    gap: 0.42rem;
+  }
+
+  .dj-dock.dj-dock-bar {
+    margin-top: 0.55rem;
+    padding: 0 0.1rem 0.95rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal.swipe-sheet-modal {
+    align-items: end;
+    padding: 0;
+  }
+
+  .swipe-sheet-card {
+    width: 100%;
+    border-radius: 16px 16px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 1.15rem 1.2rem calc(1.35rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 440px) {
+  .swipe-controls-bar {
+    gap: 0.35rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .swipe-mix-chip {
+    padding: 0.27rem 0.56rem;
+    font-size: 0.52rem;
+  }
+
+  .dj-deck {
+    height: clamp(310px, 45dvh, 386px);
+  }
+
+  .dj-cover-frame {
+    width: clamp(138px, 39vw, 162px);
+    height: clamp(206px, 29.5dvh, 242px);
+  }
+
+  .dj-side-cue.up {
+    top: 8px;
+  }
+
+  .dj-front.has-slip .dj-side-cue.down {
+    bottom: 90px;
+  }
+
+  .dj-dock-center {
+    gap: 0.72rem;
+  }
+
+  .dj-dock-bar .dj-big {
+    width: 50px;
+    height: 50px;
+    font-size: 1.14rem;
+  }
+
+  .dj-dock-bar .dj-yes-btn {
+    width: 56px;
+    height: 56px;
+    font-size: 1.28rem;
+  }
+
+  .dj-edge-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 0.92rem;
+  }
+}
+
+/* Option D: Desktop Two-Page Spread (≥900px) */
+@media (min-width: 900px) {
+  .swipe-shell {
+    max-width: 900px;
+  }
+
+  .swipe-loading,
+  .swipe-empty-state {
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .swipe-controls-bar {
+    margin-bottom: 0.85rem;
+  }
+
+  .dj-spread {
+    display: grid;
+    grid-template-columns: minmax(320px, 415px) 1px minmax(0, 1fr);
+    align-items: stretch;
+    background: var(--page);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--sheet-shadow);
+  }
+
+  .dj-spread-left {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.65rem 1.85rem;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    background: linear-gradient(
+      to left,
+      color-mix(in srgb, var(--ink) 4%, transparent) 0%,
+      transparent 16%
+    );
+  }
+
+  .dj-spread-left .dj-deck {
+    width: 100%;
+    max-width: 336px;
+    height: 432px;
+    margin-top: 0;
+  }
+
+  .dj-spread-left .dj-cover-frame {
+    width: 174px;
+    height: 260px;
+  }
+
+  .dj-spread-left .dj-front.has-slip .dj-side-cue.down {
+    bottom: 112px;
+  }
+
+  .dj-spread-gutter {
+    display: block;
+    background: var(--rule);
+    box-shadow:
+      -6px 0 14px color-mix(in srgb, var(--ink) 7%, transparent),
+      6px 0 14px color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+
+  .dj-spread-right {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.85rem 2.1rem 1.4rem;
+    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    min-width: 0;
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--ink) 3%, transparent) 0%,
+      transparent 14%
+    );
+  }
+
+  .dj-spread-right .dj-meta-below {
+    margin-top: 0;
+    padding: 0;
+    gap: 0.65rem;
+  }
+
+  .dj-spread-right .dj-title-block h3 {
+    font-size: clamp(1.52rem, 2.2vw, 1.92rem);
+    -webkit-line-clamp: 3;
+  }
+
+  .dj-spread-right .dj-title-by {
+    font-size: 0.98rem;
+  }
+
+  .dj-spread-right .dj-title-by.is-blind-sub {
+    font-size: 0.6rem;
+  }
+
+  .dj-spread-right .swipe-commitment-strip {
+    font-size: 0.66rem;
+  }
+
+  .dj-spread-right .swipe-card-hook {
+    font-size: 1.05rem;
+    -webkit-line-clamp: 3;
+  }
+
+  .dj-right-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .dj-signal-desktop-only {
+    display: flex;
+    margin-top: 0;
+    padding: 0.45rem 0 0;
+  }
+
+  .dj-spread-right .dj-dock.dj-dock-bar {
+    margin-top: 0.25rem;
+    padding: 0 0 1.15rem;
+    justify-content: flex-start;
+    gap: 0.95rem;
+  }
+
+  .dj-spread-right .dj-dock-center {
+    gap: 1.05rem;
+  }
+
+  .dj-spread-right .swipe-kbd-hint {
+    display: flex;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.9rem;
+    margin-top: 0.1rem;
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--rule-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-switch,
+  .swipe-switch-thumb,
+  .swipe-ribbon-meter-fill,
+  .dj-overflow-menu {
+    transition: none;
+    animation: none;
+  }
 }
