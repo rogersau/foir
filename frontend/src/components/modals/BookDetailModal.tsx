@@ -45,6 +45,11 @@ import {
   showToast,
 } from "../../state/app";
 import {
+  offlineCachedBookIds,
+  openEpubReader,
+  saveBookForOffline,
+} from "../../state/reader";
+import {
   customTags,
   loadCurrentlyReading,
   loadCustomTags,
@@ -1539,7 +1544,7 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
             class={clippingsVisible ? "bd-clippings-wrap" : "bd-clippings-wrap hidden"}
           >
             <div class="oc-scale-name" style={{ marginBottom: "0.45rem" }}>
-              Your Kindle Highlights
+              Your Highlights
             </div>
             <div id="bd-clippings-list" class="bd-clippings-list">
               {clippings.map((clipping) => (
@@ -1553,6 +1558,30 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
           {/* Local EPUB utilities + destructive action */}
           <div class="row-between oc-utility-row">
             <div class="oc-utility-links">
+              {book.has_epub ? (
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  id="bd-read-epub-btn"
+                  onClick={() => {
+                    closeBookDetail();
+                    openEpubReader(book);
+                  }}
+                >
+                  📖 Read Now
+                  {offlineCachedBookIds.value.has(book.id) ? " (Offline)" : ""}
+                </button>
+              ) : null}
+              {book.has_epub && !offlineCachedBookIds.value.has(book.id) ? (
+                <button
+                  type="button"
+                  class="link-btn"
+                  id="bd-save-offline-btn"
+                  onClick={() => void saveBookForOffline(book)}
+                >
+                  ↓ Save Offline
+                </button>
+              ) : null}
               {book.has_epub ? (
                 <a
                   class="link-btn"

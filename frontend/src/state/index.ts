@@ -29,6 +29,7 @@ import {
 } from "./discover";
 import { ensureSwipeDeckLoaded } from "./swipe";
 import { loadWatchlist } from "./watchlist";
+import { initOfflineReaderLifecycle } from "./reader";
 
 export * from "./app";
 export * from "./shelves";
@@ -36,6 +37,8 @@ export * from "./discover";
 export * from "./swipe";
 export * from "./shared";
 export * from "./watchlist";
+export * from "./reader";
+export * from "./buddy";
 
 /**
  * Wire the default tab loaders used by the legacy app:
@@ -91,7 +94,10 @@ export function initStateLayer(opts: InitStateLayerOptions = {}): () => void {
   const { registerDefaultHooks = true, loadInitialTab = true } = opts;
   stateLayerInitialized = true;
 
-  const cleanups: Array<() => void> = [initThemeListener()];
+  const cleanups: Array<() => void> = [
+    initThemeListener(),
+    initOfflineReaderLifecycle(),
+  ];
   if (registerDefaultHooks) cleanups.push(registerDefaultTabLoadHooks());
   cleanups.push(initRouting({ load: loadInitialTab }));
 

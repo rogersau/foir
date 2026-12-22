@@ -2644,16 +2644,27 @@ export function DiscoverView() {
                   <span class="field-label">
                     Loved by Friends · 5★ Picks
                   </span>
-                  <button
-                    type="button"
-                    class="link-btn small friend-lane-swipe-link"
-                    onClick={() => {
-                      setSwipeMode("friends");
-                      switchTab("swipe");
-                    }}
-                  >
-                    Swipe Friends&apos; 5★ →
-                  </button>
+                  <div style={{ display: "flex", gap: "0.85rem", alignItems: "center" }}>
+                    <button
+                      type="button"
+                      class="link-btn small"
+                      onClick={() =>
+                        switchTab("shelves", { shelf: "buddy" })
+                      }
+                    >
+                      ♡ Buddy Reads &amp; Overlap →
+                    </button>
+                    <button
+                      type="button"
+                      class="link-btn small friend-lane-swipe-link"
+                      onClick={() => {
+                        setSwipeMode("friends");
+                        switchTab("swipe");
+                      }}
+                    >
+                      Swipe Friends&apos; 5★ →
+                    </button>
+                  </div>
                 </div>
                 <div class="friend-lane" id="friend-favorites-lane">
                   {friendPicks.slice(0, 12).map((item, index) => (

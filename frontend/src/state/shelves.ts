@@ -40,6 +40,11 @@ import {
   sharedEpubsLoaded,
 } from "./shared";
 import { loadWatchlist, watchlistPillCount } from "./watchlist";
+import {
+  activeBuddyReadsCount,
+  buddyLoaded,
+  loadBuddyAndOverlaps,
+} from "./buddy";
 
 export type ShelfName = ValidShelf;
 
@@ -129,6 +134,7 @@ export const effectiveShelfCounts = computed<ShelfCounts>(() => {
     downloaded: local.downloaded ?? null,
     shared: sharedEpubPillCount.value,
     watchlist: watchlistPillCount.value,
+    buddy: activeBuddyReadsCount.value,
   };
 });
 
@@ -142,6 +148,7 @@ function countBooksByShelf(allBooks: readonly Book[]): Record<ValidShelf, number
     downloaded: 0,
     shared: sharedEpubPillCount.value ?? 0,
     watchlist: watchlistPillCount.value ?? 0,
+    buddy: activeBuddyReadsCount.value ?? 0,
   };
   for (const book of allBooks) {
     if (book.shelf === "to-read") counts["to-read"] += 1;
@@ -275,9 +282,32 @@ export async function loadShelves(): Promise<Book[]> {
   const search = searchQuery.value.trim();
   booksLoading.value = true;
 
-  // Lazily prime the Shared Library pill count whenever the shelves tab loads.
+  // Lazily prime the Shared Library & Buddy Reads pill counts whenever shelves load.
   if (currentShelf.value !== "shared" && !sharedEpubsLoaded.value) {
     void loadSharedEpubs({ quiet: true });
+  }
+  if (currentShelf.value !== "buddy" && !buddyLoaded.value) {
+    void loadBuddyAndOverlaps({ quiet: true });
+  }
+
+  if (currentShelf.value === "buddy") {
+    try {
+      await Promise.all([
+        loadBuddyAndOverlaps(),
+        apiClient.books
+          .list({ shelf: "currently-reading", sort: "recent" })
+          .then((reading) => {
+            if (Array.isArray(reading)) currentlyReadingBooks.value = reading;
+          })
+          .catch(() => {}),
+      ]);
+      if (shelfCounts.value.downloaded === undefined) {
+        void syncAllShelfCounts();
+      }
+      return books.value;
+    } finally {
+      booksLoading.value = false;
+    }
   }
 
   if (currentShelf.value === "shared") {

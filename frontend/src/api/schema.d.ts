@@ -157,6 +157,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/library-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Library Health */
+        get: operations["get_admin_library_health_api_admin_library_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/non-english": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Admin Non English Title */
+        post: operations["record_admin_non_english_title_api_admin_library_health_non_english_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/non-english/{item_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Admin Non English Title */
+        post: operations["dismiss_admin_non_english_title_api_admin_library_health_non_english__item_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/non-english/{item_id}/regrab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regrab Admin Non English Title */
+        post: operations["regrab_admin_non_english_title_api_admin_library_health_non_english__item_id__regrab_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/repair/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Repair Admin Broken Covers */
+        post: operations["repair_admin_broken_covers_api_admin_library_health_repair_covers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/repair/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Admin Duplicate Isbns */
+        post: operations["merge_admin_duplicate_isbns_api_admin_library_health_repair_duplicates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/repair/formatting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Repair Admin Formatting */
+        post: operations["repair_admin_formatting_api_admin_library_health_repair_formatting_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/repair/series-gap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Repair Admin Series Gap */
+        post: operations["repair_admin_series_gap_api_admin_library_health_repair_series_gap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library-health/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan Admin Library Health */
+        post: operations["scan_admin_library_health_api_admin_library_health_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/login": {
         parameters: {
             query?: never;
@@ -687,6 +840,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/{book_id}/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Book Highlights */
+        get: operations["list_book_highlights_api_books__book_id__highlights_get"];
+        put?: never;
+        /** Create Book Highlight */
+        post: operations["create_book_highlight_api_books__book_id__highlights_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/books/{book_id}/highlights/{highlight_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Book Highlight */
+        delete: operations["delete_book_highlight_api_books__book_id__highlights__highlight_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Book Highlight */
+        patch: operations["update_book_highlight_api_books__book_id__highlights__highlight_id__patch"];
+        trace?: never;
+    };
+    "/api/books/{book_id}/reader/package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Book Reader Package
+         * @description Return a sanitized, offline-cacheable EPUB chapter package with progress & highlights.
+         */
+        get: operations["get_book_reader_package_api_books__book_id__reader_package_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/books/{book_id}/reader/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Book Reader Progress */
+        get: operations["get_book_reader_progress_api_books__book_id__reader_progress_get"];
+        /** Save Book Reader Progress */
+        put: operations["save_book_reader_progress_api_books__book_id__reader_progress_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/{book_id}/revert-cover": {
         parameters: {
             query?: never;
@@ -759,6 +986,92 @@ export interface paths {
          */
         post: operations["refresh_book_word_stats_api_books__book_id__word_stats_refresh_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/buddy-reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Buddy Reads */
+        get: operations["get_buddy_reads_api_buddy_reads_get"];
+        put?: never;
+        /** Create Buddy Read Endpoint */
+        post: operations["create_buddy_read_endpoint_api_buddy_reads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/buddy-reads/{buddy_read_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Buddy Read Endpoint */
+        patch: operations["patch_buddy_read_endpoint_api_buddy_reads__buddy_read_id__patch"];
+        trace?: never;
+    };
+    "/api/buddy-reads/{buddy_read_id}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join Buddy Read Endpoint */
+        post: operations["join_buddy_read_endpoint_api_buddy_reads__buddy_read_id__join_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/buddy-reads/{buddy_read_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Buddy Read Note */
+        post: operations["post_buddy_read_note_api_buddy_reads__buddy_read_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/buddy-reads/{buddy_read_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Buddy Read Note */
+        delete: operations["remove_buddy_read_note_api_buddy_reads__buddy_read_id__notes__note_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -979,6 +1292,40 @@ export interface paths {
         };
         /** Health */
         get: operations["health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List All Highlights */
+        get: operations["list_all_highlights_api_highlights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/household/overlaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Household Overlaps */
+        get: operations["household_overlaps_api_household_overlaps_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2022,6 +2369,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveNonEnglishEpubOut */
+        ActiveNonEnglishEpubOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Detected Language
+             * @default
+             */
+            detected_language: string;
+            /**
+             * Epub Filename
+             * @default
+             */
+            epub_filename: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
         /** AdminChangeRequestOut */
         AdminChangeRequestOut: {
             /**
@@ -2096,6 +2482,320 @@ export interface components {
              */
             user_name: string;
         };
+        /** AdminCoverRepairItemOut */
+        AdminCoverRepairItemOut: {
+            /** Book Id */
+            book_id: number;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Method
+             * @default
+             */
+            method: string;
+            /** Repaired */
+            repaired: boolean;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** AdminCoverRepairOut */
+        AdminCoverRepairOut: {
+            /**
+             * Checked
+             * @default 0
+             */
+            checked: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Repaired
+             * @default 0
+             */
+            repaired: number;
+            /** Results */
+            results?: components["schemas"]["AdminCoverRepairItemOut"][];
+        };
+        /** AdminCoverRepairRequest */
+        AdminCoverRepairRequest: {
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Limit
+             * @default 25
+             */
+            limit: number;
+            /** User Id */
+            user_id?: number | null;
+        };
+        /** AdminDuplicateMergeOut */
+        AdminDuplicateMergeOut: {
+            book?: components["schemas"]["BookOut"] | null;
+            /** Kept Book Id */
+            kept_book_id: number;
+            /** Merged Book Ids */
+            merged_book_ids?: number[];
+            /**
+             * Merged Count
+             * @default 0
+             */
+            merged_count: number;
+            /** User Id */
+            user_id: number;
+        };
+        /** AdminDuplicateMergeRequest */
+        AdminDuplicateMergeRequest: {
+            /** Keep Book Id */
+            keep_book_id: number;
+            /** Merge Book Ids */
+            merge_book_ids: number[];
+            /** User Id */
+            user_id: number;
+        };
+        /** AdminFormattingRepairItemOut */
+        AdminFormattingRepairItemOut: {
+            /**
+             * After Score
+             * @default 0
+             */
+            after_score: number;
+            /**
+             * Before Score
+             * @default 0
+             */
+            before_score: number;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Merged Paragraphs
+             * @default 0
+             */
+            merged_paragraphs: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Rejoined Hyphens
+             * @default 0
+             */
+            rejoined_hyphens: number;
+            /**
+             * Removed Page Numbers
+             * @default 0
+             */
+            removed_page_numbers: number;
+            /** Repaired */
+            repaired: boolean;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** AdminFormattingRepairOut */
+        AdminFormattingRepairOut: {
+            /**
+             * Checked
+             * @default 0
+             */
+            checked: number;
+            /**
+             * Repaired
+             * @default 0
+             */
+            repaired: number;
+            /** Results */
+            results?: components["schemas"]["AdminFormattingRepairItemOut"][];
+        };
+        /** AdminFormattingRepairRequest */
+        AdminFormattingRepairRequest: {
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Limit
+             * @default 25
+             */
+            limit: number;
+            /** User Id */
+            user_id?: number | null;
+        };
+        /** AdminHealthScanRequest */
+        AdminHealthScanRequest: {
+            /**
+             * Refresh Formatting
+             * @default false
+             */
+            refresh_formatting: boolean;
+            /**
+             * Scan Language
+             * @default true
+             */
+            scan_language: boolean;
+            /** User Id */
+            user_id?: number | null;
+        };
+        /** AdminHealthSummaryOut */
+        AdminHealthSummaryOut: {
+            /**
+             * Active Non English Count
+             * @default 0
+             */
+            active_non_english_count: number;
+            /** Avg Formatting Score */
+            avg_formatting_score?: number | null;
+            /**
+             * Broken Covers Count
+             * @default 0
+             */
+            broken_covers_count: number;
+            /**
+             * Duplicate Isbn Groups Count
+             * @default 0
+             */
+            duplicate_isbn_groups_count: number;
+            /**
+             * Formatting Flagged Count
+             * @default 0
+             */
+            formatting_flagged_count: number;
+            /**
+             * Formatting Repairable Count
+             * @default 0
+             */
+            formatting_repairable_count: number;
+            /**
+             * Health Score
+             * @default 100
+             */
+            health_score: number;
+            /**
+             * Pending Non English Count
+             * @default 0
+             */
+            pending_non_english_count: number;
+            /**
+             * Series Gaps Count
+             * @default 0
+             */
+            series_gaps_count: number;
+            /**
+             * Series With Gaps Count
+             * @default 0
+             */
+            series_with_gaps_count: number;
+            /**
+             * Total Books
+             * @default 0
+             */
+            total_books: number;
+            /**
+             * Total Epubs
+             * @default 0
+             */
+            total_epubs: number;
+            /**
+             * Unscanned Epubs Count
+             * @default 0
+             */
+            unscanned_epubs_count: number;
+        };
+        /** AdminLibraryHealthOut */
+        AdminLibraryHealthOut: {
+            /** Active Non English Epubs */
+            active_non_english_epubs?: components["schemas"]["ActiveNonEnglishEpubOut"][];
+            /** Broken Covers */
+            broken_covers?: components["schemas"]["BrokenCoverItemOut"][];
+            /** Duplicate Isbns */
+            duplicate_isbns?: components["schemas"]["DuplicateIsbnGroupOut"][];
+            formatting: components["schemas"]["FormattingHealthOverviewOut"];
+            /** Generated At */
+            generated_at: string;
+            /** Non English Titles */
+            non_english_titles?: components["schemas"]["RemovedNonEnglishTitleOut"][];
+            /** Series Gaps */
+            series_gaps?: components["schemas"]["SeriesGapGroupOut"][];
+            summary: components["schemas"]["AdminHealthSummaryOut"];
+        };
+        /** AdminNonEnglishRecordRequest */
+        AdminNonEnglishRecordRequest: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Detected Language
+             * @default
+             */
+            detected_language: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Quarantine Epub
+             * @default false
+             */
+            quarantine_epub: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * User Id
+             * @default 1
+             */
+            user_id: number;
+        };
+        /** AdminNonEnglishRegrabOut */
+        AdminNonEnglishRegrabOut: {
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Formatting Score */
+            formatting_score?: number | null;
+            item: components["schemas"]["RemovedNonEnglishTitleOut"];
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /**
+             * Success
+             * @default false
+             */
+            success: boolean;
+            /** Tried */
+            tried?: {
+                [key: string]: unknown;
+            }[];
+        };
         /** AdminPasswordChangeRequest */
         AdminPasswordChangeRequest: {
             /** Current Password */
@@ -2107,6 +2807,61 @@ export interface components {
         AdminPasswordRequest: {
             /** Password */
             password: string;
+        };
+        /** AdminSeriesGapRepairOut */
+        AdminSeriesGapRepairOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "tbr" | "watchlist";
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Linked Shared Epub
+             * @default false
+             */
+            linked_shared_epub: boolean;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+            /** Watchlist Item Id */
+            watchlist_item_id?: number | null;
+        };
+        /** AdminSeriesGapRepairRequest */
+        AdminSeriesGapRepairRequest: {
+            /**
+             * Action
+             * @default tbr
+             * @enum {string}
+             */
+            action: "tbr" | "watchlist";
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** Position */
+            position?: number | null;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Name */
+            series_name: string;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
         };
         /** AdminSetupRequest */
         AdminSetupRequest: {
@@ -2780,6 +3535,277 @@ export interface components {
             /** Would Reread */
             would_reread?: boolean | null;
         };
+        /** BrokenCoverItemOut */
+        BrokenCoverItemOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** Issue Type */
+            issue_type: string;
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
+        /** BuddyReadCreate */
+        BuddyReadCreate: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Invite User Ids */
+            invite_user_ids?: number[];
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /**
+             * Target Date
+             * @default
+             */
+            target_date: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** BuddyReadMemberOut */
+        BuddyReadMemberOut: {
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Current Chapter
+             * @default
+             */
+            current_chapter: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Is Me
+             * @default false
+             */
+            is_me: boolean;
+            /**
+             * Joined At
+             * @default
+             */
+            joined_at: string;
+            /**
+             * Progress Pct
+             * @default 0
+             */
+            progress_pct: number;
+            /**
+             * Status
+             * @default joined
+             */
+            status: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** BuddyReadNoteCreate */
+        BuddyReadNoteCreate: {
+            /**
+             * Chapter Label
+             * @default
+             */
+            chapter_label: string;
+            /** Note */
+            note: string;
+            /** Progress Pct */
+            progress_pct?: number | null;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+        };
+        /** BuddyReadNoteOut */
+        BuddyReadNoteOut: {
+            /** Buddy Read Id */
+            buddy_read_id: number;
+            /**
+             * Chapter Label
+             * @default
+             */
+            chapter_label: string;
+            /** Created At */
+            created_at: string;
+            /** Display Name */
+            display_name: string;
+            /** Id */
+            id: number;
+            /**
+             * Is Mine
+             * @default false
+             */
+            is_mine: boolean;
+            /** Note */
+            note: string;
+            /**
+             * Progress Pct
+             * @default 0
+             */
+            progress_pct: number;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+            /**
+             * Spoiler Locked
+             * @default false
+             */
+            spoiler_locked: boolean;
+            /** User Id */
+            user_id: number;
+        };
+        /** BuddyReadOut */
+        BuddyReadOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Created At */
+            created_at: string;
+            /** Created By User Id */
+            created_by_user_id: number;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /** Id */
+            id: number;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Joined
+             * @default false
+             */
+            joined: boolean;
+            /** Members */
+            members?: components["schemas"]["BuddyReadMemberOut"][];
+            /** My Book Id */
+            my_book_id?: number | null;
+            /**
+             * My Progress Pct
+             * @default 0
+             */
+            my_progress_pct: number;
+            /**
+             * My Status
+             * @default
+             */
+            my_status: string;
+            /**
+             * Norm Key
+             * @default
+             */
+            norm_key: string;
+            /** Notes */
+            notes?: components["schemas"]["BuddyReadNoteOut"][];
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Shared Epub Id */
+            shared_epub_id?: number | null;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "completed" | "archived";
+            /**
+             * Target Date
+             * @default
+             */
+            target_date: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /**
+             * Viewer Has Epub
+             * @default false
+             */
+            viewer_has_epub: boolean;
+        };
+        /** BuddyReadUpdate */
+        BuddyReadUpdate: {
+            /** Current Chapter */
+            current_chapter?: string | null;
+            /** Progress Pct */
+            progress_pct?: number | null;
+            /** Status */
+            status?: ("active" | "completed" | "archived") | null;
+            /** Target Date */
+            target_date?: string | null;
+        };
         /** ChangeRequestCreate */
         ChangeRequestCreate: {
             /** Description */
@@ -2911,6 +3937,61 @@ export interface components {
              * User Id
              * @default 1
              */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
+        /** DuplicateIsbnBookOut */
+        DuplicateIsbnBookOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Notes Length
+             * @default 0
+             */
+            notes_length: number;
+            /** Rating */
+            rating?: number | null;
+            /**
+             * Shelf
+             * @default
+             */
+            shelf: string;
+            /** Title */
+            title: string;
+        };
+        /** DuplicateIsbnGroupOut */
+        DuplicateIsbnGroupOut: {
+            /** Books */
+            books?: components["schemas"]["DuplicateIsbnBookOut"][];
+            /** Isbn */
+            isbn: string;
+            /** Suggested Keep Book Id */
+            suggested_keep_book_id: number;
+            /** User Id */
             user_id: number;
             /**
              * User Name
@@ -3136,6 +4217,156 @@ export interface components {
              */
             repaired: boolean;
         };
+        /** FormattingFlaggedItemOut */
+        FormattingFlaggedItemOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Checked At
+             * @default
+             */
+            checked_at: string;
+            /**
+             * Epub Filename
+             * @default
+             */
+            epub_filename: string;
+            /** Issues */
+            issues?: string[];
+            /**
+             * Repairable
+             * @default false
+             */
+            repairable: boolean;
+            /** Score */
+            score: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "poor";
+            /** Title */
+            title: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
+        /** FormattingHealthOverviewOut */
+        FormattingHealthOverviewOut: {
+            /** Avg Score */
+            avg_score?: number | null;
+            /** Flagged */
+            flagged?: components["schemas"]["FormattingFlaggedItemOut"][];
+            /**
+             * Ok Count
+             * @default 0
+             */
+            ok_count: number;
+            /**
+             * Poor Count
+             * @default 0
+             */
+            poor_count: number;
+            /** Recent Repairs */
+            recent_repairs?: components["schemas"]["FormattingRecentRepairOut"][];
+            /**
+             * Repairable Count
+             * @default 0
+             */
+            repairable_count: number;
+            /**
+             * Scored Epubs
+             * @default 0
+             */
+            scored_epubs: number;
+            /**
+             * Total Epubs
+             * @default 0
+             */
+            total_epubs: number;
+            /** Trends */
+            trends?: components["schemas"]["FormattingTrendPointOut"][];
+            /**
+             * Unscanned Epubs
+             * @default 0
+             */
+            unscanned_epubs: number;
+            /**
+             * Warning Count
+             * @default 0
+             */
+            warning_count: number;
+        };
+        /** FormattingRecentRepairOut */
+        FormattingRecentRepairOut: {
+            /** After Score */
+            after_score: number;
+            /** Before Score */
+            before_score: number;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Book Title
+             * @default
+             */
+            book_title: string;
+            /** Delta */
+            delta: number;
+            /**
+             * Event Type
+             * @default repair
+             */
+            event_type: string;
+            /**
+             * Recorded At
+             * @default
+             */
+            recorded_at: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** FormattingTrendPointOut */
+        FormattingTrendPointOut: {
+            /** Avg Score */
+            avg_score: number;
+            /** Date */
+            date: string;
+            /** Max Score */
+            max_score: number;
+            /** Min Score */
+            min_score: number;
+            /**
+             * Ok Count
+             * @default 0
+             */
+            ok_count: number;
+            /**
+             * Poor Count
+             * @default 0
+             */
+            poor_count: number;
+            /**
+             * Repair Count
+             * @default 0
+             */
+            repair_count: number;
+            /** Sample Count */
+            sample_count: number;
+            /**
+             * Warning Count
+             * @default 0
+             */
+            warning_count: number;
+        };
         /** FriendFavoriteOut */
         FriendFavoriteOut: {
             /**
@@ -3214,6 +4445,29 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HouseholdOverlapsOut */
+        HouseholdOverlapsOut: {
+            /**
+             * Household Size
+             * @default 1
+             */
+            household_size: number;
+            /** Members */
+            members?: components["schemas"]["OverlapMemberSummaryOut"][];
+            /** Mutual Favorites */
+            mutual_favorites?: components["schemas"]["OverlapBookOut"][];
+            /** Overlap Recommendations */
+            overlap_recommendations?: components["schemas"]["OverlapBookOut"][];
+            /** Shared Reading */
+            shared_reading?: components["schemas"]["OverlapBookOut"][];
+            /** Shared Tbr */
+            shared_tbr?: components["schemas"]["OverlapBookOut"][];
+            /**
+             * Sharing Readers Count
+             * @default 0
+             */
+            sharing_readers_count: number;
         };
         /** ImportResult */
         ImportResult: {
@@ -3338,6 +4592,118 @@ export interface components {
             /** Paused */
             paused?: boolean | null;
         };
+        /** OverlapBookOut */
+        OverlapBookOut: {
+            /** Active Buddy Read Id */
+            active_buddy_read_id?: number | null;
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Has Epub
+             * @default false
+             */
+            has_epub: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /** Matched Tropes */
+            matched_tropes?: string[];
+            /** My Book Id */
+            my_book_id?: number | null;
+            /**
+             * My Progress Pct
+             * @default 0
+             */
+            my_progress_pct: number;
+            /** My Rating */
+            my_rating?: number | null;
+            /**
+             * My Shelf
+             * @default
+             */
+            my_shelf: string;
+            /** Other Readers */
+            other_readers?: components["schemas"]["OverlapReaderRefOut"][];
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /** Title */
+            title: string;
+        };
+        /** OverlapMemberSummaryOut */
+        OverlapMemberSummaryOut: {
+            /**
+             * Compatibility Pct
+             * @default 0
+             */
+            compatibility_pct: number;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Is Named
+             * @default false
+             */
+            is_named: boolean;
+            /**
+             * Mutual Favorites Count
+             * @default 0
+             */
+            mutual_favorites_count: number;
+            /** Shared Authors */
+            shared_authors?: string[];
+            /**
+             * Shared Reading Count
+             * @default 0
+             */
+            shared_reading_count: number;
+            /**
+             * Shared Tbr Count
+             * @default 0
+             */
+            shared_tbr_count: number;
+            /** Shared Tropes */
+            shared_tropes?: string[];
+            /** User Id */
+            user_id: number;
+        };
+        /** OverlapReaderRefOut */
+        OverlapReaderRefOut: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Is Named
+             * @default false
+             */
+            is_named: boolean;
+            /**
+             * Progress Pct
+             * @default 0
+             */
+            progress_pct: number;
+            /** Rating */
+            rating?: number | null;
+            /**
+             * Shelf
+             * @default
+             */
+            shelf: string;
+            /** User Id */
+            user_id: number;
+        };
         /** PairCodeCreateRequest */
         PairCodeCreateRequest: {
             /**
@@ -3362,6 +4728,306 @@ export interface components {
              * @default
              */
             device_name: string;
+        };
+        /** ReaderChapterOut */
+        ReaderChapterOut: {
+            /**
+             * End Pct
+             * @default 0
+             */
+            end_pct: number;
+            /**
+             * Est Minutes
+             * @default 1
+             */
+            est_minutes: number;
+            /** Href */
+            href: string;
+            /** Html */
+            html: string;
+            /** Index */
+            index: number;
+            /**
+             * Paragraph Count
+             * @default 0
+             */
+            paragraph_count: number;
+            /**
+             * Start Pct
+             * @default 0
+             */
+            start_pct: number;
+            /** Title */
+            title: string;
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count: number;
+        };
+        /** ReaderHighlightCreate */
+        ReaderHighlightCreate: {
+            /**
+             * Anchor
+             * @default
+             */
+            anchor: string;
+            /**
+             * Chapter Index
+             * @default 0
+             */
+            chapter_index: number;
+            /**
+             * Chapter Title
+             * @default
+             */
+            chapter_title: string;
+            /**
+             * Color
+             * @default eucalyptus
+             * @enum {string}
+             */
+            color: "eucalyptus" | "amber" | "rose" | "ink";
+            /** Mood Tags */
+            mood_tags?: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Quote */
+            quote: string;
+        };
+        /** ReaderHighlightOut */
+        ReaderHighlightOut: {
+            /**
+             * Anchor
+             * @default
+             */
+            anchor: string;
+            /**
+             * Book Author
+             * @default
+             */
+            book_author: string;
+            /** Book Id */
+            book_id: number;
+            /** Book Title */
+            book_title: string;
+            /**
+             * Chapter Index
+             * @default 0
+             */
+            chapter_index: number;
+            /**
+             * Chapter Title
+             * @default
+             */
+            chapter_title: string;
+            /**
+             * Color
+             * @default eucalyptus
+             */
+            color: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Mood Tags */
+            mood_tags?: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Quote */
+            quote: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** ReaderHighlightUpdate */
+        ReaderHighlightUpdate: {
+            /** Color */
+            color?: ("eucalyptus" | "amber" | "rose" | "ink") | null;
+            /** Mood Tags */
+            mood_tags?: string[] | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** ReaderPackageOut */
+        ReaderPackageOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id: number;
+            /** Chapters */
+            chapters?: components["schemas"]["ReaderChapterOut"][];
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * Epub Filename
+             * @default
+             */
+            epub_filename: string;
+            /**
+             * Epub Saved At
+             * @default
+             */
+            epub_saved_at: string;
+            /**
+             * Est Total Minutes
+             * @default 1
+             */
+            est_total_minutes: number;
+            /** Highlights */
+            highlights?: components["schemas"]["ReaderHighlightOut"][];
+            /**
+             * Language
+             * @default
+             */
+            language: string;
+            progress?: components["schemas"]["ReadingProgressOut"] | null;
+            /** Title */
+            title: string;
+            /** Toc */
+            toc?: components["schemas"]["ReaderTocItemOut"][];
+            /**
+             * Total Chapters
+             * @default 0
+             */
+            total_chapters: number;
+            /**
+             * Total Words
+             * @default 0
+             */
+            total_words: number;
+        };
+        /** ReaderTocItemOut */
+        ReaderTocItemOut: {
+            /**
+             * Est Minutes
+             * @default 1
+             */
+            est_minutes: number;
+            /** Href */
+            href: string;
+            /** Index */
+            index: number;
+            /**
+             * Start Pct
+             * @default 0
+             */
+            start_pct: number;
+            /** Title */
+            title: string;
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count: number;
+        };
+        /** ReadingProgressOut */
+        ReadingProgressOut: {
+            /**
+             * Anchor
+             * @default
+             */
+            anchor: string;
+            /** Book Id */
+            book_id: number;
+            /**
+             * Chapter Href
+             * @default
+             */
+            chapter_href: string;
+            /**
+             * Chapter Index
+             * @default 0
+             */
+            chapter_index: number;
+            /**
+             * Chapter Title
+             * @default
+             */
+            chapter_title: string;
+            /**
+             * Font Size
+             * @default 18
+             */
+            font_size: number;
+            /**
+             * Percent
+             * @default 0
+             */
+            percent: number;
+            /**
+             * Reading Seconds
+             * @default 0
+             */
+            reading_seconds: number;
+            /**
+             * Scroll Ratio
+             * @default 0
+             */
+            scroll_ratio: number;
+            /**
+             * Theme
+             * @default inherit
+             */
+            theme: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
+        /** ReadingProgressUpdate */
+        ReadingProgressUpdate: {
+            /**
+             * Add Reading Seconds
+             * @default 0
+             */
+            add_reading_seconds: number;
+            /**
+             * Anchor
+             * @default
+             */
+            anchor: string;
+            /**
+             * Chapter Href
+             * @default
+             */
+            chapter_href: string;
+            /**
+             * Chapter Index
+             * @default 0
+             */
+            chapter_index: number;
+            /**
+             * Chapter Title
+             * @default
+             */
+            chapter_title: string;
+            /** Font Size */
+            font_size?: number | null;
+            /**
+             * Percent
+             * @default 0
+             */
+            percent: number;
+            /**
+             * Scroll Ratio
+             * @default 0
+             */
+            scroll_ratio: number;
+            /** Theme */
+            theme?: ("inherit" | "paper" | "sepia" | "night") | null;
         };
         /** RecommendationFeedbackCreate */
         RecommendationFeedbackCreate: {
@@ -3589,6 +5255,69 @@ export interface components {
              */
             unread_count: number;
         };
+        /** RemovedNonEnglishTitleOut */
+        RemovedNonEnglishTitleOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id?: number | null;
+            /** Created At */
+            created_at: string;
+            /**
+             * Detected Language
+             * @default
+             */
+            detected_language: string;
+            /** Id */
+            id: number;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Original Filename
+             * @default
+             */
+            original_filename: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Regrabbed At
+             * @default
+             */
+            regrabbed_at: string;
+            /** Regrabbed Book Id */
+            regrabbed_book_id?: number | null;
+            /**
+             * Regrabbed Source
+             * @default
+             */
+            regrabbed_source: string;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "regrabbed" | "dismissed";
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
         /** SavedMoodCreate */
         SavedMoodCreate: {
             /** Avoid Tropes */
@@ -3717,6 +5446,73 @@ export interface components {
             prompt_hint: string;
             /** Series Name */
             series_name: string;
+        };
+        /** SeriesGapGroupOut */
+        SeriesGapGroupOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Missing Books */
+            missing_books?: components["schemas"]["SeriesGapMissingBookOut"][];
+            /**
+             * Missing Count
+             * @default 0
+             */
+            missing_count: number;
+            /**
+             * Owned Count
+             * @default 0
+             */
+            owned_count: number;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Name */
+            series_name: string;
+            /** Total Books */
+            total_books?: number | null;
+            /** User Id */
+            user_id: number;
+            /**
+             * User Name
+             * @default
+             */
+            user_name: string;
+        };
+        /** SeriesGapMissingBookOut */
+        SeriesGapMissingBookOut: {
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /**
+             * In Shared Library
+             * @default false
+             */
+            in_shared_library: boolean;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * On Watchlist
+             * @default false
+             */
+            on_watchlist: boolean;
+            /** Position */
+            position?: number | null;
+            /** Published Year */
+            published_year?: number | null;
+            /**
+             * Release Date
+             * @default
+             */
+            release_date: string;
+            /** Title */
+            title: string;
         };
         /** SharedEpubAddRequest */
         SharedEpubAddRequest: {
@@ -4208,6 +6004,10 @@ export interface components {
             disliked_books: {
                 [key: string]: unknown;
             }[];
+            /** Highlight Signals */
+            highlight_signals?: {
+                [key: string]: unknown;
+            };
             /** Loved Books */
             loved_books: {
                 [key: string]: unknown;
@@ -4794,6 +6594,298 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_admin_library_health_api_admin_library_health_get: {
+        parameters: {
+            query?: {
+                user_id?: number | null;
+                include_dismissed?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLibraryHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_admin_non_english_title_api_admin_library_health_non_english_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNonEnglishRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedNonEnglishTitleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_admin_non_english_title_api_admin_library_health_non_english__item_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedNonEnglishTitleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regrab_admin_non_english_title_api_admin_library_health_non_english__item_id__regrab_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNonEnglishRegrabOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_admin_broken_covers_api_admin_library_health_repair_covers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminCoverRepairRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCoverRepairOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_admin_duplicate_isbns_api_admin_library_health_repair_duplicates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminDuplicateMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDuplicateMergeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_admin_formatting_api_admin_library_health_repair_formatting_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminFormattingRepairRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFormattingRepairOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_admin_series_gap_api_admin_library_health_repair_series_gap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSeriesGapRepairRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeriesGapRepairOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    scan_admin_library_health_api_admin_library_health_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminHealthScanRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLibraryHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5884,6 +7976,239 @@ export interface operations {
             };
         };
     };
+    list_book_highlights_api_books__book_id__highlights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderHighlightOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_book_highlight_api_books__book_id__highlights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaderHighlightCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderHighlightOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_book_highlight_api_books__book_id__highlights__highlight_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+                highlight_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_book_highlight_api_books__book_id__highlights__highlight_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+                highlight_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaderHighlightUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderHighlightOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_book_reader_package_api_books__book_id__reader_package_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderPackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_book_reader_progress_api_books__book_id__reader_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_book_reader_progress_api_books__book_id__reader_progress_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingProgressUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     restore_book_cover_api_books__book_id__revert_cover_post: {
         parameters: {
             query?: never;
@@ -6002,6 +8327,205 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_buddy_reads_api_buddy_reads_get: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuddyReadOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_buddy_read_endpoint_api_buddy_reads_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuddyReadCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuddyReadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_buddy_read_endpoint_api_buddy_reads__buddy_read_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                buddy_read_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuddyReadUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuddyReadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    join_buddy_read_endpoint_api_buddy_reads__buddy_read_id__join_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                buddy_read_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuddyReadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_buddy_read_note_api_buddy_reads__buddy_read_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                buddy_read_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuddyReadNoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuddyReadNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_buddy_read_note_api_buddy_reads__buddy_read_id__notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                buddy_read_id: number;
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
                     };
                 };
             };
@@ -6421,6 +8945,68 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_all_highlights_api_highlights_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderHighlightOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    household_overlaps_api_household_overlaps_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdOverlapsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

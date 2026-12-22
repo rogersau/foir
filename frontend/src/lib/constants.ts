@@ -125,6 +125,7 @@ export const VALID_SHELVES: ReadonlySet<ValidShelf> = new Set<ValidShelf>([
   "downloaded",
   "shared",
   "watchlist",
+  "buddy",
 ]);
 
 export const DEFAULT_TAB: ValidTab = "swipe";

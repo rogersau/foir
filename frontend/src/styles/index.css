@@ -57,3 +57,9 @@
 
 /* PWA install banner, walkthrough modal, Preferences & Pair onboarding */
 @import "./pwa.css";
+
+/* Offline EPUB reader and Reading DNA highlight cards */
+@import "./reader.css";
+
+/* Household buddy reads and profile overlap discovery */
+@import "./buddy-reads.css";

@@ -399,6 +399,8 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
         for b in books
         if (b.get("series_name") or "").strip()
     }
+    highlight_signals = summarize_highlight_signals(db)
+    reading_progress_rows = db.list_reading_progress(limit=200)
 
     return TasteProfileOut(
         preferences=prefs,
@@ -414,6 +416,9 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             "avg_rating": avg_rating,
             "total_pages_read": total_pages_read,
             "series_count": len(series_names),
+            "highlights_count": highlight_signals["total_highlights"],
+            "books_highlighted": highlight_signals["books_highlighted"],
+            "in_app_reading_books": len(reading_progress_rows),
         },
         year_in_review=_build_year_in_review(read_books, requested_year=year),
         top_authors=author_scores[:12],
@@ -445,6 +450,7 @@ def build_taste_profile(db: Database, year: int | None = None) -> TasteProfileOu
             for b in disliked[:10]
         ],
         top_genres=top_genres,
+        highlight_signals=highlight_signals,
     )
 
 
@@ -901,7 +907,152 @@ def format_profile_for_prompt(profile: TasteProfileOut) -> str:
         lines.append(f"Preferred book length: {profile.preferences.preferred_length}")
     if profile.preferences.extra_notes:
         lines.append(f"Reader notes: {profile.preferences.extra_notes}")
+    hl = profile.highlight_signals or {}
+    if hl.get("resonance_themes"):
+        lines.append(
+            "Prose & quote resonance from reader highlights: "
+            + ", ".join(str(t) for t in hl["resonance_themes"][:6])
+        )
+    if hl.get("recent_highlights"):
+        excerpts = []
+        for item in hl["recent_highlights"][:5]:
+            q = str(item.get("quote") or "").strip()[:140]
+            bt = str(item.get("book_title") or "").strip()
+            note = str(item.get("note") or "").strip()[:80]
+            if q:
+                bit = f'"{q}" ({bt})' if bt else f'"{q}"'
+                if note:
+                    bit += f' — reader note: "{note}"'
+                excerpts.append(bit)
+        if excerpts:
+            lines.append("Favorite passages highlighted in-app: " + "; ".join(excerpts))
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Reader Highlight Signals -> Reading DNA feedback loop
+# ---------------------------------------------------------------------------
+
+_HIGHLIGHT_MOTIF_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Sharp banter & dialogue",
+        re.compile(
+            r'(?:["“”].+?["“”]|banter|smirk|tease|witty|snark|laugh|grin)',
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Deep emotional yearning",
+        re.compile(
+            r"\b(?:ache|aching|heart|breath|longing|devotion|stay|never let|forever|tears?|grief|miss(?:ed|ing)?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Atmospheric & lyrical prose",
+        re.compile(
+            r"\b(?:shadow|lantern|moonlight|mist|storm|rain|velvet|silence|midnight|starlight|ember|whisper)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "High-stakes tension & danger",
+        re.compile(
+            r"\b(?:blade|knife|blood|betray|secret|crown|oath|enemy|hunt|survive|danger|promise)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Warmth & found family",
+        re.compile(
+            r"\b(?:home|warmth|hearth|safe|belong|friend|together|comfort|kindness|gentle)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def summarize_highlight_signals(db: Database) -> dict[str, Any]:
+    """Aggregate in-app reader highlights into structured Reading DNA signals."""
+    highlights = db.list_reader_highlights(limit=120)
+    if not highlights:
+        return {
+            "total_highlights": 0,
+            "books_highlighted": 0,
+            "top_mood_tags": [],
+            "resonance_themes": [],
+            "recent_highlights": [],
+            "prompt_lines": [],
+        }
+
+    tag_counts: Counter[str] = Counter()
+    tag_casings: dict[str, Counter[str]] = defaultdict(Counter)
+    motif_counts: Counter[str] = Counter()
+    books_seen: set[int] = set()
+
+    for h in highlights:
+        books_seen.add(int(h["book_id"]))
+        for tag in h.get("mood_tags") or []:
+            clean = " ".join(str(tag or "").split()).strip()
+            if clean:
+                key = clean.lower()
+                tag_counts[key] += 2
+                tag_casings[key][clean] += 1
+        combined = f"{h.get('quote') or ''} {h.get('note') or ''}"
+        for label, pat in _HIGHLIGHT_MOTIF_PATTERNS:
+            if pat.search(combined):
+                motif_counts[label] += 1
+
+    top_mood_tags = [
+        sorted(tag_casings[k].items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        for k, _ in tag_counts.most_common(6)
+    ]
+    resonance_themes: list[str] = list(top_mood_tags)
+    for label, _cnt in motif_counts.most_common(5):
+        if label.lower() not in {t.lower() for t in resonance_themes}:
+            resonance_themes.append(label)
+    resonance_themes = resonance_themes[:6]
+
+    recent = [
+        {
+            "id": int(h["id"]),
+            "book_id": int(h["book_id"]),
+            "book_title": str(h.get("book_title") or ""),
+            "book_author": str(h.get("book_author") or ""),
+            "chapter_title": str(h.get("chapter_title") or ""),
+            "quote": str(h.get("quote") or "")[:240],
+            "note": str(h.get("note") or "")[:160],
+            "color": str(h.get("color") or "eucalyptus"),
+            "mood_tags": list(h.get("mood_tags") or []),
+            "created_at": str(h.get("created_at") or ""),
+        }
+        for h in highlights[:8]
+    ]
+
+    prompt_lines: list[str] = []
+    if resonance_themes:
+        prompt_lines.append(
+            "In-app reader highlight resonance themes: " + ", ".join(resonance_themes)
+        )
+    if recent:
+        sample_bits = [
+            f'"{item["quote"][:120]}" ({item["book_title"]})'
+            for item in recent[:4]
+            if item["quote"]
+        ]
+        if sample_bits:
+            prompt_lines.append(
+                "Passages the reader highlighted while reading: " + "; ".join(sample_bits)
+            )
+
+    return {
+        "total_highlights": len(highlights),
+        "books_highlighted": len(books_seen),
+        "top_mood_tags": top_mood_tags,
+        "resonance_themes": resonance_themes,
+        "recent_highlights": recent,
+        "prompt_lines": prompt_lines,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1075,5 +1226,8 @@ def summarize_live_signals(db: Database) -> dict[str, Any]:
 
 
 def format_live_signals_for_prompt(db: Database) -> str:
-    """Join the live swipe/feedback signal lines for appending to an LLM prompt."""
-    return "\n".join(summarize_live_signals(db).get("prompt_lines") or [])
+    """Join live swipe, feedback, and in-app highlight signal lines for an LLM prompt."""
+    lines = list(summarize_live_signals(db).get("prompt_lines") or [])
+    hl_lines = summarize_highlight_signals(db).get("prompt_lines") or []
+    lines.extend(hl_lines)
+    return "\n".join(lines)

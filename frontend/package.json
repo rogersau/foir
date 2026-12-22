@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc --noEmit",
+    "test": "vitest run",
     "gen:api": "python3 ../scripts/export_openapi.py && npx openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {

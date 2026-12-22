@@ -873,6 +873,9 @@ async def generate_taste_summary(db: Database) -> str:
     """Use the configured LLM (or heuristic fallback) to write a fun Reading DNA summary."""
     profile = build_taste_profile(db)
     profile_text = format_profile_for_prompt(profile)
+    live_signals = format_live_signals_for_prompt(db)
+    if live_signals:
+        profile_text = f"{profile_text}\n{live_signals}".strip()
     if not profile_text:
         summary = "Import your Goodreads or Amazon Kindle history (or add a few favorite books) to unlock your Reading DNA!"
         db.save_profile_prefs(ai_summary=summary)
@@ -891,6 +894,13 @@ async def generate_taste_summary(db: Database) -> str:
             parts.append(
                 f"and a soft spot for {', '.join(profile.preferences.favorite_tropes[:4])}"
             )
+        hl_themes = (profile.highlight_signals or {}).get("resonance_themes") or []
+        hl_count = int((profile.highlight_signals or {}).get("total_highlights") or 0)
+        if hl_count > 0 and hl_themes:
+            parts.append(
+                f"Your {hl_count} saved passage highlight{'s' if hl_count != 1 else ''} spotlight "
+                f"{', '.join(hl_themes[:3]).lower()}"
+            )
         summary = (". ".join(parts) + ".") if parts else (
             f"You have {profile.stats['read']} books logged in your reading history—ready to discover your next favorite!"
         )
@@ -899,7 +909,7 @@ async def generate_taste_summary(db: Database) -> str:
 
     system_prompt = (
         "Write a warm, playful, insightful 3-sentence 'Reading DNA' profile summary for a reader "
-        "based on their book history and preferences. Address them directly as 'You'. No bullet lists."
+        "based on their book history, preferences, and highlighted passages. Address them directly as 'You'. No bullet lists."
     )
     summary = await _call_llm(db, provider, system_prompt, profile_text)
     summary = summary.strip()

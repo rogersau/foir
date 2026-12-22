@@ -1055,6 +1055,55 @@ export function ProfileView() {
         onOpenBook={(bookId, title) => void handleOpenBook(bookId, title)}
       />
 
+      {profile?.highlight_signals &&
+      profile.highlight_signals.total_highlights > 0 ? (
+        <section class="card dna-highlights-card" id="profile-dna-highlights">
+          <div class="row-between" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+            <div>
+              <div class="eyebrow">From Your In-App Reader · Reading DNA</div>
+              <h3>
+                Highlighted Passages ({profile.highlight_signals.total_highlights})
+              </h3>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              disabled={summaryBusy}
+              onClick={() => void handleRefreshSummary()}
+            >
+              {summaryBusy ? "Refreshing…" : "✦ Blend Into Reading DNA"}
+            </button>
+          </div>
+          {profile.highlight_signals.resonance_themes.length > 0 ? (
+            <div class="dna-resonance-row">
+              {profile.highlight_signals.resonance_themes.map((theme) => (
+                <span key={theme} class="mini-pill">
+                  ✦ {theme}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div class="dna-highlights-grid">
+            {profile.highlight_signals.recent_highlights.slice(0, 6).map((hl) => (
+              <div key={hl.id} class="dna-highlight-quote-card">
+                <blockquote>“{hl.quote}”</blockquote>
+                {hl.note ? <div class="small muted">{hl.note}</div> : null}
+                <div class="row-between small muted">
+                  <button
+                    type="button"
+                    class="link-btn small"
+                    onClick={() => void handleOpenBook(hl.book_id, hl.book_title)}
+                  >
+                    {hl.book_title}
+                  </button>
+                  {hl.chapter_title ? <span>{hl.chapter_title}</span> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <div class="tp-wrap" ref={sentenceSectionRef}>
         {/* Sticky save bar — slides in only when preferences have unsaved edits */}
         {!arePreferencesEqual(prefs, savedPrefs) ? (

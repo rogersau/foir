@@ -21,8 +21,20 @@ from app.config import settings
 from app.db import Database, USER_SCOPED_SETTING_KEYS, get_effective_setting
 from app.models import (
     AdminChangeRequestOut,
+    AdminCoverRepairOut,
+    AdminCoverRepairRequest,
+    AdminDuplicateMergeOut,
+    AdminDuplicateMergeRequest,
+    AdminFormattingRepairOut,
+    AdminFormattingRepairRequest,
+    AdminHealthScanRequest,
+    AdminLibraryHealthOut,
+    AdminNonEnglishRecordRequest,
+    AdminNonEnglishRegrabOut,
     AdminPasswordChangeRequest,
     AdminPasswordRequest,
+    AdminSeriesGapRepairOut,
+    AdminSeriesGapRepairRequest,
     AdminSetupRequest,
     AdminUserCreate,
     AdminUserOut,
@@ -33,6 +45,11 @@ from app.models import (
     BookEpubQualityResponse,
     BookOut,
     BookUpdate,
+    BuddyReadCreate,
+    BuddyReadNoteCreate,
+    BuddyReadNoteOut,
+    BuddyReadOut,
+    BuddyReadUpdate,
     ChangeRequestCreate,
     ChangeRequestDecline,
     ChangeRequestDiffOut,
@@ -42,6 +59,7 @@ from app.models import (
     EpubQualityScanResponse,
     EpubRepairResponse,
     FriendFavoriteOut,
+    HouseholdOverlapsOut,
     ImportResult,
     MonitoredSeriesCreate,
     MonitoredSeriesOut,
@@ -49,12 +67,19 @@ from app.models import (
     PairCodeCreateRequest,
     SelfPairCodeCreateRequest,
     PairRedeemRequest,
+    ReaderHighlightCreate,
+    ReaderHighlightOut,
+    ReaderHighlightUpdate,
+    ReaderPackageOut,
+    ReadingProgressOut,
+    ReadingProgressUpdate,
     RecommendationFeedbackCreate,
     RecommendationJobOut,
     RecommendationRequest,
     RecommendationResponse,
     ReleaseAlertOut,
     ReleaseRadarStatusOut,
+    RemovedNonEnglishTitleOut,
     SavedMoodCreate,
     SavedMoodOut,
     SendToKindleRequest,
@@ -149,6 +174,25 @@ from app.services.users import (
 )
 from app.services.epub_import import import_epub_payloads, scan_epub_folder
 from app.services.epub_language import effective_epub_language, epub_matches_language
+from app.services.epub_reader import parse_epub_for_reader, sync_highlight_to_clippings
+from app.services.buddy_reads import (
+    add_buddy_read_note,
+    build_household_overlaps,
+    join_buddy_read,
+    list_household_buddy_reads,
+    start_buddy_read,
+    update_buddy_read_state,
+)
+from app.services.library_health import (
+    build_library_health_report,
+    merge_duplicate_isbn_books,
+    quarantine_non_english_epub,
+    regrab_english_for_removed_title,
+    repair_broken_covers,
+    repair_formatting_issues,
+    repair_series_gap,
+    run_library_health_audit,
+)
 from app.services.epub_quality import (
     EpubQualityReport,
     analyze_epub_formatting,
@@ -997,10 +1041,23 @@ async def trigger_watchlist_check() -> dict[str, Any]:
 @app.patch("/api/books/{book_id}", response_model=BookOut)
 async def update_book(book_id: int, payload: BookUpdate) -> dict[str, Any]:
     udb = _user_db()
-    updated = udb.update_book(book_id, payload.model_dump(exclude_unset=True))
+    patch_data = payload.model_dump(exclude_unset=True)
+    updated = udb.update_book(book_id, patch_data)
     if not updated:
         raise HTTPException(status_code=404, detail="Book not found")
     _sync_book_to_catalog_safe(udb, updated)
+    if "progress_pct" in patch_data or patch_data.get("shelf") == "read":
+        try:
+            _central_db().sync_buddy_read_member_progress(
+                user_id=udb.user_id,
+                book_id=book_id,
+                title=str(updated.get("title") or ""),
+                author=str(updated.get("author") or ""),
+                progress_pct=100 if updated.get("shelf") == "read" else int(updated.get("progress_pct") or 0),
+                finished=(updated.get("shelf") == "read"),
+            )
+        except Exception:
+            pass
     return updated
 
 
@@ -1035,6 +1092,197 @@ async def download_book_epub(book_id: int) -> FileResponse:
         filename=book.get("epub_filename") or path.name,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/books/{book_id}/reader/package", response_model=ReaderPackageOut)
+async def get_book_reader_package(book_id: int) -> dict[str, Any]:
+    """Return a sanitized, offline-cacheable EPUB chapter package with progress & highlights."""
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if not book.get("has_epub"):
+        raise HTTPException(status_code=404, detail="No saved EPUB for this book.")
+    path = saved_epub_path(book.get("epub_path") or "")
+    if not path or not path.is_file():
+        udb.clear_book_epub(book_id)
+        raise HTTPException(
+            status_code=404,
+            detail="The saved EPUB file is missing from the books directory.",
+        )
+    epub_bytes = await asyncio.to_thread(path.read_bytes)
+    try:
+        parsed = await asyncio.to_thread(
+            parse_epub_for_reader,
+            epub_bytes,
+            fallback_title=str(book.get("title") or ""),
+            fallback_author=str(book.get("author") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    progress = udb.get_reading_progress(book_id)
+    highlights = udb.list_reader_highlights(book_id=book_id, limit=500)
+    return {
+        "book_id": book_id,
+        "title": str(book.get("title") or parsed["title"]),
+        "author": str(book.get("author") or parsed["author"]),
+        "cover_url": str(book.get("cover_url") or ""),
+        "language": str(parsed.get("language") or ""),
+        "epub_filename": str(book.get("epub_filename") or path.name),
+        "epub_saved_at": str(book.get("epub_saved_at") or ""),
+        "total_words": int(parsed["total_words"]),
+        "total_chapters": int(parsed["total_chapters"]),
+        "est_total_minutes": int(parsed["est_total_minutes"]),
+        "toc": parsed["toc"],
+        "chapters": parsed["chapters"],
+        "progress": progress,
+        "highlights": highlights,
+    }
+
+
+@app.get("/api/books/{book_id}/reader/progress", response_model=ReadingProgressOut)
+async def get_book_reader_progress(book_id: int) -> dict[str, Any]:
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    progress = udb.get_reading_progress(book_id)
+    if progress is None:
+        return {
+            "book_id": book_id,
+            "chapter_index": 0,
+            "chapter_href": "",
+            "chapter_title": "",
+            "scroll_ratio": 0.0,
+            "percent": float(book.get("progress_pct") or 0),
+            "anchor": "",
+            "font_size": 18,
+            "theme": "inherit",
+            "reading_seconds": 0,
+            "updated_at": "",
+        }
+    return progress
+
+
+@app.put("/api/books/{book_id}/reader/progress", response_model=ReadingProgressOut)
+async def save_book_reader_progress(
+    book_id: int, payload: ReadingProgressUpdate
+) -> dict[str, Any]:
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    saved = udb.upsert_reading_progress(
+        book_id,
+        chapter_index=payload.chapter_index,
+        chapter_href=payload.chapter_href,
+        chapter_title=payload.chapter_title,
+        scroll_ratio=payload.scroll_ratio,
+        percent=payload.percent,
+        anchor=payload.anchor,
+        font_size=payload.font_size,
+        theme=payload.theme,
+        add_reading_seconds=payload.add_reading_seconds,
+    )
+    try:
+        _central_db().sync_buddy_read_member_progress(
+            user_id=udb.user_id,
+            book_id=book_id,
+            title=str(book.get("title") or ""),
+            author=str(book.get("author") or ""),
+            progress_pct=int(round(float(saved.get("percent") or 0))),
+            current_chapter=str(saved.get("chapter_title") or ""),
+            finished=float(saved.get("percent") or 0) >= 99.5,
+        )
+    except Exception:
+        pass
+    return saved
+
+
+@app.get("/api/highlights", response_model=list[ReaderHighlightOut])
+async def list_all_highlights(
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    return _user_db().list_reader_highlights(limit=limit)
+
+
+@app.get("/api/books/{book_id}/highlights", response_model=list[ReaderHighlightOut])
+async def list_book_highlights(book_id: int) -> list[dict[str, Any]]:
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return udb.list_reader_highlights(book_id=book_id, limit=500)
+
+
+@app.post(
+    "/api/books/{book_id}/highlights",
+    response_model=ReaderHighlightOut,
+    status_code=201,
+)
+async def create_book_highlight(
+    book_id: int, payload: ReaderHighlightCreate
+) -> dict[str, Any]:
+    udb = _user_db()
+    book = udb.get_book(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    created = udb.create_reader_highlight(
+        book_id=book_id,
+        book_title=str(book.get("title") or ""),
+        book_author=str(book.get("author") or ""),
+        chapter_index=payload.chapter_index,
+        chapter_title=payload.chapter_title,
+        quote=payload.quote,
+        note=payload.note,
+        color=payload.color,
+        mood_tags=payload.mood_tags,
+        anchor=payload.anchor,
+    )
+    try:
+        sync_highlight_to_clippings(
+            udb,
+            book_title=str(book.get("title") or ""),
+            book_author=str(book.get("author") or ""),
+            quote=created["quote"],
+            chapter_title=created.get("chapter_title") or "",
+        )
+    except Exception:
+        pass
+    return created
+
+
+@app.patch(
+    "/api/books/{book_id}/highlights/{highlight_id}",
+    response_model=ReaderHighlightOut,
+)
+async def update_book_highlight(
+    book_id: int, highlight_id: int, payload: ReaderHighlightUpdate
+) -> dict[str, Any]:
+    udb = _user_db()
+    existing = udb.get_reader_highlight(highlight_id)
+    if not existing or int(existing["book_id"]) != int(book_id):
+        raise HTTPException(status_code=404, detail="Highlight not found")
+    updated = udb.update_reader_highlight(
+        highlight_id,
+        note=payload.note,
+        color=payload.color,
+        mood_tags=payload.mood_tags,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Highlight not found")
+    return updated
+
+
+@app.delete("/api/books/{book_id}/highlights/{highlight_id}")
+async def delete_book_highlight(book_id: int, highlight_id: int) -> dict[str, bool]:
+    udb = _user_db()
+    existing = udb.get_reader_highlight(highlight_id)
+    if not existing or int(existing["book_id"]) != int(book_id):
+        raise HTTPException(status_code=404, detail="Highlight not found")
+    udb.delete_reader_highlight(highlight_id)
+    return {"deleted": True}
 
 
 @app.post("/api/books/{book_id}/send-to-kindle")
@@ -1205,7 +1453,18 @@ async def repair_book_epub(book_id: int) -> dict[str, Any]:
                 temp_path.unlink(missing_ok=True)
 
         after_dict = result.after.to_dict() if result.after else analyze_epub_formatting(repaired_bytes).to_dict()
-        udb.set_book_epub_quality(book_id, after_dict)
+        if result.before:
+            _central_db().record_epub_quality_history(
+                user_id=udb.user_id,
+                book_id=book_id,
+                book_title=str(book.get("title") or ""),
+                epub_path=rel_path,
+                score=result.before.score,
+                status=result.before.status,
+                event_type="scan",
+                issues=list(result.before.issues[:4]),
+            )
+        udb.set_book_epub_quality(book_id, after_dict, event_type="repair")
         # Keep cached quality in sync for any other reader linked to the same shared file.
         central = _central_db()
         for _u, other_db in list_all_user_dbs(central):
@@ -1732,6 +1991,97 @@ async def friends_favorites(
     return list_loved_by_friends(
         _user_db(), limit=limit, include_read=include_read
     )
+
+
+@app.get("/api/household/overlaps", response_model=HouseholdOverlapsOut)
+async def household_overlaps(
+    limit: int = Query(default=24, ge=1, le=100),
+) -> dict[str, Any]:
+    return build_household_overlaps(_user_db(), limit=limit)
+
+
+@app.get("/api/buddy-reads", response_model=list[BuddyReadOut])
+async def get_buddy_reads(
+    include_archived: bool = Query(default=False),
+) -> list[dict[str, Any]]:
+    return list_household_buddy_reads(_user_db(), include_archived=include_archived)
+
+
+@app.post("/api/buddy-reads", response_model=BuddyReadOut, status_code=201)
+async def create_buddy_read_endpoint(payload: BuddyReadCreate) -> dict[str, Any]:
+    try:
+        return start_buddy_read(
+            _user_db(),
+            book_id=payload.book_id,
+            title=payload.title,
+            author=payload.author,
+            isbn=payload.isbn,
+            cover_url=payload.cover_url,
+            series_name=payload.series_name,
+            series_position=payload.series_position,
+            target_date=payload.target_date,
+            invite_user_ids=payload.invite_user_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/buddy-reads/{buddy_read_id}/join", response_model=BuddyReadOut)
+async def join_buddy_read_endpoint(buddy_read_id: int) -> dict[str, Any]:
+    try:
+        return join_buddy_read(_user_db(), buddy_read_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.patch("/api/buddy-reads/{buddy_read_id}", response_model=BuddyReadOut)
+async def patch_buddy_read_endpoint(
+    buddy_read_id: int, payload: BuddyReadUpdate
+) -> dict[str, Any]:
+    try:
+        return update_buddy_read_state(
+            _user_db(),
+            buddy_read_id,
+            status=payload.status,
+            target_date=payload.target_date,
+            progress_pct=payload.progress_pct,
+            current_chapter=payload.current_chapter,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/buddy-reads/{buddy_read_id}/notes",
+    response_model=BuddyReadNoteOut,
+    status_code=201,
+)
+async def post_buddy_read_note(
+    buddy_read_id: int, payload: BuddyReadNoteCreate
+) -> dict[str, Any]:
+    try:
+        return add_buddy_read_note(
+            _user_db(),
+            buddy_read_id,
+            note=payload.note,
+            progress_pct=payload.progress_pct,
+            chapter_label=payload.chapter_label,
+            quote=payload.quote,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.delete("/api/buddy-reads/{buddy_read_id}/notes/{note_id}")
+async def remove_buddy_read_note(buddy_read_id: int, note_id: int) -> dict[str, bool]:
+    udb = _user_db()
+    central = _central_db()
+    if not central.get_buddy_read(buddy_read_id):
+        raise HTTPException(status_code=404, detail="Buddy read not found")
+    deleted = central.delete_buddy_read_note(note_id, user_id=udb.user_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Note not found or not owned by you")
+    return {"deleted": True}
 
 
 @app.post("/api/swipe/synthesize", response_model=SwipeMoodProfileOut)
@@ -2383,6 +2733,21 @@ async def fetch_epub(
 
     status = 422 if saw_candidate_bytes else 404
     if saw_candidate_bytes:
+        lang_rejects = [t for t in tried if t.get("status") == "language_mismatch"]
+        if lang_rejects and title.strip():
+            try:
+                first_rej = lang_rejects[0]
+                _central_db().upsert_removed_non_english(
+                    user_id=udb.user_id,
+                    book_id=book_id,
+                    title=title.strip(),
+                    author=author.strip(),
+                    isbn=isbn.strip() or (effective_code if code_info.kind in {"isbn10", "isbn13"} else ""),
+                    detected_language=str(first_rej.get("epub_language") or "foreign"),
+                    reason=str(first_rej.get("detail") or "Rejected non-English candidate during fetch."),
+                )
+            except Exception:
+                pass
         detail = (
             "Candidate EPUB(s) were downloaded but rejected (invalid EPUB, "
             "wrong language, poor formatting, or title/author mismatch). See 'tried'."
@@ -3230,6 +3595,201 @@ async def update_admin_settings(
         include_admin=True,
         current_user=primary,
     )
+
+
+# ---------- Admin Library Health & Auto-Repair ----------
+
+
+@app.get("/api/admin/library-health", response_model=AdminLibraryHealthOut)
+async def get_admin_library_health(
+    request: Request,
+    user_id: int | None = Query(default=None, ge=1),
+    include_dismissed: bool = Query(default=False),
+) -> dict[str, Any]:
+    _require_admin(request)
+    return await asyncio.to_thread(
+        build_library_health_report,
+        _central_db(),
+        user_id=user_id,
+        include_dismissed=include_dismissed,
+        scan_active_non_english=False,
+    )
+
+
+@app.post("/api/admin/library-health/scan", response_model=AdminLibraryHealthOut)
+async def scan_admin_library_health(
+    request: Request,
+    payload: AdminHealthScanRequest | None = None,
+) -> dict[str, Any]:
+    _require_admin(request)
+    req = payload or AdminHealthScanRequest()
+    return await run_library_health_audit(
+        _central_db(),
+        user_id=req.user_id,
+        refresh_formatting=req.refresh_formatting,
+        scan_language=req.scan_language,
+    )
+
+
+@app.post("/api/admin/library-health/repair/covers", response_model=AdminCoverRepairOut)
+async def repair_admin_broken_covers(
+    request: Request,
+    payload: AdminCoverRepairRequest | None = None,
+) -> dict[str, Any]:
+    _require_admin(request)
+    req = payload or AdminCoverRepairRequest()
+    return await repair_broken_covers(
+        _central_db(),
+        user_id=req.user_id,
+        book_id=req.book_id,
+        limit=req.limit,
+    )
+
+
+@app.post(
+    "/api/admin/library-health/repair/duplicates",
+    response_model=AdminDuplicateMergeOut,
+)
+async def merge_admin_duplicate_isbns(
+    request: Request,
+    payload: AdminDuplicateMergeRequest,
+) -> dict[str, Any]:
+    _require_admin(request)
+    try:
+        return merge_duplicate_isbn_books(
+            _central_db(),
+            user_id=payload.user_id,
+            keep_book_id=payload.keep_book_id,
+            merge_book_ids=payload.merge_book_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/admin/library-health/repair/series-gap",
+    response_model=AdminSeriesGapRepairOut,
+)
+async def repair_admin_series_gap(
+    request: Request,
+    payload: AdminSeriesGapRepairRequest,
+) -> dict[str, Any]:
+    _require_admin(request)
+    try:
+        return repair_series_gap(
+            _central_db(),
+            user_id=payload.user_id,
+            series_name=payload.series_name,
+            title=payload.title,
+            author=payload.author,
+            position=payload.position,
+            series_id=payload.series_id,
+            isbn=payload.isbn,
+            cover_url=payload.cover_url,
+            action=payload.action,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/admin/library-health/repair/formatting",
+    response_model=AdminFormattingRepairOut,
+)
+async def repair_admin_formatting(
+    request: Request,
+    payload: AdminFormattingRepairRequest | None = None,
+) -> dict[str, Any]:
+    _require_admin(request)
+    req = payload or AdminFormattingRepairRequest()
+    return await repair_formatting_issues(
+        _central_db(),
+        user_id=req.user_id,
+        book_id=req.book_id,
+        limit=req.limit,
+    )
+
+
+@app.post(
+    "/api/admin/library-health/non-english",
+    response_model=RemovedNonEnglishTitleOut,
+    status_code=201,
+)
+async def record_admin_non_english_title(
+    request: Request,
+    payload: AdminNonEnglishRecordRequest,
+) -> dict[str, Any]:
+    _require_admin(request)
+    central = _central_db()
+    if payload.quarantine_epub and payload.book_id is not None:
+        try:
+            row = quarantine_non_english_epub(
+                central,
+                user_id=payload.user_id,
+                book_id=payload.book_id,
+                detected_language=payload.detected_language,
+                reason=payload.reason,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    else:
+        if not payload.title.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Provide a book_id with quarantine_epub=true or a non-empty title.",
+            )
+        row = central.upsert_removed_non_english(
+            user_id=payload.user_id,
+            book_id=payload.book_id,
+            title=payload.title.strip(),
+            author=payload.author.strip(),
+            isbn=payload.isbn.strip(),
+            detected_language=payload.detected_language.strip() or "foreign",
+            reason=payload.reason.strip() or "Queued for English re-grab.",
+            revive_if_dismissed=True,
+        )
+    user = central.get_user(int(row["user_id"]))
+    row["user_name"] = str((user or {}).get("display_name") or f"Reader #{row['user_id']}")
+    return row
+
+
+@app.post(
+    "/api/admin/library-health/non-english/{item_id}/regrab",
+    response_model=AdminNonEnglishRegrabOut,
+)
+async def regrab_admin_non_english_title(
+    item_id: int,
+    request: Request,
+) -> dict[str, Any]:
+    _require_admin(request)
+    try:
+        res = await regrab_english_for_removed_title(_central_db(), item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    user = _central_db().get_user(int(res["item"]["user_id"]))
+    res["item"]["user_name"] = str(
+        (user or {}).get("display_name") or f"Reader #{res['item']['user_id']}"
+    )
+    return res
+
+
+@app.post(
+    "/api/admin/library-health/non-english/{item_id}/dismiss",
+    response_model=RemovedNonEnglishTitleOut,
+)
+async def dismiss_admin_non_english_title(
+    item_id: int,
+    request: Request,
+) -> dict[str, Any]:
+    _require_admin(request)
+    updated = _central_db().update_removed_non_english(item_id, status="dismissed")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Non-English title record not found")
+    user = _central_db().get_user(int(updated["user_id"]))
+    updated["user_name"] = str(
+        (user or {}).get("display_name") or f"Reader #{updated['user_id']}"
+    )
+    return updated
 
 
 # ---------- Frontend ----------

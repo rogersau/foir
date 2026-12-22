@@ -29,7 +29,8 @@ export type VisibleShelf =
   | "dnf"
   | "downloaded"
   | "shared"
-  | "watchlist";
+  | "watchlist"
+  | "buddy";
 export type ValidShelf = VisibleShelf;
 export type ValidTab = "swipe" | "discover" | "shelves" | "profile" | "settings";
 export type BookFormat = "" | "kindle" | "physical" | "audiobook" | "library";
@@ -931,6 +932,9 @@ export interface TasteProfileStats {
   avg_rating: number | null;
   total_pages_read: number;
   series_count: number;
+  highlights_count?: number;
+  books_highlighted?: number;
+  in_app_reading_books?: number;
 }
 
 export interface TopAuthor {
@@ -1000,6 +1004,28 @@ export interface YearInReview {
   monthly: MonthlyCount[];
 }
 
+export interface HighlightSignalItem {
+  id: number;
+  book_id: number;
+  book_title: string;
+  book_author: string;
+  chapter_title: string;
+  quote: string;
+  note: string;
+  color: HighlightColor | string;
+  mood_tags: string[];
+  created_at: string;
+}
+
+export interface HighlightSignalsSummary {
+  total_highlights: number;
+  books_highlighted: number;
+  top_mood_tags: string[];
+  resonance_themes: string[];
+  recent_highlights: HighlightSignalItem[];
+  prompt_lines: string[];
+}
+
 export interface TasteProfileResponse {
   preferences: TasteProfilePreferences;
   ai_summary: string;
@@ -1010,6 +1036,7 @@ export interface TasteProfileResponse {
   loved_books: LovedBook[];
   disliked_books: DislikedBook[];
   top_genres: TopGenre[];
+  highlight_signals?: HighlightSignalsSummary;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1566,4 +1593,464 @@ export interface DeletedResponse {
 
 export interface AuthLogoutResponse {
   ok: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Offline EPUB Reader & Highlights                                     */
+/* ------------------------------------------------------------------ */
+
+export type HighlightColor = "eucalyptus" | "amber" | "rose" | "ink";
+export type ReaderTheme = "inherit" | "paper" | "sepia" | "night";
+
+export interface ReadingProgress {
+  book_id: number;
+  chapter_index: number;
+  chapter_href: string;
+  chapter_title: string;
+  scroll_ratio: number;
+  percent: number;
+  anchor: string;
+  font_size: number;
+  theme: ReaderTheme | string;
+  reading_seconds: number;
+  updated_at: string;
+}
+
+export interface ReadingProgressUpdate {
+  chapter_index?: number;
+  chapter_href?: string;
+  chapter_title?: string;
+  scroll_ratio?: number;
+  percent?: number;
+  anchor?: string;
+  font_size?: number;
+  theme?: ReaderTheme;
+  add_reading_seconds?: number;
+}
+
+export interface ReaderHighlight {
+  id: number;
+  book_id: number;
+  book_title: string;
+  book_author: string;
+  chapter_index: number;
+  chapter_title: string;
+  quote: string;
+  note: string;
+  color: HighlightColor | string;
+  mood_tags: string[];
+  anchor: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReaderHighlightCreate {
+  chapter_index: number;
+  chapter_title?: string;
+  quote: string;
+  note?: string;
+  color?: HighlightColor;
+  mood_tags?: string[];
+  anchor?: string;
+}
+
+export interface ReaderHighlightUpdate {
+  note?: string;
+  color?: HighlightColor;
+  mood_tags?: string[];
+}
+
+export interface ReaderTocItem {
+  index: number;
+  href: string;
+  title: string;
+  word_count: number;
+  est_minutes: number;
+  start_pct: number;
+}
+
+export interface ReaderChapter {
+  index: number;
+  href: string;
+  title: string;
+  html: string;
+  word_count: number;
+  paragraph_count: number;
+  est_minutes: number;
+  start_pct: number;
+  end_pct: number;
+}
+
+export interface ReaderPackage {
+  book_id: number;
+  title: string;
+  author: string;
+  cover_url: string;
+  language: string;
+  epub_filename: string;
+  epub_saved_at: string;
+  total_words: number;
+  total_chapters: number;
+  est_total_minutes: number;
+  toc: ReaderTocItem[];
+  chapters: ReaderChapter[];
+  progress: ReadingProgress | null;
+  highlights: ReaderHighlight[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin Library Health & Auto-Repair                                   */
+/* ------------------------------------------------------------------ */
+
+export interface AdminHealthSummary {
+  health_score: number;
+  total_books: number;
+  total_epubs: number;
+  broken_covers_count: number;
+  duplicate_isbn_groups_count: number;
+  series_gaps_count: number;
+  series_with_gaps_count: number;
+  avg_formatting_score: number | null;
+  formatting_flagged_count: number;
+  formatting_repairable_count: number;
+  unscanned_epubs_count: number;
+  pending_non_english_count: number;
+  active_non_english_count: number;
+}
+
+export interface BrokenCoverItem {
+  user_id: number;
+  user_name: string;
+  book_id: number;
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  issue_type: string;
+  detail: string;
+  has_epub: boolean;
+}
+
+export interface DuplicateIsbnBook {
+  book_id: number;
+  title: string;
+  author: string;
+  isbn: string;
+  shelf: string;
+  rating: number | null;
+  has_epub: boolean;
+  cover_url: string;
+  notes_length: number;
+}
+
+export interface DuplicateIsbnGroup {
+  user_id: number;
+  user_name: string;
+  isbn: string;
+  suggested_keep_book_id: number;
+  books: DuplicateIsbnBook[];
+}
+
+export interface SeriesGapMissingBook {
+  title: string;
+  position: number | null;
+  isbn: string;
+  cover_url: string;
+  release_date: string;
+  published_year: number | null;
+  in_shared_library: boolean;
+  on_watchlist: boolean;
+}
+
+export interface SeriesGapGroup {
+  user_id: number;
+  user_name: string;
+  series_name: string;
+  author: string;
+  series_id: number | null;
+  owned_count: number;
+  total_books: number | null;
+  missing_count: number;
+  missing_books: SeriesGapMissingBook[];
+}
+
+export interface FormattingFlaggedItem {
+  user_id: number;
+  user_name: string;
+  book_id: number;
+  title: string;
+  author: string;
+  epub_filename: string;
+  status: EpubQualityStatus;
+  score: number;
+  repairable: boolean;
+  issues: string[];
+  checked_at: string;
+}
+
+export interface FormattingTrendPoint {
+  date: string;
+  avg_score: number;
+  min_score: number;
+  max_score: number;
+  sample_count: number;
+  ok_count: number;
+  warning_count: number;
+  poor_count: number;
+  repair_count: number;
+}
+
+export interface FormattingRecentRepair {
+  user_id: number;
+  book_id: number;
+  book_title: string;
+  event_type: string;
+  before_score: number;
+  after_score: number;
+  delta: number;
+  recorded_at: string;
+}
+
+export interface FormattingHealthOverview {
+  total_epubs: number;
+  scored_epubs: number;
+  unscanned_epubs: number;
+  avg_score: number | null;
+  ok_count: number;
+  warning_count: number;
+  poor_count: number;
+  repairable_count: number;
+  flagged: FormattingFlaggedItem[];
+  trends: FormattingTrendPoint[];
+  recent_repairs: FormattingRecentRepair[];
+}
+
+export interface RemovedNonEnglishTitle {
+  id: number;
+  user_id: number;
+  user_name: string;
+  book_id: number | null;
+  title: string;
+  author: string;
+  isbn: string;
+  detected_language: string;
+  original_filename: string;
+  reason: string;
+  status: "pending" | "regrabbed" | "dismissed";
+  regrabbed_book_id: number | null;
+  regrabbed_source: string;
+  regrabbed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActiveNonEnglishEpub {
+  user_id: number;
+  user_name: string;
+  book_id: number;
+  title: string;
+  author: string;
+  isbn: string;
+  epub_filename: string;
+  detected_language: string;
+  reason: string;
+}
+
+export interface AdminLibraryHealthReport {
+  generated_at: string;
+  summary: AdminHealthSummary;
+  broken_covers: BrokenCoverItem[];
+  duplicate_isbns: DuplicateIsbnGroup[];
+  series_gaps: SeriesGapGroup[];
+  formatting: FormattingHealthOverview;
+  non_english_titles: RemovedNonEnglishTitle[];
+  active_non_english_epubs: ActiveNonEnglishEpub[];
+}
+
+export interface AdminCoverRepairResponse {
+  checked: number;
+  repaired: number;
+  failed: number;
+  results: Array<{
+    user_id: number;
+    book_id: number;
+    title: string;
+    repaired: boolean;
+    cover_url: string;
+    method: string;
+  }>;
+}
+
+export interface AdminDuplicateMergeResponse {
+  user_id: number;
+  kept_book_id: number;
+  merged_book_ids: number[];
+  merged_count: number;
+  book: Book | null;
+}
+
+export interface AdminSeriesGapRepairResponse {
+  user_id: number;
+  action: "tbr" | "watchlist";
+  title: string;
+  watchlist_item_id: number | null;
+  book_id: number | null;
+  linked_shared_epub: boolean;
+}
+
+export interface AdminFormattingRepairResponse {
+  checked: number;
+  repaired: number;
+  results: Array<{
+    user_id: number;
+    book_id: number;
+    title: string;
+    repaired: boolean;
+    before_score: number;
+    after_score: number;
+    merged_paragraphs: number;
+    rejoined_hyphens: number;
+    removed_page_numbers: number;
+    reason: string;
+  }>;
+}
+
+export interface AdminNonEnglishRegrabResponse {
+  success: boolean;
+  item: RemovedNonEnglishTitle;
+  book_id: number | null;
+  source_name: string;
+  filename: string;
+  formatting_score: number | null;
+  message: string;
+  tried: Array<Record<string, unknown>>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Household Buddy Reads & Profile Overlap Discovery                    */
+/* ------------------------------------------------------------------ */
+
+export interface OverlapMemberSummary {
+  user_id: number;
+  display_name: string;
+  is_named: boolean;
+  compatibility_pct: number;
+  shared_tbr_count: number;
+  shared_reading_count: number;
+  mutual_favorites_count: number;
+  shared_authors: string[];
+  shared_tropes: string[];
+}
+
+export interface OverlapReaderRef {
+  user_id: number;
+  display_name: string;
+  is_named: boolean;
+  shelf: string;
+  rating: number | null;
+  progress_pct: number;
+}
+
+export interface OverlapBook {
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  series_name: string;
+  series_position: number | null;
+  my_book_id: number | null;
+  my_shelf: string;
+  my_progress_pct: number;
+  my_rating: number | null;
+  has_epub: boolean;
+  active_buddy_read_id: number | null;
+  matched_tropes: string[];
+  other_readers: OverlapReaderRef[];
+}
+
+export interface HouseholdOverlaps {
+  household_size: number;
+  sharing_readers_count: number;
+  members: OverlapMemberSummary[];
+  shared_tbr: OverlapBook[];
+  shared_reading: OverlapBook[];
+  mutual_favorites: OverlapBook[];
+  overlap_recommendations: OverlapBook[];
+}
+
+export interface BuddyReadMember {
+  user_id: number;
+  display_name: string;
+  is_me: boolean;
+  book_id: number | null;
+  status: string;
+  progress_pct: number;
+  current_chapter: string;
+  joined_at: string;
+  updated_at: string;
+}
+
+export interface BuddyReadNote {
+  id: number;
+  buddy_read_id: number;
+  user_id: number;
+  display_name: string;
+  is_mine: boolean;
+  progress_pct: number;
+  chapter_label: string;
+  note: string;
+  quote: string;
+  spoiler_locked: boolean;
+  created_at: string;
+}
+
+export interface BuddyRead {
+  id: number;
+  norm_key: string;
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  series_name: string;
+  series_position: number | null;
+  status: "active" | "completed" | "archived";
+  target_date: string;
+  created_by_user_id: number;
+  joined: boolean;
+  my_status: string;
+  my_book_id: number | null;
+  my_progress_pct: number;
+  has_epub: boolean;
+  viewer_has_epub: boolean;
+  shared_epub_id: number | null;
+  members: BuddyReadMember[];
+  notes: BuddyReadNote[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BuddyReadCreateInput {
+  book_id?: number | null;
+  title?: string;
+  author?: string;
+  isbn?: string;
+  cover_url?: string;
+  series_name?: string;
+  series_position?: number | null;
+  target_date?: string;
+  invite_user_ids?: number[];
+}
+
+export interface BuddyReadUpdateInput {
+  status?: "active" | "completed" | "archived";
+  target_date?: string;
+  progress_pct?: number;
+  current_chapter?: string;
+}
+
+export interface BuddyReadNoteCreateInput {
+  note: string;
+  progress_pct?: number;
+  chapter_label?: string;
+  quote?: string;
 }

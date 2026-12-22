@@ -38,9 +38,11 @@ import type {
   ValidShelf,
 } from "../api/types";
 import BookCover, { cachedCoverUrl, cleanAuthorDisplay } from "../components/BookCover";
+import BuddyReadsPanel from "../components/BuddyReadsPanel";
 import EpubGrabPanel from "../components/EpubGrabPanel";
 import SharedLibraryPanel from "../components/SharedLibraryPanel";
 import WatchlistPanel from "../components/WatchlistPanel";
+import { offlineCachedBookIds, openEpubReader } from "../state/reader";
 import { FORMAT_LABELS } from "../lib/constants";
 import { formatSeriesPos, formatSpiceBadge, formatTearsBadge } from "../lib/format";
 import { syncSlidingIndicator } from "../lib/slidingIndicator";
@@ -104,6 +106,7 @@ const SHELF_FILTERS: ReadonlyArray<{ shelf: ValidShelf; label: string }> = [
   { shelf: "downloaded", label: "↓ Downloaded" },
   { shelf: "shared", label: "✦ Shared Library" },
   { shelf: "watchlist", label: "◎ Watch List" },
+  { shelf: "buddy", label: "♡ Buddy Reads" },
 ];
 
 /** Legacy `#shelf-sort` options. */
@@ -1085,12 +1088,24 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
                 class={
                   isFinishedShelf
                     ? "btn btn-secondary btn-sm shelf-footer-primary epub-grab-outline"
-                    : "btn btn-accent btn-sm shelf-footer-primary"
+                    : "btn btn-primary btn-sm shelf-footer-primary"
                 }
+                title={
+                  offlineCachedBookIds.value.has(book.id)
+                    ? "Open in offline EPUB reader (cached on this device)"
+                    : "Read this EPUB in browser (automatically saves for offline reading)"
+                }
+                onClick={() => openEpubReader(book)}
+              >
+                {offlineCachedBookIds.value.has(book.id) ? "📖 Read · Offline" : "📖 Read"}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm shelf-footer-secondary"
                 disabled={sendingKindle}
                 onClick={() => void handleSendKindle()}
               >
-                {sendingKindle ? "Sending…" : "Send to Kindle →"}
+                {sendingKindle ? "Sending…" : "Kindle →"}
               </button>
               <a
                 class="btn btn-secondary btn-sm shelf-footer-secondary"
@@ -1102,7 +1117,7 @@ function ShelfBookCard({ book }: ShelfBookCardProps) {
                     : "Download saved EPUB"
                 }
               >
-                ↓ EPUB
+                ↓
               </a>
             </div>
             {replaceEpubOpen ? (
@@ -1859,6 +1874,16 @@ function CurrentlyReadingCard({ book }: { book: Book }) {
           <span class="cr-progress-pct">{pct}%</span>
         </div>
         <div class="cr-actions">
+          {book.has_epub ? (
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm cr-read-btn"
+              data-id={book.id}
+              onClick={() => openEpubReader(book)}
+            >
+              📖 Read
+            </button>
+          ) : null}
           <button
             type="button"
             class="link-btn cr-notes-btn"
@@ -1967,10 +1992,12 @@ export function ShelvesView() {
 
   const isWatchlistShelf = shelf === "watchlist";
   const isSharedShelf = shelf === "shared";
+  const isBuddyShelf = shelf === "buddy";
   const { groups, standalone } = buildSeriesGroups(allBooks, seriesOverview.value);
   const showGrouped =
     !isWatchlistShelf &&
     !isSharedShelf &&
+    !isBuddyShelf &&
     grouped &&
     allBooks.length > 0 &&
     groups.length > 0;
@@ -2282,6 +2309,8 @@ export function ShelvesView() {
     listBody = <WatchlistPanel search={search} />;
   } else if (isSharedShelf) {
     listBody = <SharedLibraryPanel search={search} />;
+  } else if (isBuddyShelf) {
+    listBody = <BuddyReadsPanel search={search} />;
   } else if (!allBooks.length) {
     // Legacy leaves the grid empty until the first fetch resolves.
     listBody = loading ? null : (
@@ -2545,7 +2574,7 @@ export function ShelvesView() {
         </div>
 
         <div class="shelf-toolbar-controls">
-          {!isWatchlistShelf && !isSharedShelf ? (
+          {!isWatchlistShelf && !isSharedShelf && !isBuddyShelf ? (
             <Fragment>
               <select
                 id="shelf-sort"
@@ -2599,7 +2628,9 @@ export function ShelvesView() {
                 ? "Filter watched books & monitored series..."
                 : isSharedShelf
                   ? "Search shared EPUBs by title, author, series, filename..."
-                  : "Search title, author, series, notes, tags..."
+                  : isBuddyShelf
+                    ? "Filter household buddy reads..."
+                    : "Search title, author, series, notes, tags..."
             }
             value={searchDraft}
             onInput={(event) => handleSearchInput(event.currentTarget.value)}
@@ -2610,7 +2641,7 @@ export function ShelvesView() {
       <div
         id="shelf-tag-filters"
         class={
-          !isWatchlistShelf && !isSharedShelf && tags.length
+          !isWatchlistShelf && !isSharedShelf && !isBuddyShelf && tags.length
             ? "shelf-tag-filters"
             : "shelf-tag-filters hidden"
         }
@@ -2656,7 +2687,7 @@ export function ShelvesView() {
         class={
           isWatchlistShelf
             ? "shelves-watchlist-root"
-            : isSharedShelf
+            : isSharedShelf || isBuddyShelf
               ? "shelves-shared-root"
               : showGrouped
                 ? "shelves-grouped-root"

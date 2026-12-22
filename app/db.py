@@ -460,6 +460,130 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_catalog_books_isbn ON catalog_books(isbn);
+
+                CREATE TABLE IF NOT EXISTS reading_progress (
+                    book_id INTEGER PRIMARY KEY,
+                    chapter_index INTEGER NOT NULL DEFAULT 0,
+                    chapter_href TEXT NOT NULL DEFAULT '',
+                    chapter_title TEXT NOT NULL DEFAULT '',
+                    scroll_ratio REAL NOT NULL DEFAULT 0.0,
+                    percent REAL NOT NULL DEFAULT 0.0,
+                    anchor TEXT NOT NULL DEFAULT '',
+                    font_size INTEGER NOT NULL DEFAULT 18,
+                    theme TEXT NOT NULL DEFAULT 'inherit',
+                    reading_seconds INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS reader_highlights (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    book_id INTEGER NOT NULL,
+                    book_title TEXT NOT NULL,
+                    book_author TEXT NOT NULL DEFAULT '',
+                    chapter_index INTEGER NOT NULL DEFAULT 0,
+                    chapter_title TEXT NOT NULL DEFAULT '',
+                    quote TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    color TEXT NOT NULL DEFAULT 'eucalyptus',
+                    mood_tags_json TEXT NOT NULL DEFAULT '[]',
+                    anchor TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_reader_highlights_book
+                    ON reader_highlights(book_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS epub_quality_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    book_id INTEGER NOT NULL,
+                    book_title TEXT NOT NULL DEFAULT '',
+                    epub_path TEXT NOT NULL DEFAULT '',
+                    score INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ok',
+                    event_type TEXT NOT NULL DEFAULT 'scan',
+                    issues_json TEXT NOT NULL DEFAULT '[]',
+                    recorded_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_epub_quality_history_time
+                    ON epub_quality_history(recorded_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_epub_quality_history_user_book
+                    ON epub_quality_history(user_id, book_id);
+
+                CREATE TABLE IF NOT EXISTS removed_non_english_titles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    book_id INTEGER,
+                    norm_key TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    detected_language TEXT NOT NULL DEFAULT '',
+                    original_filename TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    regrabbed_book_id INTEGER,
+                    regrabbed_source TEXT NOT NULL DEFAULT '',
+                    regrabbed_at TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(user_id, norm_key)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_removed_non_english_status
+                    ON removed_non_english_titles(status, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS buddy_reads (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    norm_key TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '',
+                    isbn TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    series_name TEXT NOT NULL DEFAULT '',
+                    series_position REAL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    target_date TEXT NOT NULL DEFAULT '',
+                    created_by_user_id INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_buddy_reads_status
+                    ON buddy_reads(status, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_buddy_reads_norm_key
+                    ON buddy_reads(norm_key);
+
+                CREATE TABLE IF NOT EXISTS buddy_read_members (
+                    buddy_read_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    book_id INTEGER,
+                    status TEXT NOT NULL DEFAULT 'joined',
+                    progress_pct INTEGER NOT NULL DEFAULT 0,
+                    current_chapter TEXT NOT NULL DEFAULT '',
+                    joined_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (buddy_read_id, user_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_buddy_read_members_user
+                    ON buddy_read_members(user_id);
+
+                CREATE TABLE IF NOT EXISTS buddy_read_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    buddy_read_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    progress_pct INTEGER NOT NULL DEFAULT 0,
+                    chapter_label TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL,
+                    quote TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_buddy_read_notes_read
+                    ON buddy_read_notes(buddy_read_id, created_at ASC);
                 """
             )
             now = _now_iso()
@@ -1200,15 +1324,48 @@ class Database:
             except Exception:
                 return None
 
-    def set_book_epub_quality(self, book_id: int, report: dict[str, Any]) -> None:
-        """Persist EPUB formatting quality JSON for a book."""
+    def set_book_epub_quality(
+        self,
+        book_id: int,
+        report: dict[str, Any],
+        *,
+        event_type: str = "scan",
+    ) -> None:
+        """Persist EPUB formatting quality JSON for a book and append a trend sample."""
         now = _now_iso()
         payload = json.dumps(report, ensure_ascii=False)
+        book_title = ""
+        epub_path = ""
         with self.connect() as conn:
+            row = conn.execute(
+                "SELECT title, epub_path FROM books WHERE id = ?",
+                (book_id,),
+            ).fetchone()
+            if row:
+                book_title = str(row["title"] or "")
+                epub_path = str(row["epub_path"] or "")
             conn.execute(
                 "UPDATE books SET epub_quality_json = ?, updated_at = ? WHERE id = ?",
                 (payload, now, book_id),
             )
+        try:
+            score_raw = report.get("score")
+            score = int(score_raw) if score_raw is not None else 100
+            status = str(report.get("status") or "ok")
+            issues = [str(i) for i in (report.get("issues") or [])[:5]]
+            self.central_db.record_epub_quality_history(
+                user_id=self.user_id,
+                book_id=book_id,
+                book_title=book_title,
+                epub_path=epub_path,
+                score=score,
+                status=status,
+                event_type=event_type,
+                issues=issues,
+                recorded_at=str(report.get("checked_at") or now),
+            )
+        except Exception:
+            pass
 
     def set_epub_quality_by_path(self, epub_path: str, report: dict[str, Any]) -> None:
         """Update cached quality report on every book record pointing at epub_path."""
@@ -4042,6 +4199,1033 @@ class Database:
                         (matched["id"], now, item["id"]),
                     )
             return updated
+
+    # ---------- In-Browser EPUB Reader Progress & Highlights ----------
+
+    @staticmethod
+    def _row_to_reading_progress(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "book_id": int(row["book_id"]),
+            "chapter_index": int(row["chapter_index"] or 0),
+            "chapter_href": str(row["chapter_href"] or ""),
+            "chapter_title": str(row["chapter_title"] or ""),
+            "scroll_ratio": float(row["scroll_ratio"] or 0.0),
+            "percent": float(row["percent"] or 0.0),
+            "anchor": str(row["anchor"] or ""),
+            "font_size": int(row["font_size"] or 18),
+            "theme": str(row["theme"] or "inherit"),
+            "reading_seconds": int(row["reading_seconds"] or 0),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    def get_reading_progress(self, book_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM reading_progress WHERE book_id = ?",
+                (int(book_id),),
+            ).fetchone()
+            return self._row_to_reading_progress(row) if row else None
+
+    def list_reading_progress(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reading_progress ORDER BY updated_at DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [self._row_to_reading_progress(r) for r in rows]
+
+    def upsert_reading_progress(
+        self,
+        book_id: int,
+        *,
+        chapter_index: int = 0,
+        chapter_href: str = "",
+        chapter_title: str = "",
+        scroll_ratio: float = 0.0,
+        percent: float = 0.0,
+        anchor: str = "",
+        font_size: int | None = None,
+        theme: str | None = None,
+        add_reading_seconds: int = 0,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        bid = int(book_id)
+        clamped_scroll = max(0.0, min(1.0, float(scroll_ratio)))
+        clamped_pct = max(0.0, min(100.0, float(percent)))
+        add_sec = max(0, int(add_reading_seconds or 0))
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM reading_progress WHERE book_id = ?",
+                (bid,),
+            ).fetchone()
+            eff_font = (
+                max(12, min(32, int(font_size)))
+                if font_size is not None
+                else (int(existing["font_size"]) if existing else 18)
+            )
+            eff_theme = (
+                str(theme).strip()
+                if theme is not None and str(theme).strip()
+                else (str(existing["theme"]) if existing else "inherit")
+            )
+            total_sec = (int(existing["reading_seconds"]) if existing else 0) + add_sec
+            conn.execute(
+                """
+                INSERT INTO reading_progress (
+                    book_id, chapter_index, chapter_href, chapter_title,
+                    scroll_ratio, percent, anchor, font_size, theme,
+                    reading_seconds, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(book_id) DO UPDATE SET
+                    chapter_index = excluded.chapter_index,
+                    chapter_href = excluded.chapter_href,
+                    chapter_title = excluded.chapter_title,
+                    scroll_ratio = excluded.scroll_ratio,
+                    percent = excluded.percent,
+                    anchor = excluded.anchor,
+                    font_size = excluded.font_size,
+                    theme = excluded.theme,
+                    reading_seconds = excluded.reading_seconds,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    bid,
+                    max(0, int(chapter_index)),
+                    (chapter_href or "").strip(),
+                    (chapter_title or "").strip(),
+                    round(clamped_scroll, 4),
+                    round(clamped_pct, 2),
+                    (anchor or "").strip(),
+                    eff_font,
+                    eff_theme,
+                    total_sec,
+                    now,
+                ),
+            )
+            # Sync books.progress_pct and move to-read -> currently-reading when reading begins
+            pct_int = max(0, min(100, int(round(clamped_pct))))
+            book_row = conn.execute(
+                "SELECT shelf, date_started, progress_pct FROM books WHERE id = ?",
+                (bid,),
+            ).fetchone()
+            if book_row:
+                next_shelf = book_row["shelf"]
+                next_started = book_row["date_started"] or ""
+                if next_shelf == "to-read" and pct_int > 0:
+                    next_shelf = "currently-reading"
+                    if not next_started:
+                        next_started = now[:10]
+                elif next_shelf == "currently-reading" and not next_started and pct_int > 0:
+                    next_started = now[:10]
+                conn.execute(
+                    """
+                    UPDATE books
+                    SET progress_pct = ?, shelf = ?, date_started = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (pct_int, next_shelf, next_started, now, bid),
+                )
+            row = conn.execute(
+                "SELECT * FROM reading_progress WHERE book_id = ?",
+                (bid,),
+            ).fetchone()
+            return self._row_to_reading_progress(row)
+
+    @staticmethod
+    def _row_to_reader_highlight(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "book_id": int(row["book_id"]),
+            "book_title": str(row["book_title"] or ""),
+            "book_author": str(row["book_author"] or ""),
+            "chapter_index": int(row["chapter_index"] or 0),
+            "chapter_title": str(row["chapter_title"] or ""),
+            "quote": str(row["quote"] or ""),
+            "note": str(row["note"] or ""),
+            "color": str(row["color"] or "eucalyptus"),
+            "mood_tags": _parse_str_list(row["mood_tags_json"]),
+            "anchor": str(row["anchor"] or ""),
+            "created_at": str(row["created_at"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    def create_reader_highlight(
+        self,
+        *,
+        book_id: int,
+        book_title: str,
+        book_author: str = "",
+        chapter_index: int = 0,
+        chapter_title: str = "",
+        quote: str,
+        note: str = "",
+        color: str = "eucalyptus",
+        mood_tags: list[str] | None = None,
+        anchor: str = "",
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        clean_quote = " ".join((quote or "").split()).strip()
+        clean_tags = _parse_str_list(mood_tags or [])[:8]
+        clean_color = color if color in ("eucalyptus", "amber", "rose", "ink") else "eucalyptus"
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO reader_highlights (
+                    book_id, book_title, book_author, chapter_index, chapter_title,
+                    quote, note, color, mood_tags_json, anchor, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(book_id),
+                    (book_title or "").strip(),
+                    (book_author or "").strip(),
+                    max(0, int(chapter_index)),
+                    (chapter_title or "").strip(),
+                    clean_quote,
+                    (note or "").strip(),
+                    clean_color,
+                    json.dumps(clean_tags, ensure_ascii=False),
+                    (anchor or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            hid = int(cur.lastrowid)
+            row = conn.execute(
+                "SELECT * FROM reader_highlights WHERE id = ?",
+                (hid,),
+            ).fetchone()
+            return self._row_to_reader_highlight(row)
+
+    def get_reader_highlight(self, highlight_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM reader_highlights WHERE id = ?",
+                (int(highlight_id),),
+            ).fetchone()
+            return self._row_to_reader_highlight(row) if row else None
+
+    def list_reader_highlights(
+        self,
+        *,
+        book_id: int | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            if book_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM reader_highlights
+                    WHERE book_id = ?
+                    ORDER BY chapter_index ASC, id ASC
+                    LIMIT ?
+                    """,
+                    (int(book_id), int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM reader_highlights
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
+            return [self._row_to_reader_highlight(r) for r in rows]
+
+    def update_reader_highlight(
+        self,
+        highlight_id: int,
+        *,
+        note: str | None = None,
+        color: str | None = None,
+        mood_tags: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        now = _now_iso()
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM reader_highlights WHERE id = ?",
+                (int(highlight_id),),
+            ).fetchone()
+            if not existing:
+                return None
+            next_note = (note or "").strip() if note is not None else existing["note"]
+            next_color = (
+                color
+                if color in ("eucalyptus", "amber", "rose", "ink")
+                else existing["color"]
+            )
+            next_tags = (
+                json.dumps(_parse_str_list(mood_tags)[:8], ensure_ascii=False)
+                if mood_tags is not None
+                else existing["mood_tags_json"]
+            )
+            conn.execute(
+                """
+                UPDATE reader_highlights
+                SET note = ?, color = ?, mood_tags_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (next_note, next_color, next_tags, now, int(highlight_id)),
+            )
+            row = conn.execute(
+                "SELECT * FROM reader_highlights WHERE id = ?",
+                (int(highlight_id),),
+            ).fetchone()
+            return self._row_to_reader_highlight(row) if row else None
+
+    def delete_reader_highlight(self, highlight_id: int) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM reader_highlights WHERE id = ?",
+                (int(highlight_id),),
+            )
+            return cur.rowcount > 0
+
+    def count_reader_highlights(self) -> int:
+        with self.connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM reader_highlights").fetchone()
+            return int(row[0]) if row else 0
+
+    def reassign_reader_data(self, from_book_id: int, to_book_id: int) -> None:
+        """Transfer reader highlights and reading progress when merging duplicate books."""
+        src = int(from_book_id)
+        dst = int(to_book_id)
+        if src == dst:
+            return
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE reader_highlights SET book_id = ? WHERE book_id = ?",
+                (dst, src),
+            )
+            src_prog = conn.execute(
+                "SELECT * FROM reading_progress WHERE book_id = ?", (src,)
+            ).fetchone()
+            dst_prog = conn.execute(
+                "SELECT * FROM reading_progress WHERE book_id = ?", (dst,)
+            ).fetchone()
+            if src_prog:
+                if not dst_prog or float(src_prog["percent"] or 0.0) > float(
+                    dst_prog["percent"] or 0.0
+                ):
+                    conn.execute(
+                        "DELETE FROM reading_progress WHERE book_id = ?", (dst,)
+                    )
+                    conn.execute(
+                        "UPDATE reading_progress SET book_id = ? WHERE book_id = ?",
+                        (dst, src),
+                    )
+                else:
+                    conn.execute(
+                        "DELETE FROM reading_progress WHERE book_id = ?", (src,)
+                    )
+
+    # ---------- EPUB Quality History (Central DB) ----------
+
+    def record_epub_quality_history(
+        self,
+        *,
+        user_id: int,
+        book_id: int,
+        book_title: str = "",
+        epub_path: str = "",
+        score: int,
+        status: str = "ok",
+        event_type: str = "scan",
+        issues: list[str] | None = None,
+        recorded_at: str = "",
+    ) -> dict[str, Any]:
+        ts = (recorded_at or "").strip() or _now_iso()
+        clean_event = (event_type or "scan").strip().lower()
+        if clean_event not in ("download", "scan", "repair", "regrab"):
+            clean_event = "scan"
+        clean_status = status if status in ("ok", "warning", "poor") else "ok"
+        clean_score = max(0, min(100, int(score)))
+        with self.connect() as conn:
+            # Avoid spamming identical back-to-back scan entries for the same book/score
+            if clean_event == "scan":
+                latest = conn.execute(
+                    """
+                    SELECT id, score, status, event_type, recorded_at
+                    FROM epub_quality_history
+                    WHERE user_id = ? AND book_id = ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (int(user_id), int(book_id)),
+                ).fetchone()
+                if (
+                    latest
+                    and int(latest["score"]) == clean_score
+                    and str(latest["status"]) == clean_status
+                    and str(latest["event_type"]) == "scan"
+                    and str(latest["recorded_at"] or "")[:10] == ts[:10]
+                ):
+                    return {
+                        "id": int(latest["id"]),
+                        "user_id": int(user_id),
+                        "book_id": int(book_id),
+                        "book_title": book_title,
+                        "epub_path": epub_path,
+                        "score": clean_score,
+                        "status": clean_status,
+                        "event_type": clean_event,
+                        "issues": _parse_str_list(issues or []),
+                        "recorded_at": str(latest["recorded_at"]),
+                    }
+            cur = conn.execute(
+                """
+                INSERT INTO epub_quality_history (
+                    user_id, book_id, book_title, epub_path,
+                    score, status, event_type, issues_json, recorded_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(user_id),
+                    int(book_id),
+                    (book_title or "").strip(),
+                    (epub_path or "").strip(),
+                    clean_score,
+                    clean_status,
+                    clean_event,
+                    json.dumps(_parse_str_list(issues or [])[:5], ensure_ascii=False),
+                    ts,
+                ),
+            )
+            return {
+                "id": int(cur.lastrowid),
+                "user_id": int(user_id),
+                "book_id": int(book_id),
+                "book_title": (book_title or "").strip(),
+                "epub_path": (epub_path or "").strip(),
+                "score": clean_score,
+                "status": clean_status,
+                "event_type": clean_event,
+                "issues": _parse_str_list(issues or [])[:5],
+                "recorded_at": ts,
+            }
+
+    def list_epub_quality_history(
+        self,
+        *,
+        user_id: int | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            if user_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM epub_quality_history
+                    WHERE user_id = ?
+                    ORDER BY recorded_at ASC, id ASC
+                    LIMIT ?
+                    """,
+                    (int(user_id), int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM epub_quality_history
+                    ORDER BY recorded_at ASC, id ASC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
+            return [
+                {
+                    "id": int(r["id"]),
+                    "user_id": int(r["user_id"]),
+                    "book_id": int(r["book_id"]),
+                    "book_title": str(r["book_title"] or ""),
+                    "epub_path": str(r["epub_path"] or ""),
+                    "score": int(r["score"]),
+                    "status": str(r["status"] or "ok"),
+                    "event_type": str(r["event_type"] or "scan"),
+                    "issues": _parse_str_list(r["issues_json"]),
+                    "recorded_at": str(r["recorded_at"] or ""),
+                }
+                for r in rows
+            ]
+
+    # ---------- Removed Non-English Titles (Central DB) ----------
+
+    @staticmethod
+    def _row_to_removed_non_english(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "user_id": int(row["user_id"]),
+            "book_id": int(row["book_id"]) if row["book_id"] is not None else None,
+            "title": str(row["title"] or ""),
+            "author": str(row["author"] or ""),
+            "isbn": str(row["isbn"] or ""),
+            "detected_language": str(row["detected_language"] or ""),
+            "original_filename": str(row["original_filename"] or ""),
+            "reason": str(row["reason"] or ""),
+            "status": str(row["status"] or "pending"),
+            "regrabbed_book_id": (
+                int(row["regrabbed_book_id"])
+                if row["regrabbed_book_id"] is not None
+                else None
+            ),
+            "regrabbed_source": str(row["regrabbed_source"] or ""),
+            "regrabbed_at": str(row["regrabbed_at"] or ""),
+            "created_at": str(row["created_at"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    def upsert_removed_non_english(
+        self,
+        *,
+        user_id: int = 1,
+        book_id: int | None = None,
+        title: str,
+        author: str = "",
+        isbn: str = "",
+        detected_language: str = "",
+        original_filename: str = "",
+        reason: str = "",
+        revive_if_dismissed: bool = False,
+    ) -> dict[str, Any]:
+        clean_title = (title or "").strip()
+        clean_author = (author or "").strip()
+        nkey = normalize_key(clean_title, clean_author)
+        now = _now_iso()
+        with self.connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT * FROM removed_non_english_titles
+                WHERE user_id = ? AND norm_key = ?
+                """,
+                (int(user_id), nkey),
+            ).fetchone()
+            if existing:
+                next_status = str(existing["status"] or "pending")
+                if revive_if_dismissed and next_status == "dismissed":
+                    next_status = "pending"
+                elif next_status == "regrabbed" and revive_if_dismissed:
+                    next_status = "pending"
+                conn.execute(
+                    """
+                    UPDATE removed_non_english_titles SET
+                        book_id = COALESCE(?, book_id),
+                        isbn = CASE WHEN ? != '' THEN ? ELSE isbn END,
+                        detected_language = CASE WHEN ? != '' THEN ? ELSE detected_language END,
+                        original_filename = CASE WHEN ? != '' THEN ? ELSE original_filename END,
+                        reason = CASE WHEN ? != '' THEN ? ELSE reason END,
+                        status = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        book_id,
+                        (isbn or "").strip(),
+                        (isbn or "").strip(),
+                        (detected_language or "").strip(),
+                        (detected_language or "").strip(),
+                        (original_filename or "").strip(),
+                        (original_filename or "").strip(),
+                        (reason or "").strip(),
+                        (reason or "").strip(),
+                        next_status,
+                        now,
+                        existing["id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM removed_non_english_titles WHERE id = ?",
+                    (existing["id"],),
+                ).fetchone()
+                return self._row_to_removed_non_english(row)
+
+            cur = conn.execute(
+                """
+                INSERT INTO removed_non_english_titles (
+                    user_id, book_id, norm_key, title, author, isbn,
+                    detected_language, original_filename, reason, status,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                """,
+                (
+                    int(user_id),
+                    book_id,
+                    nkey,
+                    clean_title,
+                    clean_author,
+                    (isbn or "").strip(),
+                    (detected_language or "").strip(),
+                    (original_filename or "").strip(),
+                    (reason or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM removed_non_english_titles WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return self._row_to_removed_non_english(row)
+
+    def get_removed_non_english(self, item_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM removed_non_english_titles WHERE id = ?",
+                (int(item_id),),
+            ).fetchone()
+            return self._row_to_removed_non_english(row) if row else None
+
+    def list_removed_non_english(
+        self,
+        *,
+        user_id: int | None = None,
+        include_dismissed: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if user_id is not None:
+            clauses.append("user_id = ?")
+            params.append(int(user_id))
+        if not include_dismissed:
+            clauses.append("status != 'dismissed'")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(int(limit))
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM removed_non_english_titles
+                {where}
+                ORDER BY
+                    CASE status WHEN 'pending' THEN 0 WHEN 'regrabbed' THEN 1 ELSE 2 END,
+                    updated_at DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+            return [self._row_to_removed_non_english(r) for r in rows]
+
+    def update_removed_non_english(
+        self,
+        item_id: int,
+        *,
+        status: str | None = None,
+        regrabbed_book_id: int | None = None,
+        regrabbed_source: str | None = None,
+        regrabbed_at: str | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = _now_iso()
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM removed_non_english_titles WHERE id = ?",
+                (int(item_id),),
+            ).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                """
+                UPDATE removed_non_english_titles SET
+                    status = ?,
+                    regrabbed_book_id = ?,
+                    regrabbed_source = ?,
+                    regrabbed_at = ?,
+                    reason = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    status if status is not None else existing["status"],
+                    (
+                        regrabbed_book_id
+                        if regrabbed_book_id is not None
+                        else existing["regrabbed_book_id"]
+                    ),
+                    (
+                        regrabbed_source
+                        if regrabbed_source is not None
+                        else existing["regrabbed_source"]
+                    ),
+                    (
+                        regrabbed_at
+                        if regrabbed_at is not None
+                        else existing["regrabbed_at"]
+                    ),
+                    reason if reason is not None else existing["reason"],
+                    now,
+                    int(item_id),
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM removed_non_english_titles WHERE id = ?",
+                (int(item_id),),
+            ).fetchone()
+            return self._row_to_removed_non_english(row) if row else None
+
+    # ---------- Shared Household Buddy Reads (Central DB) ----------
+
+    @staticmethod
+    def _row_to_buddy_read(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "norm_key": str(row["norm_key"] or ""),
+            "title": str(row["title"] or ""),
+            "author": str(row["author"] or ""),
+            "isbn": str(row["isbn"] or ""),
+            "cover_url": str(row["cover_url"] or ""),
+            "series_name": str(row["series_name"] or ""),
+            "series_position": row["series_position"],
+            "status": str(row["status"] or "active"),
+            "target_date": str(row["target_date"] or ""),
+            "created_by_user_id": int(row["created_by_user_id"] or 1),
+            "created_at": str(row["created_at"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    @staticmethod
+    def _row_to_buddy_member(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "buddy_read_id": int(row["buddy_read_id"]),
+            "user_id": int(row["user_id"]),
+            "book_id": int(row["book_id"]) if row["book_id"] is not None else None,
+            "status": str(row["status"] or "joined"),
+            "progress_pct": int(row["progress_pct"] or 0),
+            "current_chapter": str(row["current_chapter"] or ""),
+            "joined_at": str(row["joined_at"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    @staticmethod
+    def _row_to_buddy_note(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "buddy_read_id": int(row["buddy_read_id"]),
+            "user_id": int(row["user_id"]),
+            "progress_pct": int(row["progress_pct"] or 0),
+            "chapter_label": str(row["chapter_label"] or ""),
+            "note": str(row["note"] or ""),
+            "quote": str(row["quote"] or ""),
+            "created_at": str(row["created_at"] or ""),
+        }
+
+    def create_buddy_read(
+        self,
+        *,
+        title: str,
+        author: str = "",
+        isbn: str = "",
+        cover_url: str = "",
+        series_name: str = "",
+        series_position: float | None = None,
+        target_date: str = "",
+        created_by_user_id: int = 1,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        clean_title = (title or "").strip()
+        clean_author = (author or "").strip()
+        nkey = normalize_key(clean_title, clean_author)
+        with self.connect() as conn:
+            # Reuse an active buddy read for the exact same book if one already exists
+            existing = conn.execute(
+                """
+                SELECT * FROM buddy_reads
+                WHERE norm_key = ? AND status = 'active'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (nkey,),
+            ).fetchone()
+            if existing:
+                if target_date and not (existing["target_date"] or "").strip():
+                    conn.execute(
+                        "UPDATE buddy_reads SET target_date = ?, updated_at = ? WHERE id = ?",
+                        (target_date.strip(), now, existing["id"]),
+                    )
+                    existing = conn.execute(
+                        "SELECT * FROM buddy_reads WHERE id = ?", (existing["id"],)
+                    ).fetchone()
+                return self._row_to_buddy_read(existing)
+
+            cur = conn.execute(
+                """
+                INSERT INTO buddy_reads (
+                    norm_key, title, author, isbn, cover_url,
+                    series_name, series_position, status, target_date,
+                    created_by_user_id, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
+                """,
+                (
+                    nkey,
+                    clean_title,
+                    clean_author,
+                    (isbn or "").strip(),
+                    (cover_url or "").strip(),
+                    (series_name or "").strip(),
+                    series_position,
+                    (target_date or "").strip(),
+                    int(created_by_user_id),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM buddy_reads WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_buddy_read(row)
+
+    def get_buddy_read(self, buddy_read_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM buddy_reads WHERE id = ?",
+                (int(buddy_read_id),),
+            ).fetchone()
+            return self._row_to_buddy_read(row) if row else None
+
+    def list_buddy_reads(
+        self,
+        *,
+        include_archived: bool = False,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        where = "" if include_archived else "WHERE status != 'archived'"
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM buddy_reads
+                {where}
+                ORDER BY
+                    CASE status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END,
+                    updated_at DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+            return [self._row_to_buddy_read(r) for r in rows]
+
+    def update_buddy_read(
+        self,
+        buddy_read_id: int,
+        *,
+        status: str | None = None,
+        target_date: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = _now_iso()
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM buddy_reads WHERE id = ?", (int(buddy_read_id),)
+            ).fetchone()
+            if not existing:
+                return None
+            next_status = (
+                status
+                if status in ("active", "completed", "archived")
+                else existing["status"]
+            )
+            next_target = (
+                target_date.strip()
+                if target_date is not None
+                else existing["target_date"]
+            )
+            conn.execute(
+                "UPDATE buddy_reads SET status = ?, target_date = ?, updated_at = ? WHERE id = ?",
+                (next_status, next_target, now, int(buddy_read_id)),
+            )
+            row = conn.execute(
+                "SELECT * FROM buddy_reads WHERE id = ?", (int(buddy_read_id),)
+            ).fetchone()
+            return self._row_to_buddy_read(row) if row else None
+
+    def upsert_buddy_read_member(
+        self,
+        buddy_read_id: int,
+        user_id: int,
+        *,
+        book_id: int | None = None,
+        status: str = "joined",
+        progress_pct: int | None = None,
+        current_chapter: str | None = None,
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        bid = int(buddy_read_id)
+        uid = int(user_id)
+        clean_status = status if status in ("invited", "joined", "finished") else "joined"
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM buddy_read_members WHERE buddy_read_id = ? AND user_id = ?",
+                (bid, uid),
+            ).fetchone()
+            eff_book = book_id if book_id is not None else (existing["book_id"] if existing else None)
+            eff_pct = (
+                max(0, min(100, int(progress_pct)))
+                if progress_pct is not None
+                else (int(existing["progress_pct"]) if existing else 0)
+            )
+            eff_chapter = (
+                (current_chapter or "").strip()
+                if current_chapter is not None
+                else (str(existing["current_chapter"] or "") if existing else "")
+            )
+            if eff_pct >= 100 and clean_status == "joined":
+                clean_status = "finished"
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE buddy_read_members
+                    SET book_id = ?, status = ?, progress_pct = ?, current_chapter = ?, updated_at = ?
+                    WHERE buddy_read_id = ? AND user_id = ?
+                    """,
+                    (eff_book, clean_status, eff_pct, eff_chapter, now, bid, uid),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO buddy_read_members (
+                        buddy_read_id, user_id, book_id, status,
+                        progress_pct, current_chapter, joined_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (bid, uid, eff_book, clean_status, eff_pct, eff_chapter, now, now),
+                )
+            conn.execute(
+                "UPDATE buddy_reads SET updated_at = ? WHERE id = ?",
+                (now, bid),
+            )
+            row = conn.execute(
+                "SELECT * FROM buddy_read_members WHERE buddy_read_id = ? AND user_id = ?",
+                (bid, uid),
+            ).fetchone()
+            return self._row_to_buddy_member(row)
+
+    def list_buddy_read_members(self, buddy_read_id: int) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM buddy_read_members
+                WHERE buddy_read_id = ?
+                ORDER BY joined_at ASC
+                """,
+                (int(buddy_read_id),),
+            ).fetchall()
+            return [self._row_to_buddy_member(r) for r in rows]
+
+    def sync_buddy_read_member_progress(
+        self,
+        *,
+        user_id: int,
+        book_id: int | None = None,
+        title: str = "",
+        author: str = "",
+        progress_pct: int,
+        current_chapter: str | None = None,
+        finished: bool = False,
+    ) -> int:
+        """Keep active household buddy-read progress aligned with a reader's book progress."""
+        now = _now_iso()
+        pct = max(0, min(100, int(progress_pct)))
+        nkey = normalize_key(title, author) if title else ""
+        updated = 0
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT m.buddy_read_id, m.status, m.current_chapter, b.norm_key
+                FROM buddy_read_members m
+                JOIN buddy_reads b ON b.id = m.buddy_read_id
+                WHERE m.user_id = ? AND b.status = 'active'
+                  AND (
+                    (? IS NOT NULL AND m.book_id = ?)
+                    OR (? != '' AND b.norm_key = ?)
+                  )
+                """,
+                (int(user_id), book_id, book_id, nkey, nkey),
+            ).fetchall()
+            for r in rows:
+                next_status = "finished" if (finished or pct >= 100) else (
+                    "joined" if r["status"] == "invited" and pct > 0 else r["status"]
+                )
+                next_ch = (
+                    (current_chapter or "").strip()
+                    if current_chapter is not None
+                    else str(r["current_chapter"] or "")
+                )
+                conn.execute(
+                    """
+                    UPDATE buddy_read_members
+                    SET progress_pct = ?, current_chapter = ?, status = ?,
+                        book_id = COALESCE(book_id, ?), updated_at = ?
+                    WHERE buddy_read_id = ? AND user_id = ?
+                    """,
+                    (pct, next_ch, next_status, book_id, now, r["buddy_read_id"], int(user_id)),
+                )
+                conn.execute(
+                    "UPDATE buddy_reads SET updated_at = ? WHERE id = ?",
+                    (now, r["buddy_read_id"]),
+                )
+                updated += 1
+        return updated
+
+    def create_buddy_read_note(
+        self,
+        *,
+        buddy_read_id: int,
+        user_id: int,
+        progress_pct: int = 0,
+        chapter_label: str = "",
+        note: str,
+        quote: str = "",
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO buddy_read_notes (
+                    buddy_read_id, user_id, progress_pct, chapter_label,
+                    note, quote, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(buddy_read_id),
+                    int(user_id),
+                    max(0, min(100, int(progress_pct))),
+                    (chapter_label or "").strip(),
+                    (note or "").strip(),
+                    (quote or "").strip(),
+                    now,
+                ),
+            )
+            conn.execute(
+                "UPDATE buddy_reads SET updated_at = ? WHERE id = ?",
+                (now, int(buddy_read_id)),
+            )
+            row = conn.execute(
+                "SELECT * FROM buddy_read_notes WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return self._row_to_buddy_note(row)
+
+    def list_buddy_read_notes(
+        self, buddy_read_id: int, *, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM buddy_read_notes
+                WHERE buddy_read_id = ?
+                ORDER BY progress_pct ASC, created_at ASC, id ASC
+                LIMIT ?
+                """,
+                (int(buddy_read_id), int(limit)),
+            ).fetchall()
+            return [self._row_to_buddy_note(r) for r in rows]
+
+    def delete_buddy_read_note(self, note_id: int, *, user_id: int) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM buddy_read_notes WHERE id = ? AND user_id = ?",
+                (int(note_id), int(user_id)),
+            )
+            return cur.rowcount > 0
 
 
 USER_SCOPED_SETTING_KEYS = frozenset(

@@ -29,6 +29,7 @@ import type {
   ZlibCliStatus,
 } from "../api/types";
 import { THEME_META_COLORS, THEME_STORAGE_KEY } from "../lib/constants";
+import { LibraryHealthPanel } from "./LibraryHealthPanel";
 
 /* ------------------------------------------------------------------ */
 /* Theme helpers (mirrors admin.js)                                     */
@@ -1050,6 +1051,10 @@ export function AdminApp() {
           >
             {adminBanner?.msg}
           </div>
+
+          {authenticated ? (
+            <LibraryHealthPanel users={users} onToast={showToast} />
+          ) : null}
 
           <div class="card" style={{ marginBottom: "1.5rem" }}>
             <h3>Active Book Sources</h3>

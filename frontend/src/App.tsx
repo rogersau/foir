@@ -16,6 +16,7 @@ import { Toast } from "./components/Toast";
 import { AddBookModal } from "./components/modals/AddBookModal";
 import { BookDetailModal } from "./components/modals/BookDetailModal";
 import { ChangeRequestModal } from "./components/modals/ChangeRequestModal";
+import { EpubReaderModal } from "./components/modals/EpubReaderModal";
 import { InstallAppModal } from "./components/modals/InstallAppModal";
 import { ReleaseRadarModal } from "./components/modals/ReleaseRadarModal";
 import { SaveMoodModal } from "./components/modals/SaveMoodModal";
@@ -62,6 +63,7 @@ export function App() {
       <SaveMoodModal />
       <ChangeRequestModal />
       <BookDetailModal />
+      <EpubReaderModal />
       <ReleaseRadarModal />
       <InstallAppModal />
 

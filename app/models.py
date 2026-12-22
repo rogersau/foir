@@ -380,6 +380,7 @@ class TasteProfileOut(BaseModel):
     loved_books: list[dict]
     disliked_books: list[dict]
     top_genres: list[dict]
+    highlight_signals: dict = Field(default_factory=dict)
 
 
 class RecommendationRequest(BaseModel):
@@ -842,3 +843,511 @@ class AdminSetupRequest(BaseModel):
 class AdminPasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=256)
     new_password: str = Field(..., min_length=6, max_length=256)
+
+
+# ---------- Offline EPUB Reader & Highlights ----------
+
+HighlightColorType = Literal["eucalyptus", "amber", "rose", "ink"]
+ReaderThemeType = Literal["inherit", "paper", "sepia", "night"]
+
+
+class ReadingProgressUpdate(BaseModel):
+    chapter_index: int = Field(default=0, ge=0)
+    chapter_href: str = ""
+    chapter_title: str = ""
+    scroll_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    percent: float = Field(default=0.0, ge=0.0, le=100.0)
+    anchor: str = ""
+    font_size: int | None = Field(default=None, ge=12, le=32)
+    theme: ReaderThemeType | None = None
+    add_reading_seconds: int = Field(default=0, ge=0, le=86400)
+
+
+class ReadingProgressOut(BaseModel):
+    book_id: int
+    chapter_index: int = 0
+    chapter_href: str = ""
+    chapter_title: str = ""
+    scroll_ratio: float = 0.0
+    percent: float = 0.0
+    anchor: str = ""
+    font_size: int = 18
+    theme: str = "inherit"
+    reading_seconds: int = 0
+    updated_at: str = ""
+
+
+class ReaderHighlightCreate(BaseModel):
+    chapter_index: int = Field(default=0, ge=0)
+    chapter_title: str = ""
+    quote: str = Field(..., min_length=1, max_length=4000)
+    note: str = Field(default="", max_length=2000)
+    color: HighlightColorType = "eucalyptus"
+    mood_tags: list[str] = Field(default_factory=list)
+    anchor: str = Field(default="", max_length=120)
+
+
+class ReaderHighlightUpdate(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+    color: HighlightColorType | None = None
+    mood_tags: list[str] | None = None
+
+
+class ReaderHighlightOut(BaseModel):
+    id: int
+    book_id: int
+    book_title: str
+    book_author: str = ""
+    chapter_index: int = 0
+    chapter_title: str = ""
+    quote: str
+    note: str = ""
+    color: str = "eucalyptus"
+    mood_tags: list[str] = Field(default_factory=list)
+    anchor: str = ""
+    created_at: str
+    updated_at: str
+
+
+class ReaderTocItemOut(BaseModel):
+    index: int
+    href: str
+    title: str
+    word_count: int = 0
+    est_minutes: int = 1
+    start_pct: float = 0.0
+
+
+class ReaderChapterOut(BaseModel):
+    index: int
+    href: str
+    title: str
+    html: str
+    word_count: int = 0
+    paragraph_count: int = 0
+    est_minutes: int = 1
+    start_pct: float = 0.0
+    end_pct: float = 0.0
+
+
+class ReaderPackageOut(BaseModel):
+    book_id: int
+    title: str
+    author: str = ""
+    cover_url: str = ""
+    language: str = ""
+    epub_filename: str = ""
+    epub_saved_at: str = ""
+    total_words: int = 0
+    total_chapters: int = 0
+    est_total_minutes: int = 1
+    toc: list[ReaderTocItemOut] = Field(default_factory=list)
+    chapters: list[ReaderChapterOut] = Field(default_factory=list)
+    progress: ReadingProgressOut | None = None
+    highlights: list[ReaderHighlightOut] = Field(default_factory=list)
+
+
+# ---------- Admin Library Health & Auto-Repair ----------
+
+
+class AdminHealthSummaryOut(BaseModel):
+    health_score: int = 100
+    total_books: int = 0
+    total_epubs: int = 0
+    broken_covers_count: int = 0
+    duplicate_isbn_groups_count: int = 0
+    series_gaps_count: int = 0
+    series_with_gaps_count: int = 0
+    avg_formatting_score: float | None = None
+    formatting_flagged_count: int = 0
+    formatting_repairable_count: int = 0
+    unscanned_epubs_count: int = 0
+    pending_non_english_count: int = 0
+    active_non_english_count: int = 0
+
+
+class BrokenCoverItemOut(BaseModel):
+    user_id: int
+    user_name: str = ""
+    book_id: int
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    issue_type: str
+    detail: str = ""
+    has_epub: bool = False
+
+
+class DuplicateIsbnBookOut(BaseModel):
+    book_id: int
+    title: str
+    author: str = ""
+    isbn: str = ""
+    shelf: str = ""
+    rating: float | None = None
+    has_epub: bool = False
+    cover_url: str = ""
+    notes_length: int = 0
+
+
+class DuplicateIsbnGroupOut(BaseModel):
+    user_id: int
+    user_name: str = ""
+    isbn: str
+    suggested_keep_book_id: int
+    books: list[DuplicateIsbnBookOut] = Field(default_factory=list)
+
+
+class SeriesGapMissingBookOut(BaseModel):
+    title: str
+    position: float | None = None
+    isbn: str = ""
+    cover_url: str = ""
+    release_date: str = ""
+    published_year: int | None = None
+    in_shared_library: bool = False
+    on_watchlist: bool = False
+
+
+class SeriesGapGroupOut(BaseModel):
+    user_id: int
+    user_name: str = ""
+    series_name: str
+    author: str = ""
+    series_id: int | None = None
+    owned_count: int = 0
+    total_books: int | None = None
+    missing_count: int = 0
+    missing_books: list[SeriesGapMissingBookOut] = Field(default_factory=list)
+
+
+class FormattingFlaggedItemOut(BaseModel):
+    user_id: int
+    user_name: str = ""
+    book_id: int
+    title: str
+    author: str = ""
+    epub_filename: str = ""
+    status: Literal["ok", "warning", "poor"]
+    score: int
+    repairable: bool = False
+    issues: list[str] = Field(default_factory=list)
+    checked_at: str = ""
+
+
+class FormattingTrendPointOut(BaseModel):
+    date: str
+    avg_score: float
+    min_score: int
+    max_score: int
+    sample_count: int
+    ok_count: int = 0
+    warning_count: int = 0
+    poor_count: int = 0
+    repair_count: int = 0
+
+
+class FormattingRecentRepairOut(BaseModel):
+    user_id: int
+    book_id: int
+    book_title: str = ""
+    event_type: str = "repair"
+    before_score: int
+    after_score: int
+    delta: int
+    recorded_at: str = ""
+
+
+class FormattingHealthOverviewOut(BaseModel):
+    total_epubs: int = 0
+    scored_epubs: int = 0
+    unscanned_epubs: int = 0
+    avg_score: float | None = None
+    ok_count: int = 0
+    warning_count: int = 0
+    poor_count: int = 0
+    repairable_count: int = 0
+    flagged: list[FormattingFlaggedItemOut] = Field(default_factory=list)
+    trends: list[FormattingTrendPointOut] = Field(default_factory=list)
+    recent_repairs: list[FormattingRecentRepairOut] = Field(default_factory=list)
+
+
+class RemovedNonEnglishTitleOut(BaseModel):
+    id: int
+    user_id: int
+    user_name: str = ""
+    book_id: int | None = None
+    title: str
+    author: str = ""
+    isbn: str = ""
+    detected_language: str = ""
+    original_filename: str = ""
+    reason: str = ""
+    status: Literal["pending", "regrabbed", "dismissed"] = "pending"
+    regrabbed_book_id: int | None = None
+    regrabbed_source: str = ""
+    regrabbed_at: str = ""
+    created_at: str
+    updated_at: str
+
+
+class ActiveNonEnglishEpubOut(BaseModel):
+    user_id: int
+    user_name: str = ""
+    book_id: int
+    title: str
+    author: str = ""
+    isbn: str = ""
+    epub_filename: str = ""
+    detected_language: str = ""
+    reason: str = ""
+
+
+class AdminLibraryHealthOut(BaseModel):
+    generated_at: str
+    summary: AdminHealthSummaryOut
+    broken_covers: list[BrokenCoverItemOut] = Field(default_factory=list)
+    duplicate_isbns: list[DuplicateIsbnGroupOut] = Field(default_factory=list)
+    series_gaps: list[SeriesGapGroupOut] = Field(default_factory=list)
+    formatting: FormattingHealthOverviewOut
+    non_english_titles: list[RemovedNonEnglishTitleOut] = Field(default_factory=list)
+    active_non_english_epubs: list[ActiveNonEnglishEpubOut] = Field(default_factory=list)
+
+
+class AdminHealthScanRequest(BaseModel):
+    user_id: int | None = None
+    refresh_formatting: bool = False
+    scan_language: bool = True
+
+
+class AdminCoverRepairRequest(BaseModel):
+    user_id: int | None = None
+    book_id: int | None = None
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class AdminCoverRepairItemOut(BaseModel):
+    user_id: int
+    book_id: int
+    title: str
+    repaired: bool
+    cover_url: str = ""
+    method: str = ""
+
+
+class AdminCoverRepairOut(BaseModel):
+    checked: int = 0
+    repaired: int = 0
+    failed: int = 0
+    results: list[AdminCoverRepairItemOut] = Field(default_factory=list)
+
+
+class AdminDuplicateMergeRequest(BaseModel):
+    user_id: int = Field(..., ge=1)
+    keep_book_id: int = Field(..., ge=1)
+    merge_book_ids: list[int] = Field(..., min_length=1)
+
+
+class AdminDuplicateMergeOut(BaseModel):
+    user_id: int
+    kept_book_id: int
+    merged_book_ids: list[int] = Field(default_factory=list)
+    merged_count: int = 0
+    book: BookOut | None = None
+
+
+class AdminSeriesGapRepairRequest(BaseModel):
+    user_id: int = Field(..., ge=1)
+    series_name: str = Field(..., min_length=1)
+    title: str = Field(..., min_length=1)
+    author: str = ""
+    position: float | None = None
+    series_id: int | None = None
+    isbn: str = ""
+    cover_url: str = ""
+    action: Literal["tbr", "watchlist"] = "tbr"
+
+
+class AdminSeriesGapRepairOut(BaseModel):
+    user_id: int
+    action: Literal["tbr", "watchlist"]
+    title: str
+    watchlist_item_id: int | None = None
+    book_id: int | None = None
+    linked_shared_epub: bool = False
+
+
+class AdminFormattingRepairRequest(BaseModel):
+    user_id: int | None = None
+    book_id: int | None = None
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class AdminFormattingRepairItemOut(BaseModel):
+    user_id: int
+    book_id: int
+    title: str
+    repaired: bool
+    before_score: int = 0
+    after_score: int = 0
+    merged_paragraphs: int = 0
+    rejoined_hyphens: int = 0
+    removed_page_numbers: int = 0
+    reason: str = ""
+
+
+class AdminFormattingRepairOut(BaseModel):
+    checked: int = 0
+    repaired: int = 0
+    results: list[AdminFormattingRepairItemOut] = Field(default_factory=list)
+
+
+class AdminNonEnglishRecordRequest(BaseModel):
+    user_id: int = Field(default=1, ge=1)
+    book_id: int | None = None
+    title: str = Field(default="", max_length=300)
+    author: str = Field(default="", max_length=200)
+    isbn: str = Field(default="", max_length=40)
+    detected_language: str = Field(default="", max_length=40)
+    reason: str = Field(default="", max_length=400)
+    quarantine_epub: bool = False
+
+
+class AdminNonEnglishRegrabOut(BaseModel):
+    success: bool = False
+    item: RemovedNonEnglishTitleOut
+    book_id: int | None = None
+    source_name: str = ""
+    filename: str = ""
+    formatting_score: int | None = None
+    message: str = ""
+    tried: list[dict] = Field(default_factory=list)
+
+
+# ---------- Household Buddy Reads & Profile Overlap Discovery ----------
+
+
+class OverlapMemberSummaryOut(BaseModel):
+    user_id: int
+    display_name: str
+    is_named: bool = False
+    compatibility_pct: int = 0
+    shared_tbr_count: int = 0
+    shared_reading_count: int = 0
+    mutual_favorites_count: int = 0
+    shared_authors: list[str] = Field(default_factory=list)
+    shared_tropes: list[str] = Field(default_factory=list)
+
+
+class OverlapReaderRefOut(BaseModel):
+    user_id: int
+    display_name: str
+    is_named: bool = False
+    shelf: str = ""
+    rating: float | None = None
+    progress_pct: int = 0
+
+
+class OverlapBookOut(BaseModel):
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    series_name: str = ""
+    series_position: float | None = None
+    my_book_id: int | None = None
+    my_shelf: str = ""
+    my_progress_pct: int = 0
+    my_rating: float | None = None
+    has_epub: bool = False
+    active_buddy_read_id: int | None = None
+    matched_tropes: list[str] = Field(default_factory=list)
+    other_readers: list[OverlapReaderRefOut] = Field(default_factory=list)
+
+
+class HouseholdOverlapsOut(BaseModel):
+    household_size: int = 1
+    sharing_readers_count: int = 0
+    members: list[OverlapMemberSummaryOut] = Field(default_factory=list)
+    shared_tbr: list[OverlapBookOut] = Field(default_factory=list)
+    shared_reading: list[OverlapBookOut] = Field(default_factory=list)
+    mutual_favorites: list[OverlapBookOut] = Field(default_factory=list)
+    overlap_recommendations: list[OverlapBookOut] = Field(default_factory=list)
+
+
+class BuddyReadCreate(BaseModel):
+    book_id: int | None = None
+    title: str = Field(default="", max_length=300)
+    author: str = Field(default="", max_length=200)
+    isbn: str = Field(default="", max_length=40)
+    cover_url: str = ""
+    series_name: str = ""
+    series_position: float | None = None
+    target_date: str = Field(default="", max_length=32)
+    invite_user_ids: list[int] = Field(default_factory=list)
+
+
+class BuddyReadUpdate(BaseModel):
+    status: Literal["active", "completed", "archived"] | None = None
+    target_date: str | None = Field(default=None, max_length=32)
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
+    current_chapter: str | None = Field(default=None, max_length=200)
+
+
+class BuddyReadNoteCreate(BaseModel):
+    note: str = Field(..., min_length=1, max_length=2000)
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
+    chapter_label: str = Field(default="", max_length=160)
+    quote: str = Field(default="", max_length=1500)
+
+
+class BuddyReadMemberOut(BaseModel):
+    user_id: int
+    display_name: str
+    is_me: bool = False
+    book_id: int | None = None
+    status: str = "joined"
+    progress_pct: int = 0
+    current_chapter: str = ""
+    joined_at: str = ""
+    updated_at: str = ""
+
+
+class BuddyReadNoteOut(BaseModel):
+    id: int
+    buddy_read_id: int
+    user_id: int
+    display_name: str
+    is_mine: bool = False
+    progress_pct: int = 0
+    chapter_label: str = ""
+    note: str
+    quote: str = ""
+    spoiler_locked: bool = False
+    created_at: str
+
+
+class BuddyReadOut(BaseModel):
+    id: int
+    norm_key: str = ""
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    series_name: str = ""
+    series_position: float | None = None
+    status: Literal["active", "completed", "archived"] = "active"
+    target_date: str = ""
+    created_by_user_id: int
+    joined: bool = False
+    my_status: str = ""
+    my_book_id: int | None = None
+    my_progress_pct: int = 0
+    has_epub: bool = False
+    viewer_has_epub: bool = False
+    shared_epub_id: int | None = None
+    members: list[BuddyReadMemberOut] = Field(default_factory=list)
+    notes: list[BuddyReadNoteOut] = Field(default_factory=list)
+    created_at: str
+    updated_at: str

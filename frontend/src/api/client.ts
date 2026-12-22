@@ -17,6 +17,12 @@ import type {
   AddReleaseToTbrResponse,
   AdminAuthResponse,
   AdminChangeRequest,
+  AdminCoverRepairResponse,
+  AdminDuplicateMergeResponse,
+  AdminFormattingRepairResponse,
+  AdminLibraryHealthReport,
+  AdminNonEnglishRegrabResponse,
+  AdminSeriesGapRepairResponse,
   AdminSettings,
   AdminStatus,
   AdminUser,
@@ -30,6 +36,11 @@ import type {
   BookFilters,
   BookTagCount,
   BookUpdate,
+  BuddyRead,
+  BuddyReadCreateInput,
+  BuddyReadNote,
+  BuddyReadNoteCreateInput,
+  BuddyReadUpdateInput,
   CatalogSearchHit,
   ChangeRequest,
   ChangeRequestCreateInput,
@@ -50,6 +61,7 @@ import type {
   GenerateCoverResponse,
   HardcoverStatus,
   HealthResponse,
+  HouseholdOverlaps,
   ImportResult,
   KindleSendResult,
   KindleUploadResult,
@@ -64,7 +76,13 @@ import type {
   PairRedeemInput,
   PairResponse,
   ProfileSummaryResponse,
+  ReaderHighlight,
+  ReaderHighlightCreate,
+  ReaderHighlightUpdate,
+  ReaderPackage,
   ReaderSettings,
+  ReadingProgress,
+  ReadingProgressUpdate,
   Recommendation,
   RecommendationFeedbackInput,
   RecommendationFeedbackResponse,
@@ -76,6 +94,7 @@ import type {
   ReleaseAlert,
   ReleaseCheckResponse,
   ReleaseRadarResponse,
+  RemovedNonEnglishTitle,
   RevertCoverResponse,
   SavedMood,
   SavedMoodInput,
@@ -1213,6 +1232,213 @@ export const apiClient = {
     deleteUser(userId: number): Promise<DeletedResponse> {
       return api<DeletedResponse>(
         `/api/admin/users/${encodeURIComponent(String(userId))}`,
+        { method: "DELETE" },
+      );
+    },
+
+    getLibraryHealth(
+      options: { userId?: number | null; includeDismissed?: boolean } = {},
+    ): Promise<AdminLibraryHealthReport> {
+      return api<AdminLibraryHealthReport>(
+        `/api/admin/library-health${buildQuery({
+          user_id: options.userId ?? undefined,
+          include_dismissed: options.includeDismissed ? true : undefined,
+        })}`,
+      );
+    },
+
+    scanLibraryHealth(
+      payload: {
+        user_id?: number | null;
+        refresh_formatting?: boolean;
+        scan_language?: boolean;
+      } = {},
+    ): Promise<AdminLibraryHealthReport> {
+      return api<AdminLibraryHealthReport>("/api/admin/library-health/scan", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    repairCovers(
+      payload: { user_id?: number | null; book_id?: number | null; limit?: number } = {},
+    ): Promise<AdminCoverRepairResponse> {
+      return api<AdminCoverRepairResponse>("/api/admin/library-health/repair/covers", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    mergeDuplicateIsbns(payload: {
+      user_id: number;
+      keep_book_id: number;
+      merge_book_ids: number[];
+    }): Promise<AdminDuplicateMergeResponse> {
+      return api<AdminDuplicateMergeResponse>(
+        "/api/admin/library-health/repair/duplicates",
+        { method: "POST", body: payload },
+      );
+    },
+
+    repairSeriesGap(payload: {
+      user_id: number;
+      series_name: string;
+      title: string;
+      author?: string;
+      position?: number | null;
+      series_id?: number | null;
+      isbn?: string;
+      cover_url?: string;
+      action?: "tbr" | "watchlist";
+    }): Promise<AdminSeriesGapRepairResponse> {
+      return api<AdminSeriesGapRepairResponse>(
+        "/api/admin/library-health/repair/series-gap",
+        { method: "POST", body: payload },
+      );
+    },
+
+    repairFormatting(
+      payload: { user_id?: number | null; book_id?: number | null; limit?: number } = {},
+    ): Promise<AdminFormattingRepairResponse> {
+      return api<AdminFormattingRepairResponse>(
+        "/api/admin/library-health/repair/formatting",
+        { method: "POST", body: payload },
+      );
+    },
+
+    recordNonEnglishTitle(payload: {
+      user_id?: number;
+      book_id?: number | null;
+      title?: string;
+      author?: string;
+      isbn?: string;
+      detected_language?: string;
+      reason?: string;
+      quarantine_epub?: boolean;
+    }): Promise<RemovedNonEnglishTitle> {
+      return api<RemovedNonEnglishTitle>("/api/admin/library-health/non-english", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    regrabNonEnglishTitle(itemId: number): Promise<AdminNonEnglishRegrabResponse> {
+      return api<AdminNonEnglishRegrabResponse>(
+        `/api/admin/library-health/non-english/${encodeURIComponent(String(itemId))}/regrab`,
+        { method: "POST" },
+      );
+    },
+
+    dismissNonEnglishTitle(itemId: number): Promise<RemovedNonEnglishTitle> {
+      return api<RemovedNonEnglishTitle>(
+        `/api/admin/library-health/non-english/${encodeURIComponent(String(itemId))}/dismiss`,
+        { method: "POST" },
+      );
+    },
+  },
+
+  reader: {
+    getPackage(bookId: number): Promise<ReaderPackage> {
+      return api<ReaderPackage>(`${bookPath(bookId)}/reader/package`);
+    },
+
+    getProgress(bookId: number): Promise<ReadingProgress> {
+      return api<ReadingProgress>(`${bookPath(bookId)}/reader/progress`);
+    },
+
+    saveProgress(bookId: number, payload: ReadingProgressUpdate): Promise<ReadingProgress> {
+      return api<ReadingProgress>(`${bookPath(bookId)}/reader/progress`, {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    listAllHighlights(limit = 100): Promise<ReaderHighlight[]> {
+      return api<ReaderHighlight[]>(`/api/highlights${buildQuery({ limit })}`);
+    },
+
+    listHighlights(bookId: number): Promise<ReaderHighlight[]> {
+      return api<ReaderHighlight[]>(`${bookPath(bookId)}/highlights`);
+    },
+
+    createHighlight(
+      bookId: number,
+      payload: ReaderHighlightCreate,
+    ): Promise<ReaderHighlight> {
+      return api<ReaderHighlight>(`${bookPath(bookId)}/highlights`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateHighlight(
+      bookId: number,
+      highlightId: number,
+      payload: ReaderHighlightUpdate,
+    ): Promise<ReaderHighlight> {
+      return api<ReaderHighlight>(
+        `${bookPath(bookId)}/highlights/${encodeURIComponent(String(highlightId))}`,
+        { method: "PATCH", body: payload },
+      );
+    },
+
+    deleteHighlight(bookId: number, highlightId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `${bookPath(bookId)}/highlights/${encodeURIComponent(String(highlightId))}`,
+        { method: "DELETE" },
+      );
+    },
+  },
+
+  household: {
+    overlaps(limit = 24): Promise<HouseholdOverlaps> {
+      return api<HouseholdOverlaps>(`/api/household/overlaps${buildQuery({ limit })}`);
+    },
+  },
+
+  buddyReads: {
+    list(includeArchived = false): Promise<BuddyRead[]> {
+      return api<BuddyRead[]>(
+        `/api/buddy-reads${buildQuery({
+          include_archived: includeArchived ? true : undefined,
+        })}`,
+      );
+    },
+
+    create(payload: BuddyReadCreateInput): Promise<BuddyRead> {
+      return api<BuddyRead>("/api/buddy-reads", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    join(buddyReadId: number): Promise<BuddyRead> {
+      return api<BuddyRead>(
+        `/api/buddy-reads/${encodeURIComponent(String(buddyReadId))}/join`,
+        { method: "POST" },
+      );
+    },
+
+    update(buddyReadId: number, payload: BuddyReadUpdateInput): Promise<BuddyRead> {
+      return api<BuddyRead>(
+        `/api/buddy-reads/${encodeURIComponent(String(buddyReadId))}`,
+        { method: "PATCH", body: payload },
+      );
+    },
+
+    addNote(
+      buddyReadId: number,
+      payload: BuddyReadNoteCreateInput,
+    ): Promise<BuddyReadNote> {
+      return api<BuddyReadNote>(
+        `/api/buddy-reads/${encodeURIComponent(String(buddyReadId))}/notes`,
+        { method: "POST", body: payload },
+      );
+    },
+
+    deleteNote(buddyReadId: number, noteId: number): Promise<DeletedResponse> {
+      return api<DeletedResponse>(
+        `/api/buddy-reads/${encodeURIComponent(String(buddyReadId))}/notes/${encodeURIComponent(String(noteId))}`,
         { method: "DELETE" },
       );
     },

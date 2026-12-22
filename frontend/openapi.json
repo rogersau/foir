@@ -1,6 +1,59 @@
 {
   "components": {
     "schemas": {
+      "ActiveNonEnglishEpubOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "detected_language": {
+            "default": "",
+            "title": "Detected Language",
+            "type": "string"
+          },
+          "epub_filename": {
+            "default": "",
+            "title": "Epub Filename",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "title"
+        ],
+        "title": "ActiveNonEnglishEpubOut",
+        "type": "object"
+      },
       "AdminChangeRequestOut": {
         "properties": {
           "commit_sha": {
@@ -121,6 +174,572 @@
         "title": "AdminChangeRequestOut",
         "type": "object"
       },
+      "AdminCoverRepairItemOut": {
+        "properties": {
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "method": {
+            "default": "",
+            "title": "Method",
+            "type": "string"
+          },
+          "repaired": {
+            "title": "Repaired",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "title",
+          "repaired"
+        ],
+        "title": "AdminCoverRepairItemOut",
+        "type": "object"
+      },
+      "AdminCoverRepairOut": {
+        "properties": {
+          "checked": {
+            "default": 0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "repaired": {
+            "default": 0,
+            "title": "Repaired",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/AdminCoverRepairItemOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "title": "AdminCoverRepairOut",
+        "type": "object"
+      },
+      "AdminCoverRepairRequest": {
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "limit": {
+            "default": 25,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "AdminCoverRepairRequest",
+        "type": "object"
+      },
+      "AdminDuplicateMergeOut": {
+        "properties": {
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kept_book_id": {
+            "title": "Kept Book Id",
+            "type": "integer"
+          },
+          "merged_book_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Merged Book Ids",
+            "type": "array"
+          },
+          "merged_count": {
+            "default": 0,
+            "title": "Merged Count",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "kept_book_id"
+        ],
+        "title": "AdminDuplicateMergeOut",
+        "type": "object"
+      },
+      "AdminDuplicateMergeRequest": {
+        "properties": {
+          "keep_book_id": {
+            "minimum": 1.0,
+            "title": "Keep Book Id",
+            "type": "integer"
+          },
+          "merge_book_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "title": "Merge Book Ids",
+            "type": "array"
+          },
+          "user_id": {
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "keep_book_id",
+          "merge_book_ids"
+        ],
+        "title": "AdminDuplicateMergeRequest",
+        "type": "object"
+      },
+      "AdminFormattingRepairItemOut": {
+        "properties": {
+          "after_score": {
+            "default": 0,
+            "title": "After Score",
+            "type": "integer"
+          },
+          "before_score": {
+            "default": 0,
+            "title": "Before Score",
+            "type": "integer"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "merged_paragraphs": {
+            "default": 0,
+            "title": "Merged Paragraphs",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "rejoined_hyphens": {
+            "default": 0,
+            "title": "Rejoined Hyphens",
+            "type": "integer"
+          },
+          "removed_page_numbers": {
+            "default": 0,
+            "title": "Removed Page Numbers",
+            "type": "integer"
+          },
+          "repaired": {
+            "title": "Repaired",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "title",
+          "repaired"
+        ],
+        "title": "AdminFormattingRepairItemOut",
+        "type": "object"
+      },
+      "AdminFormattingRepairOut": {
+        "properties": {
+          "checked": {
+            "default": 0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "repaired": {
+            "default": 0,
+            "title": "Repaired",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFormattingRepairItemOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "title": "AdminFormattingRepairOut",
+        "type": "object"
+      },
+      "AdminFormattingRepairRequest": {
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "limit": {
+            "default": 25,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "AdminFormattingRepairRequest",
+        "type": "object"
+      },
+      "AdminHealthScanRequest": {
+        "properties": {
+          "refresh_formatting": {
+            "default": false,
+            "title": "Refresh Formatting",
+            "type": "boolean"
+          },
+          "scan_language": {
+            "default": true,
+            "title": "Scan Language",
+            "type": "boolean"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "AdminHealthScanRequest",
+        "type": "object"
+      },
+      "AdminHealthSummaryOut": {
+        "properties": {
+          "active_non_english_count": {
+            "default": 0,
+            "title": "Active Non English Count",
+            "type": "integer"
+          },
+          "avg_formatting_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Formatting Score"
+          },
+          "broken_covers_count": {
+            "default": 0,
+            "title": "Broken Covers Count",
+            "type": "integer"
+          },
+          "duplicate_isbn_groups_count": {
+            "default": 0,
+            "title": "Duplicate Isbn Groups Count",
+            "type": "integer"
+          },
+          "formatting_flagged_count": {
+            "default": 0,
+            "title": "Formatting Flagged Count",
+            "type": "integer"
+          },
+          "formatting_repairable_count": {
+            "default": 0,
+            "title": "Formatting Repairable Count",
+            "type": "integer"
+          },
+          "health_score": {
+            "default": 100,
+            "title": "Health Score",
+            "type": "integer"
+          },
+          "pending_non_english_count": {
+            "default": 0,
+            "title": "Pending Non English Count",
+            "type": "integer"
+          },
+          "series_gaps_count": {
+            "default": 0,
+            "title": "Series Gaps Count",
+            "type": "integer"
+          },
+          "series_with_gaps_count": {
+            "default": 0,
+            "title": "Series With Gaps Count",
+            "type": "integer"
+          },
+          "total_books": {
+            "default": 0,
+            "title": "Total Books",
+            "type": "integer"
+          },
+          "total_epubs": {
+            "default": 0,
+            "title": "Total Epubs",
+            "type": "integer"
+          },
+          "unscanned_epubs_count": {
+            "default": 0,
+            "title": "Unscanned Epubs Count",
+            "type": "integer"
+          }
+        },
+        "title": "AdminHealthSummaryOut",
+        "type": "object"
+      },
+      "AdminLibraryHealthOut": {
+        "properties": {
+          "active_non_english_epubs": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveNonEnglishEpubOut"
+            },
+            "title": "Active Non English Epubs",
+            "type": "array"
+          },
+          "broken_covers": {
+            "items": {
+              "$ref": "#/components/schemas/BrokenCoverItemOut"
+            },
+            "title": "Broken Covers",
+            "type": "array"
+          },
+          "duplicate_isbns": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateIsbnGroupOut"
+            },
+            "title": "Duplicate Isbns",
+            "type": "array"
+          },
+          "formatting": {
+            "$ref": "#/components/schemas/FormattingHealthOverviewOut"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "non_english_titles": {
+            "items": {
+              "$ref": "#/components/schemas/RemovedNonEnglishTitleOut"
+            },
+            "title": "Non English Titles",
+            "type": "array"
+          },
+          "series_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesGapGroupOut"
+            },
+            "title": "Series Gaps",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdminHealthSummaryOut"
+          }
+        },
+        "required": [
+          "generated_at",
+          "summary",
+          "formatting"
+        ],
+        "title": "AdminLibraryHealthOut",
+        "type": "object"
+      },
+      "AdminNonEnglishRecordRequest": {
+        "properties": {
+          "author": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "detected_language": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Detected Language",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Isbn",
+            "type": "string"
+          },
+          "quarantine_epub": {
+            "default": false,
+            "title": "Quarantine Epub",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "title": "AdminNonEnglishRecordRequest",
+        "type": "object"
+      },
+      "AdminNonEnglishRegrabOut": {
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "formatting_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formatting Score"
+          },
+          "item": {
+            "$ref": "#/components/schemas/RemovedNonEnglishTitleOut"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "source_name": {
+            "default": "",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "success": {
+            "default": false,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tried": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tried",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "AdminNonEnglishRegrabOut",
+        "type": "object"
+      },
       "AdminPasswordChangeRequest": {
         "properties": {
           "current_password": {
@@ -156,6 +775,132 @@
           "password"
         ],
         "title": "AdminPasswordRequest",
+        "type": "object"
+      },
+      "AdminSeriesGapRepairOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "tbr",
+              "watchlist"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "linked_shared_epub": {
+            "default": false,
+            "title": "Linked Shared Epub",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "watchlist_item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Item Id"
+          }
+        },
+        "required": [
+          "user_id",
+          "action",
+          "title"
+        ],
+        "title": "AdminSeriesGapRepairOut",
+        "type": "object"
+      },
+      "AdminSeriesGapRepairRequest": {
+        "properties": {
+          "action": {
+            "default": "tbr",
+            "enum": [
+              "tbr",
+              "watchlist"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "minLength": 1,
+            "title": "Series Name",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "series_name",
+          "title"
+        ],
+        "title": "AdminSeriesGapRepairRequest",
         "type": "object"
       },
       "AdminSetupRequest": {
@@ -2100,6 +2845,499 @@
         "title": "BookUpdate",
         "type": "object"
       },
+      "BrokenCoverItemOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "issue_type": {
+            "title": "Issue Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "title",
+          "issue_type"
+        ],
+        "title": "BrokenCoverItemOut",
+        "type": "object"
+      },
+      "BuddyReadCreate": {
+        "properties": {
+          "author": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "invite_user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Invite User Ids",
+            "type": "array"
+          },
+          "isbn": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Isbn",
+            "type": "string"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "target_date": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Target Date",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "BuddyReadCreate",
+        "type": "object"
+      },
+      "BuddyReadMemberOut": {
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "current_chapter": {
+            "default": "",
+            "title": "Current Chapter",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "is_me": {
+            "default": false,
+            "title": "Is Me",
+            "type": "boolean"
+          },
+          "joined_at": {
+            "default": "",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "progress_pct": {
+            "default": 0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "status": {
+            "default": "joined",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "title": "BuddyReadMemberOut",
+        "type": "object"
+      },
+      "BuddyReadNoteCreate": {
+        "properties": {
+          "chapter_label": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Chapter Label",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "quote": {
+            "default": "",
+            "maxLength": 1500,
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "BuddyReadNoteCreate",
+        "type": "object"
+      },
+      "BuddyReadNoteOut": {
+        "properties": {
+          "buddy_read_id": {
+            "title": "Buddy Read Id",
+            "type": "integer"
+          },
+          "chapter_label": {
+            "default": "",
+            "title": "Chapter Label",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_mine": {
+            "default": false,
+            "title": "Is Mine",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "progress_pct": {
+            "default": 0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "spoiler_locked": {
+            "default": false,
+            "title": "Spoiler Locked",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "buddy_read_id",
+          "user_id",
+          "display_name",
+          "note",
+          "created_at"
+        ],
+        "title": "BuddyReadNoteOut",
+        "type": "object"
+      },
+      "BuddyReadOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_user_id": {
+            "title": "Created By User Id",
+            "type": "integer"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "joined": {
+            "default": false,
+            "title": "Joined",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/BuddyReadMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "my_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Book Id"
+          },
+          "my_progress_pct": {
+            "default": 0,
+            "title": "My Progress Pct",
+            "type": "integer"
+          },
+          "my_status": {
+            "default": "",
+            "title": "My Status",
+            "type": "string"
+          },
+          "norm_key": {
+            "default": "",
+            "title": "Norm Key",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/BuddyReadNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "shared_epub_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Epub Id"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "active",
+              "completed",
+              "archived"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_date": {
+            "default": "",
+            "title": "Target Date",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "viewer_has_epub": {
+            "default": false,
+            "title": "Viewer Has Epub",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_by_user_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BuddyReadOut",
+        "type": "object"
+      },
+      "BuddyReadUpdate": {
+        "properties": {
+          "current_chapter": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Chapter"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "completed",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Date"
+          }
+        },
+        "title": "BuddyReadUpdate",
+        "type": "object"
+      },
       "ChangeRequestCreate": {
         "properties": {
           "description": {
@@ -2327,6 +3565,100 @@
           "updated_at"
         ],
         "title": "ChangeRequestOut",
+        "type": "object"
+      },
+      "DuplicateIsbnBookOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "notes_length": {
+            "default": 0,
+            "title": "Notes Length",
+            "type": "integer"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "shelf": {
+            "default": "",
+            "title": "Shelf",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book_id",
+          "title"
+        ],
+        "title": "DuplicateIsbnBookOut",
+        "type": "object"
+      },
+      "DuplicateIsbnGroupOut": {
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateIsbnBookOut"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "isbn": {
+            "title": "Isbn",
+            "type": "string"
+          },
+          "suggested_keep_book_id": {
+            "title": "Suggested Keep Book Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "isbn",
+          "suggested_keep_book_id"
+        ],
+        "title": "DuplicateIsbnGroupOut",
         "type": "object"
       },
       "EpubQualityReportOut": {
@@ -2629,6 +3961,250 @@
         "title": "EpubRepairResponse",
         "type": "object"
       },
+      "FormattingFlaggedItemOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "checked_at": {
+            "default": "",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "epub_filename": {
+            "default": "",
+            "title": "Epub Filename",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "repairable": {
+            "default": false,
+            "title": "Repairable",
+            "type": "boolean"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warning",
+              "poor"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "title",
+          "status",
+          "score"
+        ],
+        "title": "FormattingFlaggedItemOut",
+        "type": "object"
+      },
+      "FormattingHealthOverviewOut": {
+        "properties": {
+          "avg_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Score"
+          },
+          "flagged": {
+            "items": {
+              "$ref": "#/components/schemas/FormattingFlaggedItemOut"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "ok_count": {
+            "default": 0,
+            "title": "Ok Count",
+            "type": "integer"
+          },
+          "poor_count": {
+            "default": 0,
+            "title": "Poor Count",
+            "type": "integer"
+          },
+          "recent_repairs": {
+            "items": {
+              "$ref": "#/components/schemas/FormattingRecentRepairOut"
+            },
+            "title": "Recent Repairs",
+            "type": "array"
+          },
+          "repairable_count": {
+            "default": 0,
+            "title": "Repairable Count",
+            "type": "integer"
+          },
+          "scored_epubs": {
+            "default": 0,
+            "title": "Scored Epubs",
+            "type": "integer"
+          },
+          "total_epubs": {
+            "default": 0,
+            "title": "Total Epubs",
+            "type": "integer"
+          },
+          "trends": {
+            "items": {
+              "$ref": "#/components/schemas/FormattingTrendPointOut"
+            },
+            "title": "Trends",
+            "type": "array"
+          },
+          "unscanned_epubs": {
+            "default": 0,
+            "title": "Unscanned Epubs",
+            "type": "integer"
+          },
+          "warning_count": {
+            "default": 0,
+            "title": "Warning Count",
+            "type": "integer"
+          }
+        },
+        "title": "FormattingHealthOverviewOut",
+        "type": "object"
+      },
+      "FormattingRecentRepairOut": {
+        "properties": {
+          "after_score": {
+            "title": "After Score",
+            "type": "integer"
+          },
+          "before_score": {
+            "title": "Before Score",
+            "type": "integer"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "book_title": {
+            "default": "",
+            "title": "Book Title",
+            "type": "string"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "integer"
+          },
+          "event_type": {
+            "default": "repair",
+            "title": "Event Type",
+            "type": "string"
+          },
+          "recorded_at": {
+            "default": "",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "book_id",
+          "before_score",
+          "after_score",
+          "delta"
+        ],
+        "title": "FormattingRecentRepairOut",
+        "type": "object"
+      },
+      "FormattingTrendPointOut": {
+        "properties": {
+          "avg_score": {
+            "title": "Avg Score",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "max_score": {
+            "title": "Max Score",
+            "type": "integer"
+          },
+          "min_score": {
+            "title": "Min Score",
+            "type": "integer"
+          },
+          "ok_count": {
+            "default": 0,
+            "title": "Ok Count",
+            "type": "integer"
+          },
+          "poor_count": {
+            "default": 0,
+            "title": "Poor Count",
+            "type": "integer"
+          },
+          "repair_count": {
+            "default": 0,
+            "title": "Repair Count",
+            "type": "integer"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "warning_count": {
+            "default": 0,
+            "title": "Warning Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "avg_score",
+          "min_score",
+          "max_score",
+          "sample_count"
+        ],
+        "title": "FormattingTrendPointOut",
+        "type": "object"
+      },
       "FriendFavoriteOut": {
         "properties": {
           "author": {
@@ -2777,6 +4353,57 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HouseholdOverlapsOut": {
+        "properties": {
+          "household_size": {
+            "default": 1,
+            "title": "Household Size",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapMemberSummaryOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "mutual_favorites": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapBookOut"
+            },
+            "title": "Mutual Favorites",
+            "type": "array"
+          },
+          "overlap_recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapBookOut"
+            },
+            "title": "Overlap Recommendations",
+            "type": "array"
+          },
+          "shared_reading": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapBookOut"
+            },
+            "title": "Shared Reading",
+            "type": "array"
+          },
+          "shared_tbr": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapBookOut"
+            },
+            "title": "Shared Tbr",
+            "type": "array"
+          },
+          "sharing_readers_count": {
+            "default": 0,
+            "title": "Sharing Readers Count",
+            "type": "integer"
+          }
+        },
+        "title": "HouseholdOverlapsOut",
         "type": "object"
       },
       "ImportResult": {
@@ -3009,6 +4636,213 @@
         "title": "MonitoredSeriesUpdate",
         "type": "object"
       },
+      "OverlapBookOut": {
+        "properties": {
+          "active_buddy_read_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Buddy Read Id"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "has_epub": {
+            "default": false,
+            "title": "Has Epub",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "matched_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Tropes",
+            "type": "array"
+          },
+          "my_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Book Id"
+          },
+          "my_progress_pct": {
+            "default": 0,
+            "title": "My Progress Pct",
+            "type": "integer"
+          },
+          "my_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Rating"
+          },
+          "my_shelf": {
+            "default": "",
+            "title": "My Shelf",
+            "type": "string"
+          },
+          "other_readers": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapReaderRefOut"
+            },
+            "title": "Other Readers",
+            "type": "array"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "OverlapBookOut",
+        "type": "object"
+      },
+      "OverlapMemberSummaryOut": {
+        "properties": {
+          "compatibility_pct": {
+            "default": 0,
+            "title": "Compatibility Pct",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "is_named": {
+            "default": false,
+            "title": "Is Named",
+            "type": "boolean"
+          },
+          "mutual_favorites_count": {
+            "default": 0,
+            "title": "Mutual Favorites Count",
+            "type": "integer"
+          },
+          "shared_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared Authors",
+            "type": "array"
+          },
+          "shared_reading_count": {
+            "default": 0,
+            "title": "Shared Reading Count",
+            "type": "integer"
+          },
+          "shared_tbr_count": {
+            "default": 0,
+            "title": "Shared Tbr Count",
+            "type": "integer"
+          },
+          "shared_tropes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared Tropes",
+            "type": "array"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "title": "OverlapMemberSummaryOut",
+        "type": "object"
+      },
+      "OverlapReaderRefOut": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "is_named": {
+            "default": false,
+            "title": "Is Named",
+            "type": "boolean"
+          },
+          "progress_pct": {
+            "default": 0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "shelf": {
+            "default": "",
+            "title": "Shelf",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "title": "OverlapReaderRefOut",
+        "type": "object"
+      },
       "PairCodeCreateRequest": {
         "properties": {
           "label": {
@@ -3059,6 +4893,507 @@
           "code"
         ],
         "title": "PairRedeemRequest",
+        "type": "object"
+      },
+      "ReaderChapterOut": {
+        "properties": {
+          "end_pct": {
+            "default": 0.0,
+            "title": "End Pct",
+            "type": "number"
+          },
+          "est_minutes": {
+            "default": 1,
+            "title": "Est Minutes",
+            "type": "integer"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "paragraph_count": {
+            "default": 0,
+            "title": "Paragraph Count",
+            "type": "integer"
+          },
+          "start_pct": {
+            "default": 0.0,
+            "title": "Start Pct",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "default": 0,
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "href",
+          "title",
+          "html"
+        ],
+        "title": "ReaderChapterOut",
+        "type": "object"
+      },
+      "ReaderHighlightCreate": {
+        "properties": {
+          "anchor": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Anchor",
+            "type": "string"
+          },
+          "chapter_index": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Chapter Index",
+            "type": "integer"
+          },
+          "chapter_title": {
+            "default": "",
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "color": {
+            "default": "eucalyptus",
+            "enum": [
+              "eucalyptus",
+              "amber",
+              "rose",
+              "ink"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "mood_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mood Tags",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote"
+        ],
+        "title": "ReaderHighlightCreate",
+        "type": "object"
+      },
+      "ReaderHighlightOut": {
+        "properties": {
+          "anchor": {
+            "default": "",
+            "title": "Anchor",
+            "type": "string"
+          },
+          "book_author": {
+            "default": "",
+            "title": "Book Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "book_title": {
+            "title": "Book Title",
+            "type": "string"
+          },
+          "chapter_index": {
+            "default": 0,
+            "title": "Chapter Index",
+            "type": "integer"
+          },
+          "chapter_title": {
+            "default": "",
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "color": {
+            "default": "eucalyptus",
+            "title": "Color",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mood_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mood Tags",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "book_id",
+          "book_title",
+          "quote",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ReaderHighlightOut",
+        "type": "object"
+      },
+      "ReaderHighlightUpdate": {
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "eucalyptus",
+                  "amber",
+                  "rose",
+                  "ink"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "mood_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mood Tags"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "ReaderHighlightUpdate",
+        "type": "object"
+      },
+      "ReaderPackageOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderChapterOut"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "epub_filename": {
+            "default": "",
+            "title": "Epub Filename",
+            "type": "string"
+          },
+          "epub_saved_at": {
+            "default": "",
+            "title": "Epub Saved At",
+            "type": "string"
+          },
+          "est_total_minutes": {
+            "default": 1,
+            "title": "Est Total Minutes",
+            "type": "integer"
+          },
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderHighlightOut"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "language": {
+            "default": "",
+            "title": "Language",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "toc": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderTocItemOut"
+            },
+            "title": "Toc",
+            "type": "array"
+          },
+          "total_chapters": {
+            "default": 0,
+            "title": "Total Chapters",
+            "type": "integer"
+          },
+          "total_words": {
+            "default": 0,
+            "title": "Total Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "book_id",
+          "title"
+        ],
+        "title": "ReaderPackageOut",
+        "type": "object"
+      },
+      "ReaderTocItemOut": {
+        "properties": {
+          "est_minutes": {
+            "default": 1,
+            "title": "Est Minutes",
+            "type": "integer"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "start_pct": {
+            "default": 0.0,
+            "title": "Start Pct",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "default": 0,
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "href",
+          "title"
+        ],
+        "title": "ReaderTocItemOut",
+        "type": "object"
+      },
+      "ReadingProgressOut": {
+        "properties": {
+          "anchor": {
+            "default": "",
+            "title": "Anchor",
+            "type": "string"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "chapter_href": {
+            "default": "",
+            "title": "Chapter Href",
+            "type": "string"
+          },
+          "chapter_index": {
+            "default": 0,
+            "title": "Chapter Index",
+            "type": "integer"
+          },
+          "chapter_title": {
+            "default": "",
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "font_size": {
+            "default": 18,
+            "title": "Font Size",
+            "type": "integer"
+          },
+          "percent": {
+            "default": 0.0,
+            "title": "Percent",
+            "type": "number"
+          },
+          "reading_seconds": {
+            "default": 0,
+            "title": "Reading Seconds",
+            "type": "integer"
+          },
+          "scroll_ratio": {
+            "default": 0.0,
+            "title": "Scroll Ratio",
+            "type": "number"
+          },
+          "theme": {
+            "default": "inherit",
+            "title": "Theme",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book_id"
+        ],
+        "title": "ReadingProgressOut",
+        "type": "object"
+      },
+      "ReadingProgressUpdate": {
+        "properties": {
+          "add_reading_seconds": {
+            "default": 0,
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Add Reading Seconds",
+            "type": "integer"
+          },
+          "anchor": {
+            "default": "",
+            "title": "Anchor",
+            "type": "string"
+          },
+          "chapter_href": {
+            "default": "",
+            "title": "Chapter Href",
+            "type": "string"
+          },
+          "chapter_index": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Chapter Index",
+            "type": "integer"
+          },
+          "chapter_title": {
+            "default": "",
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "font_size": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 12.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Size"
+          },
+          "percent": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "number"
+          },
+          "scroll_ratio": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Scroll Ratio",
+            "type": "number"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inherit",
+                  "paper",
+                  "sepia",
+                  "night"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          }
+        },
+        "title": "ReadingProgressUpdate",
         "type": "object"
       },
       "RecommendationFeedbackCreate": {
@@ -3477,6 +5812,111 @@
         "title": "ReleaseRadarStatusOut",
         "type": "object"
       },
+      "RemovedNonEnglishTitleOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detected_language": {
+            "default": "",
+            "title": "Detected Language",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "original_filename": {
+            "default": "",
+            "title": "Original Filename",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "regrabbed_at": {
+            "default": "",
+            "title": "Regrabbed At",
+            "type": "string"
+          },
+          "regrabbed_book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regrabbed Book Id"
+          },
+          "regrabbed_source": {
+            "default": "",
+            "title": "Regrabbed Source",
+            "type": "string"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "regrabbed",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RemovedNonEnglishTitleOut",
+        "type": "object"
+      },
       "SavedMoodCreate": {
         "properties": {
           "avoid_tropes": {
@@ -3704,6 +6144,133 @@
           "series_name"
         ],
         "title": "SeriesArtGenerateRequest",
+        "type": "object"
+      },
+      "SeriesGapGroupOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "missing_books": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesGapMissingBookOut"
+            },
+            "title": "Missing Books",
+            "type": "array"
+          },
+          "missing_count": {
+            "default": 0,
+            "title": "Missing Count",
+            "type": "integer"
+          },
+          "owned_count": {
+            "default": 0,
+            "title": "Owned Count",
+            "type": "integer"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_name": {
+            "title": "Series Name",
+            "type": "string"
+          },
+          "total_books": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Books"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "default": "",
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "series_name"
+        ],
+        "title": "SeriesGapGroupOut",
+        "type": "object"
+      },
+      "SeriesGapMissingBookOut": {
+        "properties": {
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "in_shared_library": {
+            "default": false,
+            "title": "In Shared Library",
+            "type": "boolean"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "on_watchlist": {
+            "default": false,
+            "title": "On Watchlist",
+            "type": "boolean"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "release_date": {
+            "default": "",
+            "title": "Release Date",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SeriesGapMissingBookOut",
         "type": "object"
       },
       "SharedEpubAddRequest": {
@@ -4620,6 +7187,11 @@
             },
             "title": "Disliked Books",
             "type": "array"
+          },
+          "highlight_signals": {
+            "additionalProperties": true,
+            "title": "Highlight Signals",
+            "type": "object"
           },
           "loved_books": {
             "items": {
@@ -5597,6 +8169,390 @@
           }
         },
         "summary": "Export Training Data"
+      }
+    },
+    "/api/admin/library-health": {
+      "get": {
+        "operationId": "get_admin_library_health_api_admin_library_health_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_dismissed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Dismissed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLibraryHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Library Health"
+      }
+    },
+    "/api/admin/library-health/non-english": {
+      "post": {
+        "operationId": "record_admin_non_english_title_api_admin_library_health_non_english_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNonEnglishRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedNonEnglishTitleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Admin Non English Title"
+      }
+    },
+    "/api/admin/library-health/non-english/{item_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_admin_non_english_title_api_admin_library_health_non_english__item_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedNonEnglishTitleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Admin Non English Title"
+      }
+    },
+    "/api/admin/library-health/non-english/{item_id}/regrab": {
+      "post": {
+        "operationId": "regrab_admin_non_english_title_api_admin_library_health_non_english__item_id__regrab_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNonEnglishRegrabOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Regrab Admin Non English Title"
+      }
+    },
+    "/api/admin/library-health/repair/covers": {
+      "post": {
+        "operationId": "repair_admin_broken_covers_api_admin_library_health_repair_covers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AdminCoverRepairRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCoverRepairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Admin Broken Covers"
+      }
+    },
+    "/api/admin/library-health/repair/duplicates": {
+      "post": {
+        "operationId": "merge_admin_duplicate_isbns_api_admin_library_health_repair_duplicates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDuplicateMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDuplicateMergeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Admin Duplicate Isbns"
+      }
+    },
+    "/api/admin/library-health/repair/formatting": {
+      "post": {
+        "operationId": "repair_admin_formatting_api_admin_library_health_repair_formatting_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AdminFormattingRepairRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFormattingRepairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Admin Formatting"
+      }
+    },
+    "/api/admin/library-health/repair/series-gap": {
+      "post": {
+        "operationId": "repair_admin_series_gap_api_admin_library_health_repair_series_gap_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSeriesGapRepairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSeriesGapRepairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Admin Series Gap"
+      }
+    },
+    "/api/admin/library-health/scan": {
+      "post": {
+        "operationId": "scan_admin_library_health_api_admin_library_health_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AdminHealthScanRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLibraryHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Admin Library Health"
       }
     },
     "/api/admin/login": {
@@ -6993,6 +9949,330 @@
         "summary": "Create Book Cover"
       }
     },
+    "/api/books/{book_id}/highlights": {
+      "get": {
+        "operationId": "list_book_highlights_api_books__book_id__highlights_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReaderHighlightOut"
+                  },
+                  "title": "Response List Book Highlights Api Books  Book Id  Highlights Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Book Highlights"
+      },
+      "post": {
+        "operationId": "create_book_highlight_api_books__book_id__highlights_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReaderHighlightCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReaderHighlightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Book Highlight"
+      }
+    },
+    "/api/books/{book_id}/highlights/{highlight_id}": {
+      "delete": {
+        "operationId": "delete_book_highlight_api_books__book_id__highlights__highlight_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "highlight_id",
+            "required": true,
+            "schema": {
+              "title": "Highlight Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Book Highlight Api Books  Book Id  Highlights  Highlight Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Book Highlight"
+      },
+      "patch": {
+        "operationId": "update_book_highlight_api_books__book_id__highlights__highlight_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "highlight_id",
+            "required": true,
+            "schema": {
+              "title": "Highlight Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReaderHighlightUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReaderHighlightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Book Highlight"
+      }
+    },
+    "/api/books/{book_id}/reader/package": {
+      "get": {
+        "description": "Return a sanitized, offline-cacheable EPUB chapter package with progress & highlights.",
+        "operationId": "get_book_reader_package_api_books__book_id__reader_package_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReaderPackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Reader Package"
+      }
+    },
+    "/api/books/{book_id}/reader/progress": {
+      "get": {
+        "operationId": "get_book_reader_progress_api_books__book_id__reader_progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Book Reader Progress"
+      },
+      "put": {
+        "operationId": "save_book_reader_progress_api_books__book_id__reader_progress_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingProgressUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Book Reader Progress"
+      }
+    },
     "/api/books/{book_id}/revert-cover": {
       "post": {
         "operationId": "restore_book_cover_api_books__book_id__revert_cover_post",
@@ -7158,6 +10438,275 @@
           }
         },
         "summary": "Refresh Book Word Stats"
+      }
+    },
+    "/api/buddy-reads": {
+      "get": {
+        "operationId": "get_buddy_reads_api_buddy_reads_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuddyReadOut"
+                  },
+                  "title": "Response Get Buddy Reads Api Buddy Reads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Buddy Reads"
+      },
+      "post": {
+        "operationId": "create_buddy_read_endpoint_api_buddy_reads_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuddyReadCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuddyReadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Buddy Read Endpoint"
+      }
+    },
+    "/api/buddy-reads/{buddy_read_id}": {
+      "patch": {
+        "operationId": "patch_buddy_read_endpoint_api_buddy_reads__buddy_read_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "buddy_read_id",
+            "required": true,
+            "schema": {
+              "title": "Buddy Read Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuddyReadUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuddyReadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Buddy Read Endpoint"
+      }
+    },
+    "/api/buddy-reads/{buddy_read_id}/join": {
+      "post": {
+        "operationId": "join_buddy_read_endpoint_api_buddy_reads__buddy_read_id__join_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "buddy_read_id",
+            "required": true,
+            "schema": {
+              "title": "Buddy Read Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuddyReadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Join Buddy Read Endpoint"
+      }
+    },
+    "/api/buddy-reads/{buddy_read_id}/notes": {
+      "post": {
+        "operationId": "post_buddy_read_note_api_buddy_reads__buddy_read_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "buddy_read_id",
+            "required": true,
+            "schema": {
+              "title": "Buddy Read Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuddyReadNoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuddyReadNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Buddy Read Note"
+      }
+    },
+    "/api/buddy-reads/{buddy_read_id}/notes/{note_id}": {
+      "delete": {
+        "operationId": "remove_buddy_read_note_api_buddy_reads__buddy_read_id__notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "buddy_read_id",
+            "required": true,
+            "schema": {
+              "title": "Buddy Read Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Remove Buddy Read Note Api Buddy Reads  Buddy Read Id  Notes  Note Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Buddy Read Note"
       }
     },
     "/api/catalog/search": {
@@ -7859,6 +11408,94 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/highlights": {
+      "get": {
+        "operationId": "list_all_highlights_api_highlights_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReaderHighlightOut"
+                  },
+                  "title": "Response List All Highlights Api Highlights Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List All Highlights"
+      }
+    },
+    "/api/household/overlaps": {
+      "get": {
+        "operationId": "household_overlaps_api_household_overlaps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdOverlapsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Household Overlaps"
       }
     },
     "/api/import/amazon": {
