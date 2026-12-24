@@ -1,6 +1,329 @@
 {
   "components": {
     "schemas": {
+      "AcsmAuthorizeRequest": {
+        "properties": {
+          "auth_method": {
+            "default": "AdobeID",
+            "title": "Auth Method",
+            "type": "string"
+          },
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string"
+          },
+          "mode": {
+            "default": "account",
+            "enum": [
+              "account",
+              "anonymous"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "password": {
+            "default": "",
+            "title": "Password",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "title": "AcsmAuthorizeRequest",
+        "type": "object"
+      },
+      "AcsmFulfillOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "download_id": {
+            "default": "",
+            "title": "Download Id",
+            "type": "string"
+          },
+          "download_url": {
+            "default": "",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "default": "epub",
+            "enum": [
+              "epub",
+              "pdf"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "has_drm": {
+            "default": false,
+            "title": "Has Drm",
+            "type": "boolean"
+          },
+          "library_status": {
+            "default": "",
+            "title": "Library Status",
+            "type": "string"
+          },
+          "loan_id": {
+            "default": "",
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "returnable": {
+            "default": false,
+            "title": "Returnable",
+            "type": "boolean"
+          },
+          "saved_to_library": {
+            "default": false,
+            "title": "Saved To Library",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "valid_until": {
+            "default": "",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "title": "AcsmFulfillOut",
+        "type": "object"
+      },
+      "AcsmLinkAccountRequest": {
+        "properties": {
+          "email": {
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "AcsmLinkAccountRequest",
+        "type": "object"
+      },
+      "AcsmLoanActionOut": {
+        "properties": {
+          "loan_id": {
+            "default": "",
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "title": "AcsmLoanActionOut",
+        "type": "object"
+      },
+      "AcsmLoanActionRequest": {
+        "properties": {
+          "loan_id": {
+            "minLength": 1,
+            "title": "Loan Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loan_id"
+        ],
+        "title": "AcsmLoanActionRequest",
+        "type": "object"
+      },
+      "AcsmLoanOut": {
+        "properties": {
+          "book_name": {
+            "title": "Book Name",
+            "type": "string"
+          },
+          "download_id": {
+            "default": "",
+            "title": "Download Id",
+            "type": "string"
+          },
+          "download_url": {
+            "default": "",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "default": "epub",
+            "title": "Format",
+            "type": "string"
+          },
+          "fulfilled_at": {
+            "default": "",
+            "title": "Fulfilled At",
+            "type": "string"
+          },
+          "is_expired": {
+            "default": false,
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "is_mine": {
+            "default": true,
+            "title": "Is Mine",
+            "type": "boolean"
+          },
+          "loan_id": {
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "remaining_label": {
+            "default": "",
+            "title": "Remaining Label",
+            "type": "string"
+          },
+          "use_bytebooks": {
+            "default": true,
+            "title": "Use Bytebooks",
+            "type": "boolean"
+          },
+          "valid_until": {
+            "default": "",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loan_id",
+          "book_name"
+        ],
+        "title": "AcsmLoanOut",
+        "type": "object"
+      },
+      "AcsmLoansResponse": {
+        "properties": {
+          "loans": {
+            "items": {
+              "$ref": "#/components/schemas/AcsmLoanOut"
+            },
+            "title": "Loans",
+            "type": "array"
+          }
+        },
+        "title": "AcsmLoansResponse",
+        "type": "object"
+      },
+      "AcsmStatusOut": {
+        "properties": {
+          "account_type": {
+            "default": "",
+            "title": "Account Type",
+            "type": "string"
+          },
+          "account_uuid": {
+            "default": "",
+            "title": "Account Uuid",
+            "type": "string"
+          },
+          "active_loan_count": {
+            "default": 0,
+            "title": "Active Loan Count",
+            "type": "integer"
+          },
+          "authorized": {
+            "default": false,
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "client_version": {
+            "default": "",
+            "title": "Client Version",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "has_adobe_cert": {
+            "default": false,
+            "title": "Has Adobe Cert",
+            "type": "boolean"
+          },
+          "has_bytebooks_cert": {
+            "default": false,
+            "title": "Has Bytebooks Cert",
+            "type": "boolean"
+          },
+          "is_anonymous": {
+            "default": false,
+            "title": "Is Anonymous",
+            "type": "boolean"
+          },
+          "username": {
+            "default": "",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "AcsmStatusOut",
+        "type": "object"
+      },
       "ActiveNonEnglishEpubOut": {
         "properties": {
           "author": {
@@ -1152,6 +1475,39 @@
             ],
             "title": "Anthropic Model"
           },
+          "borrowbox_pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Borrowbox Pin"
+          },
+          "borrowbox_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Borrowbox Url"
+          },
+          "borrowbox_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Borrowbox Username"
+          },
           "christmas_greeting_enabled": {
             "anyOf": [
               {
@@ -1239,6 +1595,28 @@
               }
             ],
             "title": "Hardcover Api Key"
+          },
+          "indyreads_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indyreads Enabled"
+          },
+          "indyreads_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indyreads Url"
           },
           "kindle_email": {
             "anyOf": [
@@ -1737,6 +2115,56 @@
           }
         },
         "title": "AppSettingsUpdate",
+        "type": "object"
+      },
+      "Body_acsm_fulfill_endpoint_api_acsm_fulfill_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "notify_server": {
+            "default": true,
+            "title": "Notify Server",
+            "type": "boolean"
+          },
+          "save_to_library": {
+            "default": true,
+            "title": "Save To Library",
+            "type": "boolean"
+          },
+          "shelf": {
+            "default": "to-read",
+            "title": "Shelf",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_acsm_fulfill_endpoint_api_acsm_fulfill_post",
+        "type": "object"
+      },
+      "Body_acsm_import_backup_endpoint_api_acsm_import_backup_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_acsm_import_backup_endpoint_api_acsm_import_backup_post",
         "type": "object"
       },
       "Body_import_uploaded_epubs_api_import_epubs_post": {
@@ -2843,6 +3271,308 @@
           }
         },
         "title": "BookUpdate",
+        "type": "object"
+      },
+      "BorrowBoxLoanActionOut": {
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "due_date": {
+            "default": "",
+            "title": "Due Date",
+            "type": "string"
+          },
+          "due_label": {
+            "default": "",
+            "title": "Due Label",
+            "type": "string"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ms"
+          },
+          "loan_id": {
+            "default": "",
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "product_id": {
+            "default": "",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_url": {
+            "default": "",
+            "title": "Product Url",
+            "type": "string"
+          },
+          "renewals_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewals Left"
+          }
+        },
+        "title": "BorrowBoxLoanActionOut",
+        "type": "object"
+      },
+      "BorrowBoxLoanOut": {
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
+          },
+          "due_date": {
+            "default": "",
+            "title": "Due Date",
+            "type": "string"
+          },
+          "due_label": {
+            "default": "",
+            "title": "Due Label",
+            "type": "string"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ms"
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "loan_id": {
+            "default": "",
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "ebook",
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "product_id": {
+            "default": "",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_url": {
+            "default": "",
+            "title": "Product Url",
+            "type": "string"
+          },
+          "renewals_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewals Left"
+          },
+          "series_name": {
+            "default": "",
+            "title": "Series Name",
+            "type": "string"
+          },
+          "series_position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Position"
+          },
+          "start_date": {
+            "default": "",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ms"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "BorrowBoxLoanOut",
+        "type": "object"
+      },
+      "BorrowBoxLoansResponse": {
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "credits": {
+            "additionalProperties": true,
+            "title": "Credits",
+            "type": "object"
+          },
+          "history_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "History Totals",
+            "type": "object"
+          },
+          "library_name": {
+            "default": "",
+            "title": "Library Name",
+            "type": "string"
+          },
+          "loans": {
+            "items": {
+              "$ref": "#/components/schemas/BorrowBoxLoanOut"
+            },
+            "title": "Loans",
+            "type": "array"
+          }
+        },
+        "title": "BorrowBoxLoansResponse",
+        "type": "object"
+      },
+      "BorrowBoxRenewRequest": {
+        "properties": {
+          "end_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "end_ms"
+        ],
+        "title": "BorrowBoxRenewRequest",
+        "type": "object"
+      },
+      "BorrowBoxStatusOut": {
+        "properties": {
+          "account_configured": {
+            "default": false,
+            "title": "Account Configured",
+            "type": "boolean"
+          },
+          "active_loan_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Loan Count"
+          },
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "credits": {
+            "additionalProperties": true,
+            "title": "Credits",
+            "type": "object"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "library_name": {
+            "default": "",
+            "title": "Library Name",
+            "type": "string"
+          },
+          "loan_periods": {
+            "additionalProperties": true,
+            "title": "Loan Periods",
+            "type": "object"
+          },
+          "logged_in": {
+            "default": false,
+            "title": "Logged In",
+            "type": "boolean"
+          }
+        },
+        "title": "BorrowBoxStatusOut",
         "type": "object"
       },
       "BrokenCoverItemOut": {
@@ -7894,6 +8624,391 @@
         "summary": "Admin Page"
       }
     },
+    "/api/acsm/authorization": {
+      "delete": {
+        "description": "Remove the reader's local ACSM activation files.",
+        "operationId": "acsm_deauthorize_endpoint_api_acsm_authorization_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Acsm Deauthorize Endpoint"
+      }
+    },
+    "/api/acsm/authorize": {
+      "post": {
+        "description": "Authorize FOIR with a ByteBooks / Adobe ID or create an anonymous activation.",
+        "operationId": "acsm_authorize_endpoint_api_acsm_authorize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcsmAuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Authorize Endpoint"
+      }
+    },
+    "/api/acsm/downloads/{file_id}": {
+      "get": {
+        "description": "Download a fulfilled EPUB or PDF file produced from an .acsm ticket.",
+        "operationId": "acsm_download_fulfilled_endpoint_api_acsm_downloads__file_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Download Fulfilled Endpoint"
+      }
+    },
+    "/api/acsm/export-backup": {
+      "get": {
+        "description": "Download a Calibre-compatible ZIP backup of the reader's ACSM activation.",
+        "operationId": "acsm_export_backup_endpoint_api_acsm_export_backup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Acsm Export Backup Endpoint"
+      }
+    },
+    "/api/acsm/export-key": {
+      "get": {
+        "description": "Download the reader's Adobe / ByteBooks account encryption key (.der).",
+        "operationId": "acsm_export_key_endpoint_api_acsm_export_key_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Acsm Export Key Endpoint"
+      }
+    },
+    "/api/acsm/fulfill": {
+      "post": {
+        "description": "Fulfill an uploaded .acsm ticket into an EPUB or PDF.",
+        "operationId": "acsm_fulfill_endpoint_api_acsm_fulfill_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_acsm_fulfill_endpoint_api_acsm_fulfill_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmFulfillOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Fulfill Endpoint"
+      }
+    },
+    "/api/acsm/import-backup": {
+      "post": {
+        "description": "Import an activation backup ZIP exported from Calibre's ACSM plugin or FOIR.",
+        "operationId": "acsm_import_backup_endpoint_api_acsm_import_backup_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_acsm_import_backup_endpoint_api_acsm_import_backup_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Import Backup Endpoint"
+      }
+    },
+    "/api/acsm/link-account": {
+      "post": {
+        "description": "Convert the reader's current anonymous authorization to a ByteBooks / Adobe ID.",
+        "operationId": "acsm_link_account_endpoint_api_acsm_link_account_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcsmLinkAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Link Account Endpoint"
+      }
+    },
+    "/api/acsm/loans": {
+      "delete": {
+        "description": "Remove a tracked ADEPT loan record from FOIR without returning it.",
+        "operationId": "acsm_dismiss_loan_endpoint_api_acsm_loans_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Dismiss Loan Endpoint"
+      },
+      "get": {
+        "description": "List tracked returnable ADEPT loans fulfilled in FOIR.",
+        "operationId": "acsm_list_loans_endpoint_api_acsm_loans_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_expired",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Expired",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmLoansResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm List Loans Endpoint"
+      }
+    },
+    "/api/acsm/loans/return": {
+      "post": {
+        "description": "Return a tracked returnable ADEPT loan early to the library.",
+        "operationId": "acsm_return_loan_endpoint_api_acsm_loans_return_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcsmLoanActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acsm Return Loan Endpoint"
+      }
+    },
+    "/api/acsm/status": {
+      "get": {
+        "description": "Return ACSM / ADEPT authorization status for the current reader.",
+        "operationId": "acsm_status_endpoint_api_acsm_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Acsm Status Endpoint"
+      }
+    },
     "/api/admin/change-requests": {
       "get": {
         "operationId": "admin_list_change_requests_api_admin_change_requests_get",
@@ -10480,6 +11595,373 @@
         "summary": "Refresh Book Word Stats"
       }
     },
+    "/api/borrowbox/credentials": {
+      "delete": {
+        "description": "Remove saved BorrowBox card number & PIN for the current reader.",
+        "operationId": "clear_borrowbox_credentials_api_borrowbox_credentials_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Clear Borrowbox Credentials Api Borrowbox Credentials Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Clear Borrowbox Credentials"
+      }
+    },
+    "/api/borrowbox/loans": {
+      "get": {
+        "description": "Return active BorrowBox loans and loan credits for the current reader.",
+        "operationId": "list_borrowbox_loans_api_borrowbox_loans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxLoansResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Borrowbox Loans"
+      }
+    },
+    "/api/borrowbox/loans/{loan_id}/acsm": {
+      "get": {
+        "description": "Download the unmodified Adobe .acsm license ticket for an active BorrowBox eBook loan.",
+        "operationId": "download_borrowbox_acsm_endpoint_api_borrowbox_loans__loan_id__acsm_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Borrowbox Acsm Endpoint"
+      }
+    },
+    "/api/borrowbox/loans/{loan_id}/fulfill": {
+      "post": {
+        "description": "Fetch a BorrowBox loan's .acsm ticket and fulfill it via acsm-calibre-plugin.",
+        "operationId": "fulfill_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__fulfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "title": "Loan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "save_to_library",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Save To Library",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shelf",
+            "required": false,
+            "schema": {
+              "default": "currently-reading",
+              "title": "Shelf",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcsmFulfillOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fulfill Borrowbox Loan Endpoint"
+      }
+    },
+    "/api/borrowbox/loans/{loan_id}/renew": {
+      "post": {
+        "description": "Renew an active BorrowBox loan.",
+        "operationId": "renew_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__renew_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BorrowBoxRenewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renew Borrowbox Loan Endpoint"
+      }
+    },
+    "/api/borrowbox/loans/{loan_id}/return": {
+      "post": {
+        "description": "Return an active BorrowBox loan early.",
+        "operationId": "return_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Return Borrowbox Loan Endpoint"
+      }
+    },
+    "/api/borrowbox/products/{product_id}/borrow": {
+      "post": {
+        "description": "Borrow an available BorrowBox title directly on the reader's library card.",
+        "operationId": "borrow_borrowbox_product_endpoint_api_borrowbox_products__product_id__borrow_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrow Borrowbox Product Endpoint"
+      }
+    },
+    "/api/borrowbox/products/{product_id}/reserve": {
+      "post": {
+        "description": "Reserve an on-loan BorrowBox title directly on the reader's library card.",
+        "operationId": "reserve_borrowbox_product_endpoint_api_borrowbox_products__product_id__reserve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxLoanActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reserve Borrowbox Product Endpoint"
+      }
+    },
+    "/api/borrowbox/status": {
+      "get": {
+        "description": "Check BorrowBox configuration and optionally verify library portal / card sign-in.",
+        "operationId": "borrowbox_status_api_borrowbox_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "test",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Test",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorrowBoxStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrowbox Status"
+      }
+    },
     "/api/buddy-reads": {
       "get": {
         "operationId": "get_buddy_reads_api_buddy_reads_get",
@@ -11586,6 +13068,91 @@
           }
         },
         "summary": "Upload Amazon"
+      }
+    },
+    "/api/import/borrowbox": {
+      "post": {
+        "description": "Import active loans and/or borrowing history from the reader's BorrowBox account.",
+        "operationId": "import_borrowbox_loans_api_import_borrowbox_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "active_shelf",
+            "required": false,
+            "schema": {
+              "default": "currently-reading",
+              "enum": [
+                "read",
+                "to-read",
+                "currently-reading",
+                "dnf",
+                "dismissed"
+              ],
+              "title": "Active Shelf",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "history_shelf",
+            "required": false,
+            "schema": {
+              "default": "read",
+              "enum": [
+                "read",
+                "to-read",
+                "currently-reading",
+                "dnf",
+                "dismissed"
+              ],
+              "title": "History Shelf",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_active",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Active",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Borrowbox Loans"
       }
     },
     "/api/import/clippings": {
@@ -13124,6 +14691,16 @@
             "schema": {
               "default": "",
               "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sources",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Sources",
               "type": "string"
             }
           }

@@ -680,6 +680,11 @@ class AppSettingsUpdate(BaseModel):
     opencode_model: str | None = None
     hardcover_api_key: str | None = None
     amazon_domain: str | None = None
+    borrowbox_url: str | None = None
+    borrowbox_username: str | None = None
+    borrowbox_pin: str | None = None
+    indyreads_enabled: bool | None = None
+    indyreads_url: str | None = None
     epub_language: str | None = None
     epub_formatting_check: str | None = None
     opds_url: str | None = None
@@ -1351,3 +1356,135 @@ class BuddyReadOut(BaseModel):
     notes: list[BuddyReadNoteOut] = Field(default_factory=list)
     created_at: str
     updated_at: str
+
+
+class BorrowBoxStatusOut(BaseModel):
+    configured: bool = False
+    account_configured: bool = False
+    base_url: str = ""
+    library_name: str = ""
+    loan_periods: dict = Field(default_factory=dict)
+    logged_in: bool = False
+    active_loan_count: int | None = None
+    credits: dict = Field(default_factory=dict)
+    detail: str = ""
+
+
+class BorrowBoxLoanOut(BaseModel):
+    loan_id: str = ""
+    product_id: str = ""
+    title: str
+    author: str = ""
+    isbn: str = ""
+    cover_url: str = ""
+    media_kind: str = "ebook"
+    format: str = ""
+    start_ms: int | None = None
+    end_ms: int | None = None
+    start_date: str = ""
+    due_date: str = ""
+    due_label: str = ""
+    days_left: int | None = None
+    renewals_left: int | None = None
+    series_name: str = ""
+    series_position: float | None = None
+    product_url: str = ""
+
+
+class BorrowBoxLoansResponse(BaseModel):
+    library_name: str = ""
+    base_url: str = ""
+    credits: dict = Field(default_factory=dict)
+    loans: list[BorrowBoxLoanOut] = Field(default_factory=list)
+    history_totals: dict[str, int] = Field(default_factory=dict)
+
+
+class BorrowBoxRenewRequest(BaseModel):
+    end_ms: int = Field(..., gt=0)
+
+
+class BorrowBoxLoanActionOut(BaseModel):
+    ok: bool = True
+    action: str = ""
+    product_id: str = ""
+    loan_id: str = ""
+    end_ms: int | None = None
+    due_date: str = ""
+    due_label: str = ""
+    renewals_left: int | None = None
+    product_url: str = ""
+    message: str = ""
+
+
+class AcsmStatusOut(BaseModel):
+    authorized: bool = False
+    account_type: str = ""
+    username: str = ""
+    account_uuid: str = ""
+    is_anonymous: bool = False
+    has_bytebooks_cert: bool = False
+    has_adobe_cert: bool = False
+    client_version: str = ""
+    active_loan_count: int = 0
+    detail: str = ""
+
+
+class AcsmAuthorizeRequest(BaseModel):
+    mode: Literal["account", "anonymous"] = "account"
+    email: str = ""
+    password: str = ""
+    auth_method: str = "AdobeID"
+    replace: bool = False
+
+
+class AcsmLinkAccountRequest(BaseModel):
+    email: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class AcsmFulfillOut(BaseModel):
+    ok: bool = True
+    title: str = ""
+    author: str = ""
+    format: Literal["epub", "pdf"] = "epub"
+    filename: str = ""
+    size_bytes: int = 0
+    has_drm: bool = False
+    returnable: bool = False
+    loan_id: str = ""
+    valid_until: str = ""
+    download_id: str = ""
+    download_url: str = ""
+    saved_to_library: bool = False
+    library_status: str = ""
+    book_id: int | None = None
+    message: str = ""
+
+
+class AcsmLoanOut(BaseModel):
+    loan_id: str
+    book_name: str
+    valid_until: str = ""
+    remaining_label: str = ""
+    is_expired: bool = False
+    is_mine: bool = True
+    use_bytebooks: bool = True
+    fulfilled_at: str = ""
+    download_id: str = ""
+    download_url: str = ""
+    filename: str = ""
+    format: str = "epub"
+
+
+class AcsmLoansResponse(BaseModel):
+    loans: list[AcsmLoanOut] = Field(default_factory=list)
+
+
+class AcsmLoanActionRequest(BaseModel):
+    loan_id: str = Field(..., min_length=1)
+
+
+class AcsmLoanActionOut(BaseModel):
+    ok: bool = True
+    loan_id: str = ""
+    message: str = ""

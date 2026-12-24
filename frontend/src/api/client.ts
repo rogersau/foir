@@ -14,6 +14,12 @@
  */
 
 import type {
+  AcsmAuthorizeInput,
+  AcsmFulfillResult,
+  AcsmLinkAccountInput,
+  AcsmLoanActionResult,
+  AcsmLoansResponse,
+  AcsmStatus,
   AddReleaseToTbrResponse,
   AdminAuthResponse,
   AdminChangeRequest,
@@ -36,6 +42,9 @@ import type {
   BookFilters,
   BookTagCount,
   BookUpdate,
+  BorrowBoxLoanActionResult,
+  BorrowBoxLoansResponse,
+  BorrowBoxStatus,
   BuddyRead,
   BuddyReadCreateInput,
   BuddyReadNote,
@@ -767,6 +776,7 @@ export const apiClient = {
       author?: string;
       isbn?: string;
       code?: string;
+      sources?: string;
     }): Promise<SourceOption[]> {
       return api<SourceOption[]>(
         `/api/sources/lookup${buildQuery({
@@ -774,6 +784,7 @@ export const apiClient = {
           author: query.author ?? "",
           isbn: query.isbn ?? "",
           code: query.code ?? "",
+          sources: query.sources ?? undefined,
         })}`,
       );
     },
@@ -900,6 +911,178 @@ export const apiClient = {
           max_pages: maxPages ?? undefined,
         })}`,
         { method: "POST" },
+      );
+    },
+
+    borrowbox(options?: {
+      activeShelf?: string;
+      historyShelf?: string;
+      includeActive?: boolean;
+      includeHistory?: boolean;
+    }): Promise<ImportResult> {
+      return api<ImportResult>(
+        `/api/import/borrowbox${buildQuery({
+          active_shelf: options?.activeShelf ?? "currently-reading",
+          history_shelf: options?.historyShelf ?? "read",
+          include_active: options?.includeActive ?? true,
+          include_history: options?.includeHistory ?? true,
+        })}`,
+        { method: "POST" },
+      );
+    },
+  },
+
+  borrowbox: {
+    status(options?: { test?: boolean; url?: string }): Promise<BorrowBoxStatus> {
+      return api<BorrowBoxStatus>(
+        `/api/borrowbox/status${buildQuery({
+          test: options?.test ? true : undefined,
+          url: options?.url ?? undefined,
+        })}`,
+      );
+    },
+
+    loans(): Promise<BorrowBoxLoansResponse> {
+      return api<BorrowBoxLoansResponse>("/api/borrowbox/loans");
+    },
+
+    borrow(productId: string): Promise<BorrowBoxLoanActionResult> {
+      return api<BorrowBoxLoanActionResult>(
+        `/api/borrowbox/products/${encodeURIComponent(productId)}/borrow`,
+        { method: "POST" },
+      );
+    },
+
+    reserve(productId: string): Promise<BorrowBoxLoanActionResult> {
+      return api<BorrowBoxLoanActionResult>(
+        `/api/borrowbox/products/${encodeURIComponent(productId)}/reserve`,
+        { method: "POST" },
+      );
+    },
+
+    acsmUrl(loanId: string): string {
+      return `/api/borrowbox/loans/${encodeURIComponent(loanId)}/acsm`;
+    },
+
+    fulfill(
+      loanId: string,
+      options?: { saveToLibrary?: boolean; shelf?: string },
+    ): Promise<AcsmFulfillResult> {
+      return api<AcsmFulfillResult>(
+        `/api/borrowbox/loans/${encodeURIComponent(loanId)}/fulfill${buildQuery({
+          save_to_library:
+            options?.saveToLibrary !== undefined ? options.saveToLibrary : undefined,
+          shelf: options?.shelf ?? undefined,
+        })}`,
+        { method: "POST" },
+      );
+    },
+
+    renew(loanId: string, endMs: number): Promise<BorrowBoxLoanActionResult> {
+      return api<BorrowBoxLoanActionResult>(
+        `/api/borrowbox/loans/${encodeURIComponent(loanId)}/renew`,
+        {
+          method: "POST",
+          body: { end_ms: endMs },
+        },
+      );
+    },
+
+    returnLoan(loanId: string): Promise<BorrowBoxLoanActionResult> {
+      return api<BorrowBoxLoanActionResult>(
+        `/api/borrowbox/loans/${encodeURIComponent(loanId)}/return`,
+        { method: "POST" },
+      );
+    },
+
+    clearCredentials(): Promise<{ cleared: boolean }> {
+      return api<{ cleared: boolean }>("/api/borrowbox/credentials", {
+        method: "DELETE",
+      });
+    },
+  },
+
+  acsm: {
+    status(): Promise<AcsmStatus> {
+      return api<AcsmStatus>("/api/acsm/status");
+    },
+
+    authorize(payload: AcsmAuthorizeInput): Promise<AcsmStatus> {
+      return api<AcsmStatus>("/api/acsm/authorize", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    linkAccount(payload: AcsmLinkAccountInput): Promise<AcsmStatus> {
+      return api<AcsmStatus>("/api/acsm/link-account", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    importBackup(file: File, replace = false): Promise<AcsmStatus> {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("replace", replace ? "true" : "false");
+      return api<AcsmStatus>("/api/acsm/import-backup", {
+        method: "POST",
+        body: form,
+      });
+    },
+
+    exportBackupUrl(): string {
+      return "/api/acsm/export-backup";
+    },
+
+    exportKeyUrl(): string {
+      return "/api/acsm/export-key";
+    },
+
+    deauthorize(): Promise<AcsmStatus> {
+      return api<AcsmStatus>("/api/acsm/authorization", {
+        method: "DELETE",
+      });
+    },
+
+    fulfill(
+      file: File,
+      options?: { shelf?: string; saveToLibrary?: boolean; notifyServer?: boolean },
+    ): Promise<AcsmFulfillResult> {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("shelf", options?.shelf || "to-read");
+      form.append("save_to_library", options?.saveToLibrary === false ? "false" : "true");
+      form.append("notify_server", options?.notifyServer === false ? "false" : "true");
+      return api<AcsmFulfillResult>("/api/acsm/fulfill", {
+        method: "POST",
+        body: form,
+      });
+    },
+
+    downloadUrl(fileId: string): string {
+      return `/api/acsm/downloads/${encodeURIComponent(fileId)}`;
+    },
+
+    loans(includeExpired = false): Promise<AcsmLoansResponse> {
+      return api<AcsmLoansResponse>(
+        `/api/acsm/loans${buildQuery({
+          include_expired: includeExpired ? true : undefined,
+        })}`,
+      );
+    },
+
+    returnLoan(loanId: string): Promise<AcsmLoanActionResult> {
+      return api<AcsmLoanActionResult>("/api/acsm/loans/return", {
+        method: "POST",
+        body: { loan_id: loanId },
+      });
+    },
+
+    dismissLoan(loanId: string): Promise<AcsmLoanActionResult> {
+      return api<AcsmLoanActionResult>(
+        `/api/acsm/loans${buildQuery({ loan_id: loanId })}`,
+        { method: "DELETE" },
       );
     },
   },

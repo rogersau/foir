@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -21,6 +22,13 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.db import Database, USER_SCOPED_SETTING_KEYS, get_effective_setting
 from app.models import (
+    AcsmAuthorizeRequest,
+    AcsmFulfillOut,
+    AcsmLinkAccountRequest,
+    AcsmLoanActionOut,
+    AcsmLoanActionRequest,
+    AcsmLoansResponse,
+    AcsmStatusOut,
     AdminChangeRequestOut,
     AdminCoverRepairOut,
     AdminCoverRepairRequest,
@@ -46,6 +54,10 @@ from app.models import (
     BookEpubQualityResponse,
     BookOut,
     BookUpdate,
+    BorrowBoxLoanActionOut,
+    BorrowBoxLoansResponse,
+    BorrowBoxRenewRequest,
+    BorrowBoxStatusOut,
     BuddyReadCreate,
     BuddyReadNoteCreate,
     BuddyReadNoteOut,
@@ -270,7 +282,45 @@ from app.services.t3_requests import (
     send_change_request_followup,
     submit_change_request,
 )
+from app.services.acsm import (
+    AcsmAuthError,
+    AcsmConfigError,
+    AcsmConflictError,
+    AcsmError,
+    AcsmNotFoundError,
+    authorize_acsm_account,
+    deauthorize_acsm,
+    dismiss_acsm_loan,
+    export_acsm_activation_zip,
+    export_acsm_encryption_key_der,
+    fulfill_acsm_bytes,
+    fulfill_borrowbox_loan,
+    get_acsm_status,
+    get_fulfilled_download,
+    import_acsm_activation_zip,
+    is_acsm_authorized,
+    link_anonymous_acsm_account,
+    list_acsm_loans,
+    return_acsm_loan,
+)
+from app.services.borrowbox import (
+    BorrowBoxAuthError,
+    BorrowBoxConfigError,
+    BorrowBoxError,
+    borrow_borrowbox_product,
+    download_borrowbox_acsm,
+    fetch_borrowbox_loans,
+    get_borrowbox_status,
+    is_borrowbox_account_configured,
+    is_borrowbox_configured,
+    renew_borrowbox_loan,
+    reserve_borrowbox_product,
+    return_borrowbox_loan,
+    sync_borrowbox_history,
+    validate_borrowbox_url,
+)
 from app.services.zlib_history import DEFAULT_MAX_PAGES, MAX_PAGES_LIMIT, sync_zlib_history
+from app.sources.indyreads import normalize_indyreads_url
 from app.sources.base import BookQuery
 from app.sources.registry import (
     fetch_order_sources,
@@ -295,6 +345,7 @@ SECRET_KEYS = {
     "mirror_password",
     "mirror_api_key",
     "t3_bridge_token",
+    "borrowbox_pin",
 }
 
 READER_PREFERENCE_KEYS = frozenset(
@@ -308,6 +359,11 @@ READER_PREFERENCE_KEYS = frozenset(
         "share_name_on_favorites",
         "kindle_email",
         "amazon_domain",
+        "borrowbox_url",
+        "borrowbox_username",
+        "borrowbox_pin",
+        "indyreads_enabled",
+        "indyreads_url",
     }
 )
 
@@ -334,6 +390,11 @@ ALL_SETTING_KEYS = [
     "opencode_model",
     "hardcover_api_key",
     "amazon_domain",
+    "borrowbox_url",
+    "borrowbox_username",
+    "borrowbox_pin",
+    "indyreads_enabled",
+    "indyreads_url",
     "epub_language",
     "epub_formatting_check",
     "opds_url",
@@ -2013,6 +2074,39 @@ async def import_zlib_history(
         ) from exc
 
 
+@app.post("/api/import/borrowbox", response_model=ImportResult)
+async def import_borrowbox_loans(
+    active_shelf: ShelfType = Query(default="currently-reading"),
+    history_shelf: ShelfType = Query(default="read"),
+    include_active: bool = Query(default=True),
+    include_history: bool = Query(default=True),
+) -> ImportResult:
+    """Import active loans and/or borrowing history from the reader's BorrowBox account."""
+    udb = _user_db()
+    try:
+        result = await sync_borrowbox_history(
+            udb,
+            active_shelf=active_shelf,
+            history_shelf=history_shelf,
+            include_active=include_active,
+            include_history=include_history,
+        )
+        _sync_library_to_catalog_safe(udb)
+        if result.imported:
+            _schedule_missing_blurbs_for_db(udb, limit=25)
+        return result
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"BorrowBox sync failed: {exc}"
+        ) from exc
+
+
 @app.post("/api/import/epubs", response_model=ImportResult)
 async def import_uploaded_epubs(
     files: list[UploadFile] = File(...),
@@ -2576,20 +2670,418 @@ async def get_libgen_status() -> dict[str, Any]:
     return await libgen_status(_user_db())
 
 
+@app.get("/api/borrowbox/status", response_model=BorrowBoxStatusOut)
+async def borrowbox_status(
+    test: bool = Query(default=False),
+    url: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Check BorrowBox configuration and optionally verify library portal / card sign-in."""
+    udb = _user_db()
+    if url is not None and url.strip():
+        try:
+            url = validate_borrowbox_url(url)
+        except BorrowBoxConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        return await get_borrowbox_status(udb, test_connection=test, url_override=url)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/borrowbox/loans", response_model=BorrowBoxLoansResponse)
+async def list_borrowbox_loans() -> dict[str, Any]:
+    """Return active BorrowBox loans and loan credits for the current reader."""
+    udb = _user_db()
+    try:
+        return await fetch_borrowbox_loans(udb)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/borrowbox/products/{product_id}/borrow", response_model=BorrowBoxLoanActionOut)
+async def borrow_borrowbox_product_endpoint(product_id: str) -> dict[str, Any]:
+    """Borrow an available BorrowBox title directly on the reader's library card."""
+    udb = _user_db()
+    try:
+        return await borrow_borrowbox_product(udb, product_id)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/borrowbox/products/{product_id}/reserve", response_model=BorrowBoxLoanActionOut)
+async def reserve_borrowbox_product_endpoint(product_id: str) -> dict[str, Any]:
+    """Reserve an on-loan BorrowBox title directly on the reader's library card."""
+    udb = _user_db()
+    try:
+        return await reserve_borrowbox_product(udb, product_id)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _content_disposition_attachment(filename: str, fallback: str = "book.epub") -> str:
+    """Build an ASCII-safe RFC 5987 Content-Disposition attachment header value."""
+    clean = re.sub(r"[\r\n]+", " ", filename or "").strip() or fallback
+    orig_suffix = Path(clean).suffix
+    ascii_raw = re.sub(r'["\\]+', "", clean.encode("ascii", "ignore").decode("ascii"))
+    ascii_raw = re.sub(r"\s+", " ", ascii_raw).strip()
+    ascii_stem = (
+        ascii_raw[: -len(orig_suffix)]
+        if orig_suffix and ascii_raw.lower().endswith(orig_suffix.lower())
+        else ascii_raw
+    )
+    ascii_name = ascii_raw if ascii_stem.strip(" -._") else fallback
+    encoded_name = quote(clean, safe="")
+    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{encoded_name}'
+
+
+@app.get("/api/borrowbox/loans/{loan_id}/acsm")
+async def download_borrowbox_acsm_endpoint(loan_id: str) -> Response:
+    """Download the unmodified Adobe .acsm license ticket for an active BorrowBox eBook loan."""
+    udb = _user_db()
+    try:
+        raw, filename = await download_borrowbox_acsm(udb, loan_id)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(
+        content=raw,
+        media_type="application/vnd.adobe.adept+xml",
+        headers={
+            "Content-Disposition": _content_disposition_attachment(
+                filename, fallback=f"borrowbox-{loan_id}.acsm"
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/borrowbox/loans/{loan_id}/renew", response_model=BorrowBoxLoanActionOut)
+async def renew_borrowbox_loan_endpoint(
+    loan_id: str,
+    payload: BorrowBoxRenewRequest,
+) -> dict[str, Any]:
+    """Renew an active BorrowBox loan."""
+    udb = _user_db()
+    try:
+        return await renew_borrowbox_loan(udb, loan_id, payload.end_ms)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/borrowbox/loans/{loan_id}/return", response_model=BorrowBoxLoanActionOut)
+async def return_borrowbox_loan_endpoint(loan_id: str) -> dict[str, Any]:
+    """Return an active BorrowBox loan early."""
+    udb = _user_db()
+    try:
+        return await return_borrowbox_loan(udb, loan_id)
+    except BorrowBoxConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BorrowBoxAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except BorrowBoxError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/borrowbox/loans/{loan_id}/fulfill", response_model=AcsmFulfillOut)
+async def fulfill_borrowbox_loan_endpoint(
+    loan_id: str,
+    save_to_library: bool = Query(default=True),
+    shelf: str = Query(default="currently-reading"),
+) -> dict[str, Any]:
+    """Fetch a BorrowBox loan's .acsm ticket and fulfill it via acsm-calibre-plugin."""
+    udb = _user_db()
+    try:
+        result = await fulfill_borrowbox_loan(
+            udb,
+            loan_id,
+            save_to_library=save_to_library,
+            shelf=shelf,
+        )
+    except (BorrowBoxConfigError, AcsmConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (BorrowBoxAuthError, AcsmAuthError) as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except (BorrowBoxError, AcsmError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if result.get("saved_to_library") and not result.get("has_drm"):
+        schedule_unrefined_epub_word_analyses(udb)
+        _sync_library_to_catalog_safe(udb)
+    return result
+
+
+@app.delete("/api/borrowbox/credentials")
+async def clear_borrowbox_credentials() -> dict[str, bool]:
+    """Remove saved BorrowBox card number & PIN for the current reader."""
+    udb = _user_db()
+    udb.set_settings_overrides({"borrowbox_username": "", "borrowbox_pin": ""})
+    return {"cleared": True}
+
+
+# ---------- Adobe / ByteBooks ACSM Fulfillment (acsm-calibre-plugin) ----------
+
+
+@app.get("/api/acsm/status", response_model=AcsmStatusOut)
+async def acsm_status_endpoint() -> dict[str, Any]:
+    """Return ACSM / ADEPT authorization status for the current reader."""
+    return await asyncio.to_thread(get_acsm_status, _user_db())
+
+
+@app.post("/api/acsm/authorize", response_model=AcsmStatusOut)
+async def acsm_authorize_endpoint(payload: AcsmAuthorizeRequest) -> dict[str, Any]:
+    """Authorize FOIR with a ByteBooks / Adobe ID or create an anonymous activation."""
+    udb = _user_db()
+    try:
+        return await asyncio.to_thread(
+            authorize_acsm_account,
+            udb,
+            mode=payload.mode,
+            email=payload.email,
+            password=payload.password,
+            auth_method=payload.auth_method,
+            replace=payload.replace,
+        )
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except AcsmConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/acsm/link-account", response_model=AcsmStatusOut)
+async def acsm_link_account_endpoint(payload: AcsmLinkAccountRequest) -> dict[str, Any]:
+    """Convert the reader's current anonymous authorization to a ByteBooks / Adobe ID."""
+    udb = _user_db()
+    try:
+        return await asyncio.to_thread(
+            link_anonymous_acsm_account,
+            udb,
+            email=payload.email,
+            password=payload.password,
+        )
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except AcsmConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/acsm/import-backup", response_model=AcsmStatusOut)
+async def acsm_import_backup_endpoint(
+    file: UploadFile = File(...),
+    replace: bool = Form(default=False),
+) -> dict[str, Any]:
+    """Import an activation backup ZIP exported from Calibre's ACSM plugin or FOIR."""
+    udb = _user_db()
+    raw = await file.read()
+    try:
+        return await asyncio.to_thread(
+            import_acsm_activation_zip, udb, raw, replace=replace
+        )
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/acsm/export-backup")
+async def acsm_export_backup_endpoint() -> Response:
+    """Download a Calibre-compatible ZIP backup of the reader's ACSM activation."""
+    udb = _user_db()
+    try:
+        raw, filename = await asyncio.to_thread(export_acsm_activation_zip, udb)
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return Response(
+        content=raw,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": _content_disposition_attachment(
+                filename, fallback="acsm_activation.zip"
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/acsm/export-key")
+async def acsm_export_key_endpoint() -> Response:
+    """Download the reader's Adobe / ByteBooks account encryption key (.der)."""
+    udb = _user_db()
+    try:
+        raw, filename = await asyncio.to_thread(export_acsm_encryption_key_der, udb)
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return Response(
+        content=raw,
+        media_type="application/pkix-key",
+        headers={
+            "Content-Disposition": _content_disposition_attachment(
+                filename, fallback="bytebooks_key.der"
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.delete("/api/acsm/authorization", response_model=AcsmStatusOut)
+async def acsm_deauthorize_endpoint() -> dict[str, Any]:
+    """Remove the reader's local ACSM activation files."""
+    return await asyncio.to_thread(deauthorize_acsm, _user_db())
+
+
+@app.post("/api/acsm/fulfill", response_model=AcsmFulfillOut)
+async def acsm_fulfill_endpoint(
+    file: UploadFile = File(...),
+    shelf: str = Form(default="to-read"),
+    save_to_library: bool = Form(default=True),
+    notify_server: bool = Form(default=True),
+) -> dict[str, Any]:
+    """Fulfill an uploaded .acsm ticket into an EPUB or PDF."""
+    udb = _user_db()
+    raw = await file.read()
+    try:
+        result = await asyncio.to_thread(
+            fulfill_acsm_bytes,
+            udb,
+            raw,
+            filename=file.filename or "URLLink.acsm",
+            save_to_library=save_to_library,
+            shelf=shelf,
+            notify_server=notify_server,
+        )
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if result.get("saved_to_library") and not result.get("has_drm"):
+        schedule_unrefined_epub_word_analyses(udb)
+        _sync_library_to_catalog_safe(udb)
+    return result
+
+
+@app.get("/api/acsm/downloads/{file_id}")
+async def acsm_download_fulfilled_endpoint(file_id: str) -> Response:
+    """Download a fulfilled EPUB or PDF file produced from an .acsm ticket."""
+    udb = _user_db()
+    try:
+        raw, filename, media_type = await asyncio.to_thread(
+            get_fulfilled_download, udb, file_id
+        )
+    except AcsmNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return Response(
+        content=raw,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": _content_disposition_attachment(
+                filename, fallback="book.epub"
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/acsm/loans", response_model=AcsmLoansResponse)
+async def acsm_list_loans_endpoint(
+    include_expired: bool = Query(default=False),
+) -> dict[str, Any]:
+    """List tracked returnable ADEPT loans fulfilled in FOIR."""
+    loans = await asyncio.to_thread(
+        list_acsm_loans, _user_db(), include_expired=include_expired
+    )
+    return {"loans": loans}
+
+
+@app.post("/api/acsm/loans/return", response_model=AcsmLoanActionOut)
+async def acsm_return_loan_endpoint(payload: AcsmLoanActionRequest) -> dict[str, Any]:
+    """Return a tracked returnable ADEPT loan early to the library."""
+    udb = _user_db()
+    try:
+        return await asyncio.to_thread(return_acsm_loan, udb, payload.loan_id)
+    except AcsmNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AcsmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/acsm/loans", response_model=AcsmLoanActionOut)
+async def acsm_dismiss_loan_endpoint(
+    loan_id: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    """Remove a tracked ADEPT loan record from FOIR without returning it."""
+    udb = _user_db()
+    try:
+        return await asyncio.to_thread(dismiss_acsm_loan, udb, loan_id)
+    except AcsmNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AcsmConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/sources/lookup")
 async def lookup_sources(
     title: str = Query(default=""),
     author: str = Query(default=""),
     isbn: str = Query(default=""),
     code: str = Query(default=""),
+    sources: str = Query(default=""),
 ) -> list[dict[str, Any]]:
     if not title.strip() and not code.strip() and not isbn.strip():
         raise HTTPException(status_code=400, detail="Provide title, code, or isbn.")
+    source_filter = {
+        s.strip() for s in sources.split(",") if s.strip()
+    } or None
     async with httpx.AsyncClient() as client:
         options = await find_all_options(
             BookQuery(title=title, author=author, isbn=isbn, code=code or isbn),
             client,
             _user_db(),
+            source_ids=source_filter,
         )
     return [o.model_dump() for o in options]
 
@@ -2752,7 +3244,9 @@ async def fetch_epub(
                 )
 
         headers = {
-            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Content-Disposition": _content_disposition_attachment(
+                safe_name, fallback="book.epub"
+            ),
             "X-FOIR-Source": src.source_id,
             "X-FOIR-Validated": "epub-structure-ok",
             "X-FOIR-Match-Score": f"{score:.3f}",
@@ -2780,7 +3274,7 @@ async def fetch_epub(
         if cover_patched:
             headers["X-FOIR-Custom-Cover"] = "applied"
         if validation.title:
-            headers["X-FOIR-Epub-Title"] = validation.title[:200]
+            headers["X-FOIR-Epub-Title"] = quote(validation.title[:200], safe="")
         if validation.creator:
             headers["X-FOIR-Epub-Creator"] = quote(validation.creator[:200], safe="")
         if validation.language:
@@ -3506,6 +4000,9 @@ def _serialize_settings(
         "hardcover_configured": is_hardcover_configured(central),
         "t3_configured": is_t3_configured(central),
         "kindle_configured": is_kindle_delivery_configured(central),
+        "borrowbox_configured": is_borrowbox_configured(udb),
+        "borrowbox_account_configured": is_borrowbox_account_configured(udb),
+        "acsm_authorized": is_acsm_authorized(udb),
         "clippings_count": udb.count_clippings(),
         "friend_count": max(0, central.count_users() - 1),
         "admin_name": str(get_effective_setting(central, "admin_name") or "").strip(),
@@ -3543,6 +4040,18 @@ def _apply_settings_update(
     for k, v in data.items():
         if k in SECRET_KEYS and (v is None or str(v).strip() == ""):
             continue
+        if k == "borrowbox_url":
+            raw_bb = str(v or "").strip()
+            if raw_bb:
+                try:
+                    v = validate_borrowbox_url(raw_bb)
+                except BorrowBoxConfigError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+            else:
+                v = ""
+        elif k == "indyreads_url":
+            raw_ir = str(v or "").strip()
+            v = normalize_indyreads_url(raw_ir) if raw_ir else "https://indyreads.libraries.nsw.gov.au"
         cleaned[k] = v
     if not cleaned:
         return

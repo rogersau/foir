@@ -34,6 +34,7 @@ import type {
 import BookCover from "../components/BookCover";
 import EpubGrabPanel from "../components/EpubGrabPanel";
 import RecBookCard, { truncateBlurb } from "../components/RecBookCard";
+import SourceLinkButton from "../components/SourceLinkButton";
 import {
   CONTENT_WARNINGS,
   MAX_AUTO_DOOM_SCROLL_BATCHES,
@@ -500,15 +501,10 @@ function RecSources({
     return (
       <div class="source-actions">
         {linkSources.map((source) => (
-          <a
+          <SourceLinkButton
             key={`${source.source_id}:${source.file_id}:${source.url}`}
-            class="btn btn-secondary btn-sm"
-            href={source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {source.label} ↗
-          </a>
+            source={source}
+          />
         ))}
       </div>
     );

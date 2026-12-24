@@ -1,0 +1,251 @@
+/* Local library (BorrowBox & indyreads) accents & loan list */
+
+.source-actions a.btn-secondary.source-link-available,
+.rec-card .source-actions a.btn-secondary.source-link-available {
+  background: var(--euc-tint);
+  border-color: var(--euc);
+  color: var(--euc-deep);
+  font-weight: 600;
+}
+
+.source-actions a.btn-secondary.source-link-available:hover,
+.rec-card .source-actions a.btn-secondary.source-link-available:hover {
+  background: var(--euc-tint-strong);
+  border-color: var(--euc-deep);
+  color: var(--euc-deep);
+}
+
+.source-actions a.btn-secondary.source-link-library,
+.rec-card .source-actions a.btn-secondary.source-link-library {
+  border-style: dashed;
+  border-color: var(--euc-rule);
+  color: var(--euc-deep);
+}
+
+.source-actions a.btn-secondary.source-link-library:hover,
+.rec-card .source-actions a.btn-secondary.source-link-library:hover {
+  border-style: solid;
+  background: var(--euc-tint);
+}
+
+.source-borrowbox-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.source-borrowbox-done {
+  background: var(--euc-tint);
+  border-color: var(--euc-rule);
+  color: var(--euc-deep);
+  cursor: default;
+}
+
+/* Book Detail modal — Local Library strip */
+.bd-library-wrap {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.bd-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bd-library-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+/* Preferences — Local Library status & active BorrowBox loans */
+.library-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.library-url-row input {
+  flex: 1 1 220px;
+}
+
+.library-status-line {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-muted);
+}
+
+.library-status-line.is-ok {
+  color: var(--euc-deep);
+}
+
+.library-status-line.is-error {
+  color: #9e2a2b;
+}
+
+.library-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.borrowbox-loans-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+}
+
+.borrowbox-loan-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+}
+
+.borrowbox-loan-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.borrowbox-loan-title {
+  font-weight: 600;
+  font-size: 0.96rem;
+  line-height: 1.3;
+}
+
+.borrowbox-loan-sub {
+  font-size: 0.83rem;
+  color: var(--ink-muted);
+  margin-top: 0.15rem;
+}
+
+.borrowbox-loan-due {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--euc-deep);
+  margin-top: 0.25rem;
+}
+
+.borrowbox-loan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .borrowbox-loan-item {
+    flex-direction: column;
+  }
+}
+
+/* Adobe / ByteBooks ACSM Fulfillment panel */
+.acsm-panel {
+  margin-top: 1.1rem;
+  gap: 0.75rem;
+}
+
+.acsm-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.acsm-engine-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.16rem 0.48rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: 999px;
+  color: var(--ink-muted);
+  background: var(--page-tint);
+  white-space: nowrap;
+}
+
+.acsm-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.acsm-pill {
+  font-size: 0.76rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: 999px;
+  background: var(--page-tint);
+  color: var(--ink-muted);
+}
+
+.acsm-pill-mono {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.acsm-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.9rem;
+}
+
+.acsm-setup-box {
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--page-tint);
+  gap: 0.55rem;
+}
+
+.acsm-fulfill-form {
+  gap: 0.5rem;
+}
+
+.acsm-fulfill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.acsm-fulfill-row input[type="file"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.acsm-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.acsm-subform {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--rule-soft);
+  gap: 0.45rem;
+}
+
+.acsm-or-divider {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}

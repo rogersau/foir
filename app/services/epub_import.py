@@ -178,6 +178,11 @@ def import_epub_payloads(
                 ensure_epub_cover(db, book, data)
             except Exception:
                 pass
+            if validation.has_drm and len(notes) < 12:
+                notes.append(
+                    f"{filename or title}: saved with Adobe DRM (download to read on a "
+                    "ByteBooks / Adobe-authorized device)."
+                )
         except Exception as exc:
             skipped += 1
             if len(notes) < 12:
@@ -299,11 +304,12 @@ def scan_epub_folder(db: Database, *, shelf: str = "to-read") -> ImportResult:
                 ensure_epub_cover(db, book, data)
             except Exception:
                 pass
-            from app.services.epub_words import generate_initial_word_stats_sync
-            from app.services.epub_quality import analyze_epub_formatting
+            if not validation.has_drm:
+                from app.services.epub_words import generate_initial_word_stats_sync
+                from app.services.epub_quality import analyze_epub_formatting
 
-            generate_initial_word_stats_sync(db, book["id"], data)
-            db.set_book_epub_quality(book["id"], analyze_epub_formatting(data).to_dict())
+                generate_initial_word_stats_sync(db, book["id"], data)
+                db.set_book_epub_quality(book["id"], analyze_epub_formatting(data).to_dict())
         except Exception as exc:
             skipped += 1
             if len(notes) < 12:

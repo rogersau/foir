@@ -20,11 +20,15 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import apiClient, { ApiError, isGatewayBlip } from "../api/client";
 import type {
+  AcsmFulfillResult,
+  BorrowBoxLoan,
+  BorrowBoxStatus,
   ImportResult,
   ReaderSettings,
   SettingsUpdate,
   ZlibCliStatus,
 } from "../api/types";
+import { AcsmPanel } from "../components/AcsmPanel";
 import {
   canNativeInstall,
   detectPwaPlatform,
@@ -84,6 +88,10 @@ interface SettingsFormState {
   showRandomClipping: boolean;
   kindleEmail: string;
   amazonDomain: string;
+  borrowboxUrl: string;
+  borrowboxUsername: string;
+  borrowboxPin: string;
+  indyreadsEnabled: boolean;
   shareFavoritesWithFriends: boolean;
   shareNameOnFavorites: boolean;
 }
@@ -97,6 +105,10 @@ function emptySettingsForm(): SettingsFormState {
     showRandomClipping: true,
     kindleEmail: "",
     amazonDomain: "amazon.com",
+    borrowboxUrl: "",
+    borrowboxUsername: "",
+    borrowboxPin: "",
+    indyreadsEnabled: false,
     shareFavoritesWithFriends: true,
     shareNameOnFavorites: false,
   };
@@ -111,6 +123,10 @@ function settingsToForm(settings: ReaderSettings): SettingsFormState {
     showRandomClipping: settings.show_random_clipping !== false,
     kindleEmail: settings.kindle_email || "",
     amazonDomain: settings.amazon_domain || "amazon.com",
+    borrowboxUrl: settings.borrowbox_url || "",
+    borrowboxUsername: settings.borrowbox_username || "",
+    borrowboxPin: "",
+    indyreadsEnabled: settings.indyreads_enabled === true,
     shareFavoritesWithFriends: settings.share_favorites_with_friends !== false,
     shareNameOnFavorites: settings.share_name_on_favorites === true,
   };
@@ -269,6 +285,20 @@ export function SettingsView() {
   const [zlibShelf, setZlibShelf] = useState("to-read");
   const [zlibBusy, setZlibBusy] = useState(false);
 
+  const [borrowboxStatus, setBorrowboxStatus] = useState<BorrowBoxStatus | null>(null);
+  const [borrowboxStatusErr, setBorrowboxStatusErr] = useState("");
+  const [borrowboxTesting, setBorrowboxTesting] = useState(false);
+  const [borrowboxLoans, setBorrowboxLoans] = useState<BorrowBoxLoan[] | null>(null);
+  const [borrowboxLoansLibrary, setBorrowboxLoansLibrary] = useState("");
+  const [borrowboxLoansBusy, setBorrowboxLoansBusy] = useState(false);
+  const [borrowboxLoanActionId, setBorrowboxLoanActionId] = useState<string | null>(null);
+  const [borrowboxFulfilled, setBorrowboxFulfilled] = useState<
+    Record<string, AcsmFulfillResult>
+  >({});
+  const [borrowboxActiveShelf, setBorrowboxActiveShelf] = useState("currently-reading");
+  const [borrowboxHistoryShelf, setBorrowboxHistoryShelf] = useState("read");
+  const [borrowboxSyncBusy, setBorrowboxSyncBusy] = useState(false);
+
   const [quickList, setQuickList] = useState("");
   const [quickShelf, setQuickShelf] = useState("read");
   const [quickBusy, setQuickBusy] = useState(false);
@@ -351,6 +381,17 @@ export function SettingsView() {
 
     void loadZlibStatus();
     void loadHardcoverStatus();
+    void apiClient.borrowbox
+      .status()
+      .then((status) => {
+        if (!cancelled) {
+          setBorrowboxStatus(status);
+          setBorrowboxStatusErr("");
+        }
+      })
+      .catch(() => {
+        // non-blocking status load
+      });
 
     return () => {
       cancelled = true;
@@ -714,6 +755,153 @@ export function SettingsView() {
     }
   }
 
+  async function handleTestBorrowBox(testSignIn = false): Promise<void> {
+    if (borrowboxTesting) return;
+    setBorrowboxTesting(true);
+    setBorrowboxStatusErr("");
+    try {
+      const typedUrl = form.borrowboxUrl.trim();
+      const status = await apiClient.borrowbox.status({
+        test: true,
+        url: testSignIn ? undefined : typedUrl || undefined,
+      });
+      setBorrowboxStatus(status);
+      if (status.base_url && !testSignIn) {
+        setForm((current) => ({ ...current, borrowboxUrl: status.base_url }));
+      }
+      showToast(status.detail || "BorrowBox connected!");
+    } catch (err) {
+      const msg = errorMessage(err, "Could not reach BorrowBox.");
+      setBorrowboxStatusErr(msg);
+      showToast(msg, true);
+    } finally {
+      setBorrowboxTesting(false);
+    }
+  }
+
+  async function handleLoadBorrowBoxLoans(): Promise<void> {
+    if (borrowboxLoansBusy) return;
+    setBorrowboxLoansBusy(true);
+    setBorrowboxStatusErr("");
+    try {
+      const res = await apiClient.borrowbox.loans();
+      setBorrowboxLoans(res.loans || []);
+      setBorrowboxLoansLibrary(res.library_name || "");
+      showToast(
+        res.loans.length > 0
+          ? `Loaded ${res.loans.length} active BorrowBox loan${res.loans.length === 1 ? "" : "s"}.`
+          : "No active BorrowBox loans right now.",
+      );
+    } catch (err) {
+      const msg = errorMessage(err, "Could not load BorrowBox loans.");
+      setBorrowboxStatusErr(msg);
+      showToast(msg, true);
+    } finally {
+      setBorrowboxLoansBusy(false);
+    }
+  }
+
+  async function handleFulfillBorrowBoxLoan(loan: BorrowBoxLoan): Promise<void> {
+    if (borrowboxLoanActionId || !loan.loan_id) return;
+    setBorrowboxLoanActionId(loan.loan_id);
+    try {
+      const res = await apiClient.borrowbox.fulfill(loan.loan_id, {
+        saveToLibrary: true,
+        shelf: "currently-reading",
+      });
+      setBorrowboxFulfilled((prev) => ({ ...prev, [loan.loan_id]: res }));
+      showToast(res.message || `Fulfilled "${res.title || loan.title}"!`);
+      if (res.saved_to_library) {
+        afterImportRefresh();
+      }
+    } catch (err) {
+      showToast(errorMessage(err, "Could not fulfill BorrowBox eBook."), true);
+    } finally {
+      setBorrowboxLoanActionId(null);
+    }
+  }
+
+  async function handleRenewBorrowBoxLoan(loan: BorrowBoxLoan): Promise<void> {
+    if (borrowboxLoanActionId || !loan.loan_id || !loan.end_ms) return;
+    setBorrowboxLoanActionId(loan.loan_id);
+    try {
+      const res = await apiClient.borrowbox.renew(loan.loan_id, loan.end_ms);
+      showToast(res.message || "Loan renewed!");
+      await handleLoadBorrowBoxLoans();
+    } catch (err) {
+      showToast(errorMessage(err, "Could not renew loan."), true);
+    } finally {
+      setBorrowboxLoanActionId(null);
+    }
+  }
+
+  async function handleReturnBorrowBoxLoan(loan: BorrowBoxLoan): Promise<void> {
+    if (borrowboxLoanActionId || !loan.loan_id) return;
+    const ok =
+      typeof window === "undefined" ||
+      window.confirm(`Return "${loan.title}" to your library on BorrowBox?`);
+    if (!ok) return;
+    setBorrowboxLoanActionId(loan.loan_id);
+    try {
+      const res = await apiClient.borrowbox.returnLoan(loan.loan_id);
+      showToast(res.message || "Loan returned.");
+      setBorrowboxLoans((current) =>
+        current ? current.filter((item) => item.loan_id !== loan.loan_id) : current,
+      );
+    } catch (err) {
+      showToast(errorMessage(err, "Could not return loan."), true);
+    } finally {
+      setBorrowboxLoanActionId(null);
+    }
+  }
+
+  async function handleClearBorrowBoxCredentials(): Promise<void> {
+    const ok =
+      typeof window === "undefined" ||
+      window.confirm("Remove your saved BorrowBox card number and PIN from FOIR?");
+    if (!ok) return;
+    try {
+      await apiClient.borrowbox.clearCredentials();
+      setBorrowboxLoans(null);
+      setForm((current) => ({
+        ...current,
+        borrowboxUsername: "",
+        borrowboxPin: "",
+      }));
+      const reloaded = await loadReaderSettings();
+      if (reloaded) setForm(settingsToForm(reloaded));
+      const status = await apiClient.borrowbox.status();
+      setBorrowboxStatus(status);
+      showToast("BorrowBox card removed.");
+    } catch (err) {
+      showToast(errorMessage(err, "Could not clear BorrowBox credentials."), true);
+    }
+  }
+
+  async function handleBorrowBoxSync(): Promise<void> {
+    if (borrowboxSyncBusy) return;
+    setBorrowboxSyncBusy(true);
+    try {
+      const result = await apiClient.imports.borrowbox({
+        activeShelf: borrowboxActiveShelf,
+        historyShelf: borrowboxHistoryShelf,
+        includeActive: true,
+        includeHistory: true,
+      });
+      setImportBanner({
+        kind: "success",
+        title: "BorrowBox sync complete:",
+        message: `${result.imported} new books added, ${result.updated} updated`,
+        notes: result.notes,
+      });
+      afterImportRefresh();
+    } catch (err) {
+      reportImportError(err);
+    } finally {
+      setBorrowboxSyncBusy(false);
+    }
+  }
+
   async function handleSaveSettings(event: Event): Promise<void> {
     event.preventDefault();
     if (saveBusy) return;
@@ -726,9 +914,15 @@ export function SettingsView() {
       show_random_clipping: form.showRandomClipping,
       kindle_email: form.kindleEmail.trim(),
       amazon_domain: form.amazonDomain.trim(),
+      borrowbox_url: form.borrowboxUrl.trim(),
+      borrowbox_username: form.borrowboxUsername.trim(),
+      indyreads_enabled: form.indyreadsEnabled,
       share_favorites_with_friends: form.shareFavoritesWithFriends,
       share_name_on_favorites: form.shareNameOnFavorites,
     };
+    if (form.borrowboxPin.trim()) {
+      payload.borrowbox_pin = form.borrowboxPin.trim();
+    }
 
     clippingDismissed.value = false;
     setSaveBusy(true);
@@ -739,6 +933,13 @@ export function SettingsView() {
       setSettingsBanner({ kind: "success", message: "Preferences saved!" });
       void loadRandomClipping();
       void refreshQuickPicks();
+      void apiClient.borrowbox
+        .status()
+        .then((status) => {
+          setBorrowboxStatus(status);
+          setBorrowboxStatusErr("");
+        })
+        .catch(() => {});
     } catch (err) {
       setSettingsBanner({ kind: "error", message: errorMessage(err) });
     } finally {
@@ -1154,12 +1355,280 @@ export function SettingsView() {
           ) : null}
         </div>
 
+        <div class="card stack full-span" id="local-library-card">
+          <h3>Local Library (BorrowBox &amp; indyreads)</h3>
+          <p class="muted small">
+            Check live eBook &amp; audiobook availability at your local library right on
+            recommendations, search results, and books on your shelves.
+          </p>
+
+          <div class="field-group">
+            <label class="field-label" for="set-borrowbox-url">
+              BorrowBox Library Address
+            </label>
+            <div class="library-url-row">
+              <input
+                type="text"
+                id="set-borrowbox-url"
+                placeholder="bluemountains.borrowbox.com"
+                value={form.borrowboxUrl}
+                onInput={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    borrowboxUrl: event.currentTarget.value,
+                  }))
+                }
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                id="test-borrowbox-btn"
+                disabled={borrowboxTesting || !form.borrowboxUrl.trim()}
+                onClick={() => void handleTestBorrowBox(false)}
+              >
+                {borrowboxTesting ? "Checking…" : "Test Library"}
+              </button>
+            </div>
+            {borrowboxStatusErr ? (
+              <p class="library-status-line is-error">{borrowboxStatusErr}</p>
+            ) : borrowboxStatus?.configured ? (
+              <p class="library-status-line is-ok">✓ {borrowboxStatus.detail}</p>
+            ) : (
+              <p class="small muted" style={{ margin: "0.2rem 0 0" }}>
+                Leave blank to disable BorrowBox, or enter your council library address
+                (e.g. <code>bluemountains.borrowbox.com</code>).
+              </p>
+            )}
+          </div>
+
+          <label class="checkbox-pill">
+            <input
+              type="checkbox"
+              id="set-indyreads-enabled"
+              checked={form.indyreadsEnabled}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  indyreadsEnabled: event.currentTarget.checked,
+                }))
+              }
+            />
+            <span>
+              Show <strong>indyreads</strong> search links (State Library of NSW &amp;
+              participating public libraries)
+            </span>
+          </label>
+
+          <details class="dedication-editor">
+            <summary>
+              Connect BorrowBox library card (optional — for active loans &amp; history sync)
+            </summary>
+            <div class="dedication-editor-body stack">
+              <p class="small muted" style={{ margin: 0 }}>
+                Live availability works without signing in. Save your library card number
+                and PIN to borrow or reserve directly from book cards, manage active loans,
+                download Adobe Digital Editions (<code>.acsm</code>) tickets for eBooks, or
+                import your BorrowBox borrowing history into FOIR.
+              </p>
+              <div class="two-col">
+                <div class="field-group">
+                  <label class="field-label" for="set-borrowbox-username">
+                    Library Card Number / Barcode
+                  </label>
+                  <input
+                    type="text"
+                    id="set-borrowbox-username"
+                    autocomplete="off"
+                    placeholder="e.g. 21234000123456"
+                    value={form.borrowboxUsername}
+                    onInput={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        borrowboxUsername: event.currentTarget.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="set-borrowbox-pin">
+                    Library PIN / Password
+                  </label>
+                  <input
+                    type="password"
+                    id="set-borrowbox-pin"
+                    autocomplete="new-password"
+                    placeholder={
+                      settingsInfo?.borrowbox_pin_set
+                        ? "Saved — enter a new PIN to replace"
+                        : "Enter library PIN"
+                    }
+                    value={form.borrowboxPin}
+                    onInput={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        borrowboxPin: event.currentTarget.value,
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              {settingsInfo?.borrowbox_account_configured ? (
+                <div class="library-actions-row">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={borrowboxTesting}
+                    onClick={() => void handleTestBorrowBox(true)}
+                  >
+                    {borrowboxTesting ? "Checking sign-in…" : "Test Sign-In"}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={borrowboxLoansBusy}
+                    onClick={() => void handleLoadBorrowBoxLoans()}
+                  >
+                    {borrowboxLoansBusy
+                      ? "Loading loans…"
+                      : borrowboxLoans === null
+                        ? "View Active Loans"
+                        : "↻ Refresh Loans"}
+                  </button>
+                  <button
+                    type="button"
+                    class="link-btn small"
+                    onClick={() => void handleClearBorrowBoxCredentials()}
+                  >
+                    Disconnect Card
+                  </button>
+                </div>
+              ) : (
+                <p class="small muted" style={{ margin: 0 }}>
+                  Enter your library address, card number, and PIN, then click{" "}
+                  <strong>Save Preferences</strong> below to connect.
+                </p>
+              )}
+
+              {borrowboxLoans !== null ? (
+                <div class="borrowbox-loans-list" id="borrowbox-active-loans">
+                  {borrowboxLoans.length === 0 ? (
+                    <p class="small muted" style={{ margin: 0 }}>
+                      No active BorrowBox loans
+                      {borrowboxLoansLibrary ? ` at ${borrowboxLoansLibrary}` : ""}.
+                    </p>
+                  ) : (
+                    borrowboxLoans.map((loan) => (
+                      <div
+                        class="borrowbox-loan-item"
+                        key={loan.loan_id || loan.product_id || loan.title}
+                      >
+                        <div class="borrowbox-loan-meta">
+                          <div class="borrowbox-loan-title">{loan.title}</div>
+                          <div class="borrowbox-loan-sub">
+                            {loan.author || "Unknown author"} ·{" "}
+                            {loan.media_kind === "audiobook" ? "eAudiobook" : "eBook"}
+                          </div>
+                          {loan.due_label ? (
+                            <div class="borrowbox-loan-due">
+                              Due {loan.due_label}
+                              {loan.days_left !== null
+                                ? ` · ${loan.days_left} day${loan.days_left === 1 ? "" : "s"} left`
+                                : ""}
+                              {loan.renewals_left !== null
+                                ? ` · ${loan.renewals_left} renewal${loan.renewals_left === 1 ? "" : "s"} left`
+                                : ""}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div class="borrowbox-loan-actions">
+                          <a
+                            class="btn btn-secondary btn-sm"
+                            href={loan.product_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open ↗
+                          </a>
+                          {loan.loan_id && loan.media_kind === "ebook" ? (
+                            <>
+                              {settingsInfo?.acsm_authorized ? (
+                                borrowboxFulfilled[loan.loan_id] ? (
+                                  <a
+                                    class="btn btn-primary btn-sm"
+                                    href={borrowboxFulfilled[loan.loan_id].download_url}
+                                    download={borrowboxFulfilled[loan.loan_id].filename}
+                                  >
+                                    ↓ Download{" "}
+                                    {borrowboxFulfilled[loan.loan_id].format.toUpperCase()}
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm"
+                                    disabled={borrowboxLoanActionId === loan.loan_id}
+                                    title="Fulfill this BorrowBox .acsm ticket directly into an EPUB/PDF"
+                                    onClick={() => void handleFulfillBorrowBoxLoan(loan)}
+                                  >
+                                    {borrowboxLoanActionId === loan.loan_id
+                                      ? "Fulfilling…"
+                                      : "Fulfill eBook"}
+                                  </button>
+                                )
+                              ) : null}
+                              <a
+                                class="btn btn-secondary btn-sm"
+                                href={apiClient.borrowbox.acsmUrl(loan.loan_id)}
+                                download
+                                title="Download unmodified Adobe Digital Editions (.acsm) license ticket for PC/Mac or Kobo"
+                              >
+                                ↓ .acsm
+                              </a>
+                            </>
+                          ) : null}
+                          {loan.loan_id && loan.end_ms && loan.renewals_left !== 0 ? (
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-sm"
+                              disabled={borrowboxLoanActionId === loan.loan_id}
+                              onClick={() => void handleRenewBorrowBoxLoan(loan)}
+                            >
+                              Renew
+                            </button>
+                          ) : null}
+                          {loan.loan_id ? (
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-sm"
+                              disabled={borrowboxLoanActionId === loan.loan_id}
+                              onClick={() => void handleReturnBorrowBoxLoan(loan)}
+                            >
+                              Return
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </details>
+        </div>
+
         <div class="full-span">
           <button type="submit" class="btn btn-primary btn-lg" disabled={saveBusy}>
             Save Preferences
           </button>
         </div>
       </form>
+
+      <AcsmPanel
+        active={active}
+        onStatusChange={() => {
+          void loadReaderSettings();
+        }}
+        onLibraryChanged={afterImportRefresh}
+      />
 
       <details class="card refine settings-import" id="settings-import">
         <summary>
@@ -1261,6 +1730,52 @@ export function SettingsView() {
               </div>
               <p class="small muted" id="zlib-cli-status">
                 {zlibText}
+              </p>
+            </div>
+
+            <div class="card import-card featured-import">
+              <div class="card-badge">Local Library · BorrowBox</div>
+              <h3>BorrowBox Loans &amp; History</h3>
+              <p class="muted">
+                Pulls your active BorrowBox loans and past borrowing history into your
+                FOIR shelves (books already marked Read stay Read).
+              </p>
+              <div class="import-actions">
+                <select
+                  id="borrowbox-active-shelf"
+                  aria-label="Shelf for active BorrowBox loans"
+                  value={borrowboxActiveShelf}
+                  onChange={(event) => setBorrowboxActiveShelf(event.currentTarget.value)}
+                >
+                  <option value="currently-reading">Active loans → Currently Reading</option>
+                  <option value="to-read">Active loans → To Be Read</option>
+                  <option value="read">Active loans → Read</option>
+                </select>
+                <select
+                  id="borrowbox-history-shelf"
+                  aria-label="Shelf for past BorrowBox loans"
+                  value={borrowboxHistoryShelf}
+                  onChange={(event) => setBorrowboxHistoryShelf(event.currentTarget.value)}
+                >
+                  <option value="read">Past loans → Read</option>
+                  <option value="to-read">Past loans → To Be Read</option>
+                </select>
+                <button
+                  type="button"
+                  id="borrowbox-sync-btn"
+                  class="btn btn-primary"
+                  disabled={borrowboxSyncBusy || !settingsInfo?.borrowbox_account_configured}
+                  onClick={() => void handleBorrowBoxSync()}
+                >
+                  {borrowboxSyncBusy ? "Syncing BorrowBox..." : "↻ Sync BorrowBox History"}
+                </button>
+              </div>
+              <p class="small muted">
+                {settingsInfo?.borrowbox_account_configured
+                  ? borrowboxStatus?.library_name
+                    ? `Ready · ${borrowboxStatus.library_name}`
+                    : "Library card connected — ready to sync."
+                  : "Connect your BorrowBox library address, card number, and PIN under Local Library above first."}
               </p>
             </div>
 

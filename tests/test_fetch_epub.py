@@ -355,7 +355,7 @@ def test_fetch_epub_marks_candidate_and_exclude_fetches_next(
         assert unquote(r1.headers["x-foir-candidate"]) == "multifake|aaa"
         assert unquote(r1.headers["x-foir-source-name"]) == "Multi Fake Source"
         assert unquote(r1.headers["x-foir-epub-creator"]) == "Jane Austen"
-        assert r1.headers["x-foir-epub-title"] == "Pride and Prejudice"
+        assert unquote(r1.headers["x-foir-epub-title"]) == "Pride and Prejudice"
 
         # "Try another": exclude the grabbed candidate, get the next one.
         r2 = client.get("/api/fetch-epub", params={**base, "exclude": "multifake|aaa"})
@@ -615,5 +615,36 @@ def test_kindle_send_rejects_same_title_wrong_author(
         )
         assert r.status_code == 400
         assert "does not match" in r.json()["detail"].lower()
+    finally:
+        _unregister("fake")
+
+
+def test_fetch_epub_handles_unicode_metadata_in_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Non-latin-1 characters (e.g. bullet '•', macron 'ō') in EPUB metadata
+    must not crash Starlette's latin-1 header encoder with HTTP 500."""
+    test_db = Database(db_path=tmp_path / "unicode-headers.db")
+    monkeypatch.setattr(main_module, "db", test_db)
+    epub_title = "Gifting Me to His Best Friend • Holiday Edition"
+    epub_author = "Katee Rōbert"
+    register_source(FakeSource(make_epub(epub_title, epub_author)))
+    try:
+        client = TestClient(main_module.app)
+        r = client.get(
+            "/api/fetch-epub",
+            params={
+                "title": "Gifting Me to His Best Friend",
+                "author": "Katee Robert",
+                "source": "fake",
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert unquote(r.headers["x-foir-epub-title"]) == epub_title
+        assert unquote(r.headers["x-foir-epub-creator"]) == epub_author
+        cd = r.headers["content-disposition"]
+        assert "attachment;" in cd
+        assert "filename*=UTF-8''" in cd
+        cd.encode("latin-1")
     finally:
         _unregister("fake")

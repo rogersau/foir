@@ -804,6 +804,60 @@ export interface LibgenStatus {
   detail: string;
 }
 
+export interface BorrowBoxStatus {
+  configured: boolean;
+  account_configured: boolean;
+  base_url: string;
+  library_name: string;
+  loan_periods: Record<string, number>;
+  logged_in: boolean;
+  active_loan_count: number | null;
+  credits: Record<string, unknown>;
+  detail: string;
+}
+
+export interface BorrowBoxLoan {
+  loan_id: string;
+  product_id: string;
+  title: string;
+  author: string;
+  isbn: string;
+  cover_url: string;
+  media_kind: string;
+  format: string;
+  start_ms: number | null;
+  end_ms: number | null;
+  start_date: string;
+  due_date: string;
+  due_label: string;
+  days_left: number | null;
+  renewals_left: number | null;
+  series_name: string;
+  series_position: number | null;
+  product_url: string;
+}
+
+export interface BorrowBoxLoansResponse {
+  library_name: string;
+  base_url: string;
+  credits: Record<string, unknown>;
+  loans: BorrowBoxLoan[];
+  history_totals: Record<string, number>;
+}
+
+export interface BorrowBoxLoanActionResult {
+  ok: boolean;
+  action?: string;
+  product_id?: string;
+  loan_id: string;
+  end_ms: number | null;
+  due_date: string;
+  due_label: string;
+  renewals_left: number | null;
+  product_url?: string;
+  message: string;
+}
+
 export interface FetchEpubParams {
   title?: string;
   author?: string;
@@ -1052,6 +1106,9 @@ export interface ReaderSettings {
   hardcover_configured: boolean;
   t3_configured: boolean;
   kindle_configured: boolean;
+  borrowbox_configured?: boolean;
+  borrowbox_account_configured?: boolean;
+  acsm_authorized?: boolean;
   clippings_count: number;
   admin_name: string;
   reader_name: string;
@@ -1061,6 +1118,12 @@ export interface ReaderSettings {
   show_random_clipping: boolean;
   kindle_email: string;
   amazon_domain: string;
+  borrowbox_url?: string;
+  borrowbox_username?: string;
+  borrowbox_pin?: string;
+  borrowbox_pin_set?: boolean;
+  indyreads_enabled?: boolean;
+  indyreads_url?: string;
   smtp_from_email?: string;
   current_user?: UserSummary;
   share_favorites_with_friends?: boolean;
@@ -1134,6 +1197,11 @@ export interface AdminSettings extends ReaderSettings {
 export type SettingsUpdate = components["schemas"]["AppSettingsUpdate"] & {
   share_favorites_with_friends?: boolean | null;
   share_name_on_favorites?: boolean | null;
+  borrowbox_url?: string | null;
+  borrowbox_username?: string | null;
+  borrowbox_pin?: string | null;
+  indyreads_enabled?: boolean | null;
+  indyreads_url?: string | null;
 };
 
 export interface AdminStatus {
@@ -2056,4 +2124,78 @@ export interface BuddyReadNoteCreateInput {
   progress_pct?: number;
   chapter_label?: string;
   quote?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Adobe / ByteBooks ACSM Fulfillment (acsm-calibre-plugin)             */
+/* ------------------------------------------------------------------ */
+
+export interface AcsmStatus {
+  authorized: boolean;
+  account_type: string;
+  username: string;
+  account_uuid: string;
+  is_anonymous: boolean;
+  has_bytebooks_cert: boolean;
+  has_adobe_cert: boolean;
+  client_version: string;
+  active_loan_count: number;
+  detail: string;
+}
+
+export interface AcsmAuthorizeInput {
+  mode: "account" | "anonymous";
+  email?: string;
+  password?: string;
+  auth_method?: string;
+  replace?: boolean;
+}
+
+export interface AcsmLinkAccountInput {
+  email: string;
+  password: string;
+}
+
+export interface AcsmFulfillResult {
+  ok: boolean;
+  title: string;
+  author: string;
+  format: "epub" | "pdf";
+  filename: string;
+  size_bytes: number;
+  has_drm: boolean;
+  returnable: boolean;
+  loan_id: string;
+  valid_until: string;
+  download_id: string;
+  download_url: string;
+  saved_to_library: boolean;
+  library_status: string;
+  book_id: number | null;
+  message: string;
+}
+
+export interface AcsmLoan {
+  loan_id: string;
+  book_name: string;
+  valid_until: string;
+  remaining_label: string;
+  is_expired: boolean;
+  is_mine: boolean;
+  use_bytebooks: boolean;
+  fulfilled_at: string;
+  download_id: string;
+  download_url: string;
+  filename: string;
+  format: string;
+}
+
+export interface AcsmLoansResponse {
+  loans: AcsmLoan[];
+}
+
+export interface AcsmLoanActionResult {
+  ok: boolean;
+  loan_id: string;
+  message: string;
 }

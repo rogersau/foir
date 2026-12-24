@@ -30,6 +30,7 @@ import { swipeMatchRecommendationId } from "../state/swipe";
 import BookCover from "./BookCover";
 import EpubGrabPanel from "./EpubGrabPanel";
 import FormattedBlurb from "./FormattedBlurb";
+import SourceLinkButton from "./SourceLinkButton";
 
 export type RecBookCardVariant = "discover" | "swipe";
 export type RecBookCardShelf =
@@ -260,15 +261,10 @@ export function RecBookCard({
   ) : linkSources.length > 0 ? (
     <div class="source-actions">
       {linkSources.map((source) => (
-        <a
+        <SourceLinkButton
           key={`${source.source_id}:${source.file_id}:${source.url}`}
-          class="btn btn-secondary btn-sm"
-          href={source.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {source.label} ↗
-        </a>
+          source={source}
+        />
       ))}
     </div>
   ) : null;

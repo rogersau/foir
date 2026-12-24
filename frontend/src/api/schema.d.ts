@@ -38,6 +38,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/acsm/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Acsm Deauthorize Endpoint
+         * @description Remove the reader's local ACSM activation files.
+         */
+        delete: operations["acsm_deauthorize_endpoint_api_acsm_authorization_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acsm Authorize Endpoint
+         * @description Authorize FOIR with a ByteBooks / Adobe ID or create an anonymous activation.
+         */
+        post: operations["acsm_authorize_endpoint_api_acsm_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/downloads/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acsm Download Fulfilled Endpoint
+         * @description Download a fulfilled EPUB or PDF file produced from an .acsm ticket.
+         */
+        get: operations["acsm_download_fulfilled_endpoint_api_acsm_downloads__file_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/export-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acsm Export Backup Endpoint
+         * @description Download a Calibre-compatible ZIP backup of the reader's ACSM activation.
+         */
+        get: operations["acsm_export_backup_endpoint_api_acsm_export_backup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/export-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acsm Export Key Endpoint
+         * @description Download the reader's Adobe / ByteBooks account encryption key (.der).
+         */
+        get: operations["acsm_export_key_endpoint_api_acsm_export_key_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/fulfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acsm Fulfill Endpoint
+         * @description Fulfill an uploaded .acsm ticket into an EPUB or PDF.
+         */
+        post: operations["acsm_fulfill_endpoint_api_acsm_fulfill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/import-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acsm Import Backup Endpoint
+         * @description Import an activation backup ZIP exported from Calibre's ACSM plugin or FOIR.
+         */
+        post: operations["acsm_import_backup_endpoint_api_acsm_import_backup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/link-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acsm Link Account Endpoint
+         * @description Convert the reader's current anonymous authorization to a ByteBooks / Adobe ID.
+         */
+        post: operations["acsm_link_account_endpoint_api_acsm_link_account_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acsm List Loans Endpoint
+         * @description List tracked returnable ADEPT loans fulfilled in FOIR.
+         */
+        get: operations["acsm_list_loans_endpoint_api_acsm_loans_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Acsm Dismiss Loan Endpoint
+         * @description Remove a tracked ADEPT loan record from FOIR without returning it.
+         */
+        delete: operations["acsm_dismiss_loan_endpoint_api_acsm_loans_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/loans/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acsm Return Loan Endpoint
+         * @description Return a tracked returnable ADEPT loan early to the library.
+         */
+        post: operations["acsm_return_loan_endpoint_api_acsm_loans_return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acsm/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acsm Status Endpoint
+         * @description Return ACSM / ADEPT authorization status for the current reader.
+         */
+        get: operations["acsm_status_endpoint_api_acsm_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/change-requests": {
         parameters: {
             query?: never;
@@ -1011,6 +1235,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/borrowbox/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Borrowbox Credentials
+         * @description Remove saved BorrowBox card number & PIN for the current reader.
+         */
+        delete: operations["clear_borrowbox_credentials_api_borrowbox_credentials_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Borrowbox Loans
+         * @description Return active BorrowBox loans and loan credits for the current reader.
+         */
+        get: operations["list_borrowbox_loans_api_borrowbox_loans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/loans/{loan_id}/acsm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Borrowbox Acsm Endpoint
+         * @description Download the unmodified Adobe .acsm license ticket for an active BorrowBox eBook loan.
+         */
+        get: operations["download_borrowbox_acsm_endpoint_api_borrowbox_loans__loan_id__acsm_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/loans/{loan_id}/fulfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fulfill Borrowbox Loan Endpoint
+         * @description Fetch a BorrowBox loan's .acsm ticket and fulfill it via acsm-calibre-plugin.
+         */
+        post: operations["fulfill_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__fulfill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/loans/{loan_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew Borrowbox Loan Endpoint
+         * @description Renew an active BorrowBox loan.
+         */
+        post: operations["renew_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__renew_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/loans/{loan_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Borrowbox Loan Endpoint
+         * @description Return an active BorrowBox loan early.
+         */
+        post: operations["return_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/products/{product_id}/borrow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Borrow Borrowbox Product Endpoint
+         * @description Borrow an available BorrowBox title directly on the reader's library card.
+         */
+        post: operations["borrow_borrowbox_product_endpoint_api_borrowbox_products__product_id__borrow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/products/{product_id}/reserve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reserve Borrowbox Product Endpoint
+         * @description Reserve an on-loan BorrowBox title directly on the reader's library card.
+         */
+        post: operations["reserve_borrowbox_product_endpoint_api_borrowbox_products__product_id__reserve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/borrowbox/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Borrowbox Status
+         * @description Check BorrowBox configuration and optionally verify library portal / card sign-in.
+         */
+        get: operations["borrowbox_status_api_borrowbox_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/buddy-reads": {
         parameters: {
             query?: never;
@@ -1365,6 +1769,26 @@ export interface paths {
         put?: never;
         /** Upload Amazon */
         post: operations["upload_amazon_api_import_amazon_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/borrowbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Borrowbox Loans
+         * @description Import active loans and/or borrowing history from the reader's BorrowBox account.
+         */
+        post: operations["import_borrowbox_loans_api_import_borrowbox_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2389,6 +2813,261 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcsmAuthorizeRequest */
+        AcsmAuthorizeRequest: {
+            /**
+             * Auth Method
+             * @default AdobeID
+             */
+            auth_method: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Mode
+             * @default account
+             * @enum {string}
+             */
+            mode: "account" | "anonymous";
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /**
+             * Replace
+             * @default false
+             */
+            replace: boolean;
+        };
+        /** AcsmFulfillOut */
+        AcsmFulfillOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Book Id */
+            book_id?: number | null;
+            /**
+             * Download Id
+             * @default
+             */
+            download_id: string;
+            /**
+             * Download Url
+             * @default
+             */
+            download_url: string;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /**
+             * Format
+             * @default epub
+             * @enum {string}
+             */
+            format: "epub" | "pdf";
+            /**
+             * Has Drm
+             * @default false
+             */
+            has_drm: boolean;
+            /**
+             * Library Status
+             * @default
+             */
+            library_status: string;
+            /**
+             * Loan Id
+             * @default
+             */
+            loan_id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /**
+             * Returnable
+             * @default false
+             */
+            returnable: boolean;
+            /**
+             * Saved To Library
+             * @default false
+             */
+            saved_to_library: boolean;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Valid Until
+             * @default
+             */
+            valid_until: string;
+        };
+        /** AcsmLinkAccountRequest */
+        AcsmLinkAccountRequest: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /** AcsmLoanActionOut */
+        AcsmLoanActionOut: {
+            /**
+             * Loan Id
+             * @default
+             */
+            loan_id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+        };
+        /** AcsmLoanActionRequest */
+        AcsmLoanActionRequest: {
+            /** Loan Id */
+            loan_id: string;
+        };
+        /** AcsmLoanOut */
+        AcsmLoanOut: {
+            /** Book Name */
+            book_name: string;
+            /**
+             * Download Id
+             * @default
+             */
+            download_id: string;
+            /**
+             * Download Url
+             * @default
+             */
+            download_url: string;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /**
+             * Format
+             * @default epub
+             */
+            format: string;
+            /**
+             * Fulfilled At
+             * @default
+             */
+            fulfilled_at: string;
+            /**
+             * Is Expired
+             * @default false
+             */
+            is_expired: boolean;
+            /**
+             * Is Mine
+             * @default true
+             */
+            is_mine: boolean;
+            /** Loan Id */
+            loan_id: string;
+            /**
+             * Remaining Label
+             * @default
+             */
+            remaining_label: string;
+            /**
+             * Use Bytebooks
+             * @default true
+             */
+            use_bytebooks: boolean;
+            /**
+             * Valid Until
+             * @default
+             */
+            valid_until: string;
+        };
+        /** AcsmLoansResponse */
+        AcsmLoansResponse: {
+            /** Loans */
+            loans?: components["schemas"]["AcsmLoanOut"][];
+        };
+        /** AcsmStatusOut */
+        AcsmStatusOut: {
+            /**
+             * Account Type
+             * @default
+             */
+            account_type: string;
+            /**
+             * Account Uuid
+             * @default
+             */
+            account_uuid: string;
+            /**
+             * Active Loan Count
+             * @default 0
+             */
+            active_loan_count: number;
+            /**
+             * Authorized
+             * @default false
+             */
+            authorized: boolean;
+            /**
+             * Client Version
+             * @default
+             */
+            client_version: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Has Adobe Cert
+             * @default false
+             */
+            has_adobe_cert: boolean;
+            /**
+             * Has Bytebooks Cert
+             * @default false
+             */
+            has_bytebooks_cert: boolean;
+            /**
+             * Is Anonymous
+             * @default false
+             */
+            is_anonymous: boolean;
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+        };
         /** ActiveNonEnglishEpubOut */
         ActiveNonEnglishEpubOut: {
             /**
@@ -3001,6 +3680,12 @@ export interface components {
             anthropic_api_key?: string | null;
             /** Anthropic Model */
             anthropic_model?: string | null;
+            /** Borrowbox Pin */
+            borrowbox_pin?: string | null;
+            /** Borrowbox Url */
+            borrowbox_url?: string | null;
+            /** Borrowbox Username */
+            borrowbox_username?: string | null;
             /** Christmas Greeting Enabled */
             christmas_greeting_enabled?: boolean | null;
             /** Epub Formatting Check */
@@ -3017,6 +3702,10 @@ export interface components {
             gift_note_from?: string | null;
             /** Hardcover Api Key */
             hardcover_api_key?: string | null;
+            /** Indyreads Enabled */
+            indyreads_enabled?: boolean | null;
+            /** Indyreads Url */
+            indyreads_url?: string | null;
             /** Kindle Email */
             kindle_email?: string | null;
             /** Libgen Enabled */
@@ -3107,6 +3796,42 @@ export interface components {
             zlib_cli_language?: string | null;
             /** Zlib Cli Path */
             zlib_cli_path?: string | null;
+        };
+        /** Body_acsm_fulfill_endpoint_api_acsm_fulfill_post */
+        Body_acsm_fulfill_endpoint_api_acsm_fulfill_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /**
+             * Notify Server
+             * @default true
+             */
+            notify_server: boolean;
+            /**
+             * Save To Library
+             * @default true
+             */
+            save_to_library: boolean;
+            /**
+             * Shelf
+             * @default to-read
+             */
+            shelf: string;
+        };
+        /** Body_acsm_import_backup_endpoint_api_acsm_import_backup_post */
+        Body_acsm_import_backup_endpoint_api_acsm_import_backup_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /**
+             * Replace
+             * @default false
+             */
+            replace: boolean;
         };
         /** Body_import_uploaded_epubs_api_import_epubs_post */
         Body_import_uploaded_epubs_api_import_epubs_post: {
@@ -3554,6 +4279,199 @@ export interface components {
             tropes?: string[] | null;
             /** Would Reread */
             would_reread?: boolean | null;
+        };
+        /** BorrowBoxLoanActionOut */
+        BorrowBoxLoanActionOut: {
+            /**
+             * Action
+             * @default
+             */
+            action: string;
+            /**
+             * Due Date
+             * @default
+             */
+            due_date: string;
+            /**
+             * Due Label
+             * @default
+             */
+            due_label: string;
+            /** End Ms */
+            end_ms?: number | null;
+            /**
+             * Loan Id
+             * @default
+             */
+            loan_id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /**
+             * Product Id
+             * @default
+             */
+            product_id: string;
+            /**
+             * Product Url
+             * @default
+             */
+            product_url: string;
+            /** Renewals Left */
+            renewals_left?: number | null;
+        };
+        /** BorrowBoxLoanOut */
+        BorrowBoxLoanOut: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Cover Url
+             * @default
+             */
+            cover_url: string;
+            /** Days Left */
+            days_left?: number | null;
+            /**
+             * Due Date
+             * @default
+             */
+            due_date: string;
+            /**
+             * Due Label
+             * @default
+             */
+            due_label: string;
+            /** End Ms */
+            end_ms?: number | null;
+            /**
+             * Format
+             * @default
+             */
+            format: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn: string;
+            /**
+             * Loan Id
+             * @default
+             */
+            loan_id: string;
+            /**
+             * Media Kind
+             * @default ebook
+             */
+            media_kind: string;
+            /**
+             * Product Id
+             * @default
+             */
+            product_id: string;
+            /**
+             * Product Url
+             * @default
+             */
+            product_url: string;
+            /** Renewals Left */
+            renewals_left?: number | null;
+            /**
+             * Series Name
+             * @default
+             */
+            series_name: string;
+            /** Series Position */
+            series_position?: number | null;
+            /**
+             * Start Date
+             * @default
+             */
+            start_date: string;
+            /** Start Ms */
+            start_ms?: number | null;
+            /** Title */
+            title: string;
+        };
+        /** BorrowBoxLoansResponse */
+        BorrowBoxLoansResponse: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Credits */
+            credits?: {
+                [key: string]: unknown;
+            };
+            /** History Totals */
+            history_totals?: {
+                [key: string]: number;
+            };
+            /**
+             * Library Name
+             * @default
+             */
+            library_name: string;
+            /** Loans */
+            loans?: components["schemas"]["BorrowBoxLoanOut"][];
+        };
+        /** BorrowBoxRenewRequest */
+        BorrowBoxRenewRequest: {
+            /** End Ms */
+            end_ms: number;
+        };
+        /** BorrowBoxStatusOut */
+        BorrowBoxStatusOut: {
+            /**
+             * Account Configured
+             * @default false
+             */
+            account_configured: boolean;
+            /** Active Loan Count */
+            active_loan_count?: number | null;
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /** Credits */
+            credits?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Library Name
+             * @default
+             */
+            library_name: string;
+            /** Loan Periods */
+            loan_periods?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Logged In
+             * @default false
+             */
+            logged_in: boolean;
         };
         /** BrokenCoverItemOut */
         BrokenCoverItemOut: {
@@ -6407,6 +7325,344 @@ export interface operations {
             };
         };
     };
+    acsm_deauthorize_endpoint_api_acsm_authorization_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmStatusOut"];
+                };
+            };
+        };
+    };
+    acsm_authorize_endpoint_api_acsm_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcsmAuthorizeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_download_fulfilled_endpoint_api_acsm_downloads__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_export_backup_endpoint_api_acsm_export_backup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    acsm_export_key_endpoint_api_acsm_export_key_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    acsm_fulfill_endpoint_api_acsm_fulfill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_acsm_fulfill_endpoint_api_acsm_fulfill_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmFulfillOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_import_backup_endpoint_api_acsm_import_backup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_acsm_import_backup_endpoint_api_acsm_import_backup_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_link_account_endpoint_api_acsm_link_account_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcsmLinkAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_list_loans_endpoint_api_acsm_loans_get: {
+        parameters: {
+            query?: {
+                include_expired?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmLoansResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_dismiss_loan_endpoint_api_acsm_loans_delete: {
+        parameters: {
+            query: {
+                loan_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_return_loan_endpoint_api_acsm_loans_return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcsmLoanActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acsm_status_endpoint_api_acsm_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmStatusOut"];
+                };
+            };
+        };
+    };
     admin_list_change_requests_api_admin_change_requests_get: {
         parameters: {
             query?: {
@@ -8392,6 +9648,273 @@ export interface operations {
             };
         };
     };
+    clear_borrowbox_credentials_api_borrowbox_credentials_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    list_borrowbox_loans_api_borrowbox_loans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxLoansResponse"];
+                };
+            };
+        };
+    };
+    download_borrowbox_acsm_endpoint_api_borrowbox_loans__loan_id__acsm_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fulfill_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__fulfill_post: {
+        parameters: {
+            query?: {
+                save_to_library?: boolean;
+                shelf?: string;
+            };
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcsmFulfillOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    renew_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__renew_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorrowBoxRenewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_borrowbox_loan_endpoint_api_borrowbox_loans__loan_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    borrow_borrowbox_product_endpoint_api_borrowbox_products__product_id__borrow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reserve_borrowbox_product_endpoint_api_borrowbox_products__product_id__reserve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxLoanActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    borrowbox_status_api_borrowbox_status_get: {
+        parameters: {
+            query?: {
+                test?: boolean;
+                url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowBoxStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_buddy_reads_api_buddy_reads_get: {
         parameters: {
             query?: {
@@ -9076,6 +10599,40 @@ export interface operations {
                 "multipart/form-data": components["schemas"]["Body_upload_amazon_api_import_amazon_post"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_borrowbox_loans_api_import_borrowbox_post: {
+        parameters: {
+            query?: {
+                active_shelf?: "read" | "to-read" | "currently-reading" | "dnf" | "dismissed";
+                history_shelf?: "read" | "to-read" | "currently-reading" | "dnf" | "dismissed";
+                include_active?: boolean;
+                include_history?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -10337,6 +11894,7 @@ export interface operations {
                 author?: string;
                 isbn?: string;
                 code?: string;
+                sources?: string;
             };
             header?: never;
             path?: never;

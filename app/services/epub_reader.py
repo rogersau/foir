@@ -30,6 +30,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from app.db import Database
+from app.services.epub_validation import has_adobe_drm
 
 _CONTAINER_NS = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 
@@ -406,6 +407,12 @@ def parse_epub_for_reader(
     """Parse an EPUB into sanitized chapters, TOC, word counts, and reading estimates."""
     if not data or not zipfile.is_zipfile(io.BytesIO(data)):
         raise ValueError("File is not a valid EPUB archive.")
+    if has_adobe_drm(data):
+        raise ValueError(
+            "This EPUB is protected by Adobe DRM and cannot be opened in the built-in "
+            "browser reader. Download the file to read it on an e-reader or app "
+            "authorized with your ByteBooks / Adobe ID."
+        )
 
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         names = zf.namelist()

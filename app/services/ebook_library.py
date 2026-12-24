@@ -9,7 +9,7 @@ from typing import Any
 
 from app.config import settings
 from app.db import Database
-from app.services.epub_validation import validate_epub
+from app.services.epub_validation import has_adobe_drm, validate_epub
 from app.services.metadata import clean_blurb
 
 
@@ -200,6 +200,8 @@ def sync_shared_epubs(central_db: Database) -> int:
             if not path or not path.is_file():
                 continue
             try:
+                if has_adobe_drm(path.read_bytes()):
+                    continue
                 size_bytes = path.stat().st_size
             except OSError:
                 size_bytes = None
@@ -225,6 +227,11 @@ def sync_shared_epubs(central_db: Database) -> int:
             if not rel_path:
                 continue
             if central_db.find_shared_epub(rel_path=rel_path):
+                continue
+            try:
+                if has_adobe_drm(path.read_bytes()):
+                    continue
+            except OSError:
                 continue
             meta = _read_shared_epub_metadata(path)
             title = str(meta.get("title") or "").strip()
@@ -356,6 +363,8 @@ def save_epub_to_library(
     if not epub_bytes:
         raise ValueError("EPUB file is empty.")
 
+    drm_protected = has_adobe_drm(epub_bytes)
+
     if not (book.get("description") or "").strip():
         try:
             extracted_desc = clean_blurb(validate_epub(epub_bytes, strict=False).description)
@@ -379,30 +388,31 @@ def save_epub_to_library(
         # the old file in place.
         if existing_path.read_bytes() == epub_bytes:
             db.set_book_epub(book["id"], existing_rel)
-            register_shared_epub(
-                db,
-                existing_rel,
-                book=book,
-                title=title,
-                author=author,
-                size_bytes=len(epub_bytes),
-            )
-            if not db.get_book_word_stats(book["id"]):
-                from app.services.epub_words import (
-                    generate_initial_word_stats_sync,
-                    schedule_book_word_analysis,
+            if not drm_protected:
+                register_shared_epub(
+                    db,
+                    existing_rel,
+                    book=book,
+                    title=title,
+                    author=author,
+                    size_bytes=len(epub_bytes),
                 )
+                if not db.get_book_word_stats(book["id"]):
+                    from app.services.epub_words import (
+                        generate_initial_word_stats_sync,
+                        schedule_book_word_analysis,
+                    )
 
-                generate_initial_word_stats_sync(db, book["id"], epub_bytes)
-                schedule_book_word_analysis(db, book["id"])
-            if quality_report is not None:
-                db.set_book_epub_quality(book["id"], quality_report)
-            elif not db.get_book_epub_quality(book["id"]):
-                from app.services.epub_quality import analyze_epub_formatting
+                    generate_initial_word_stats_sync(db, book["id"], epub_bytes)
+                    schedule_book_word_analysis(db, book["id"])
+                if quality_report is not None:
+                    db.set_book_epub_quality(book["id"], quality_report)
+                elif not db.get_book_epub_quality(book["id"]):
+                    from app.services.epub_quality import analyze_epub_formatting
 
-                db.set_book_epub_quality(
-                    book["id"], analyze_epub_formatting(epub_bytes).to_dict()
-                )
+                    db.set_book_epub_quality(
+                        book["id"], analyze_epub_formatting(epub_bytes).to_dict()
+                    )
             return {
                 "book_id": book["id"],
                 "rel_path": existing_rel,
@@ -410,15 +420,20 @@ def save_epub_to_library(
                 "size_bytes": len(epub_bytes),
                 "replaced": False,
                 "unchanged": True,
+                "has_drm": drm_protected,
             }
         target = existing_path
         rel_path = existing_rel
         replaced = True
     else:
-        shared = db.central_db.find_shared_epub(
-            title=title,
-            author=author,
-            isbn=str(book.get("isbn") or ""),
+        shared = (
+            None
+            if drm_protected
+            else db.central_db.find_shared_epub(
+                title=title,
+                author=author,
+                isbn=str(book.get("isbn") or ""),
+            )
         )
         shared_rel = str((shared or {}).get("rel_path") or "").strip()
         shared_path = saved_epub_path(shared_rel) if shared_rel else None
@@ -455,30 +470,32 @@ def save_epub_to_library(
                 temp_path.unlink(missing_ok=True)
 
     db.set_book_epub(book["id"], rel_path)
-    register_shared_epub(
-        db,
-        rel_path,
-        book=book,
-        title=title,
-        author=author,
-        size_bytes=len(epub_bytes),
-    )
-    db.reconcile_watchlist_with_library()
-    from app.services.epub_words import (
-        generate_initial_word_stats_sync,
-        schedule_book_word_analysis,
-    )
-
-    generate_initial_word_stats_sync(db, book["id"], epub_bytes)
-    schedule_book_word_analysis(db, book["id"])
-    if quality_report is not None:
-        db.set_book_epub_quality(book["id"], quality_report)
-    else:
-        from app.services.epub_quality import analyze_epub_formatting
-
-        db.set_book_epub_quality(
-            book["id"], analyze_epub_formatting(epub_bytes).to_dict()
+    if not drm_protected:
+        register_shared_epub(
+            db,
+            rel_path,
+            book=book,
+            title=title,
+            author=author,
+            size_bytes=len(epub_bytes),
         )
+    db.reconcile_watchlist_with_library()
+    if not drm_protected:
+        from app.services.epub_words import (
+            generate_initial_word_stats_sync,
+            schedule_book_word_analysis,
+        )
+
+        generate_initial_word_stats_sync(db, book["id"], epub_bytes)
+        schedule_book_word_analysis(db, book["id"])
+        if quality_report is not None:
+            db.set_book_epub_quality(book["id"], quality_report)
+        else:
+            from app.services.epub_quality import analyze_epub_formatting
+
+            db.set_book_epub_quality(
+                book["id"], analyze_epub_formatting(epub_bytes).to_dict()
+            )
     return {
         "book_id": book["id"],
         "rel_path": rel_path,
@@ -486,6 +503,7 @@ def save_epub_to_library(
         "size_bytes": len(epub_bytes),
         "replaced": replaced,
         "unchanged": False,
+        "has_drm": drm_protected,
     }
 
 

@@ -5304,6 +5304,11 @@ USER_SCOPED_SETTING_KEYS = frozenset(
         "share_name_on_favorites",
         "kindle_email",
         "amazon_domain",
+        "borrowbox_url",
+        "borrowbox_username",
+        "borrowbox_pin",
+        "indyreads_enabled",
+        "indyreads_url",
     }
 )
 
@@ -5313,6 +5318,7 @@ _USER_BOOL_SETTING_KEYS = frozenset(
         "show_random_clipping",
         "share_favorites_with_friends",
         "share_name_on_favorites",
+        "indyreads_enabled",
     }
 )
 
@@ -5341,7 +5347,14 @@ def get_effective_setting(db: Database, key: str) -> Any:
         if key == "reader_name":
             user = db.central_db.get_user(db.user_id)
             return (user or {}).get("display_name") or ""
-        if key in ("gift_note", "gift_note_from", "kindle_email"):
+        if key in (
+            "gift_note",
+            "gift_note_from",
+            "kindle_email",
+            "borrowbox_url",
+            "borrowbox_username",
+            "borrowbox_pin",
+        ):
             return ""
         if key in (
             "christmas_greeting_enabled",
@@ -5349,10 +5362,12 @@ def get_effective_setting(db: Database, key: str) -> Any:
             "share_favorites_with_friends",
         ):
             return True
-        if key in ("share_name_on_favorites",):
+        if key in ("share_name_on_favorites", "indyreads_enabled"):
             return False
         if key == "amazon_domain":
             return "amazon.com"
+        if key == "indyreads_url":
+            return "https://indyreads.libraries.nsw.gov.au"
         return ""
 
     overrides = db.central_db.get_settings_overrides()

@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from app.db import Database, get_effective_setting
+from app.services.epub_validation import has_adobe_drm
 
 NIGHTMAIL_DEFAULT_BASE_URL = "https://nightmail.dev"
 NIGHTMAIL_USER_AGENT = "FOIR/1.0 (+https://foir.maybalco.com)"
@@ -192,6 +193,11 @@ async def send_epub_to_kindle(
         )
     if not epub_bytes:
         raise ValueError("EPUB file is empty.")
+    if has_adobe_drm(epub_bytes):
+        raise ValueError(
+            "This EPUB is protected by Adobe DRM. Amazon Send-to-Kindle only accepts "
+            "DRM-free EPUB files."
+        )
 
     safe_name = filename if filename.lower().endswith(".epub") else _sanitize_filename(title, author)
     subject = f"FOIR: {title or safe_name}"

@@ -20,6 +20,7 @@ import apiClient, { ApiError } from "../api/client";
 import type { FetchEpubParams, SourceOption } from "../api/types";
 import { filenameFromContentDisposition } from "../lib/format";
 import { showToast } from "../state/app";
+import SourceLinkButton from "./SourceLinkButton";
 
 export interface EpubGrabBook {
   title: string;
@@ -193,7 +194,7 @@ async function fetchGrabbedEpub(
       decodeHeader(response, "x-foir-source-name") ||
       response.headers.get("x-foir-source") ||
       "",
-    epubTitle: response.headers.get("x-foir-epub-title") || "",
+    epubTitle: decodeHeader(response, "x-foir-epub-title"),
     epubCreator: decodeHeader(response, "x-foir-epub-creator"),
     details: decodeHeader(response, "x-foir-option-details"),
     saved: response.headers.get("x-foir-saved") === "1",
@@ -536,15 +537,10 @@ export function EpubGrabPanel({
           </button>
         ) : null}
         {sources.map((source) => (
-          <a
+          <SourceLinkButton
             key={`${source.source_id}:${source.file_id}:${source.url}`}
-            class="btn btn-secondary btn-sm"
-            href={source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {source.label} ↗
-          </a>
+            source={source}
+          />
         ))}
       </div>
 

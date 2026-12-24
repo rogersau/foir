@@ -59,6 +59,11 @@ class Settings(BaseSettings):
 
     # Book sources
     amazon_domain: str = "amazon.com"
+    borrowbox_url: str = ""  # e.g. https://bluemountains.borrowbox.com
+    borrowbox_username: str = ""  # optional library card barcode for loan sync
+    borrowbox_pin: str = ""  # optional library PIN/password (masked)
+    indyreads_enabled: bool = False  # NSW public libraries indyreads search link
+    indyreads_url: str = "https://indyreads.libraries.nsw.gov.au"
     epub_language: str = "english"  # default download language ("english"; set "any" to allow all)
     epub_formatting_check: str = "prefer_clean"  # prefer_clean | strict | off
     opds_url: str = ""

@@ -26,6 +26,54 @@ _CONTAINER_NS = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 _OPF_NS = "{http://www.idpf.org/2007/opf}"
 _DC_NS = "{http://purl.org/dc/elements/1.1/}"
 
+# EPUB font-obfuscation algorithms are NOT content DRM.
+_FONT_OBFUSCATION_ALGORITHMS = frozenset(
+    {
+        "http://www.idpf.org/2008/embedding",
+        "http://ns.adobe.com/pdf/enc#RC",
+    }
+)
+
+
+def _zip_has_drm(zf: zipfile.ZipFile, names: list[str]) -> bool:
+    """Return True if an open EPUB archive encrypts content beyond font obfuscation."""
+    enc_entry = _resolve_zip_entry(names, "META-INF/encryption.xml", strict=False)
+    if enc_entry is None:
+        return False
+    try:
+        raw = zf.read(enc_entry)
+    except Exception:
+        return False
+    if not raw.strip():
+        return False
+    try:
+        root = ET.fromstring(raw)
+    except Exception:
+        return b"aes128-cbc" in raw.lower() or b"http://ns.adobe.com/adept" in raw.lower()
+
+    for elem in root.iter():
+        if elem.tag.rsplit("}", 1)[-1] != "EncryptedData":
+            continue
+        alg = ""
+        for child in elem:
+            if child.tag.rsplit("}", 1)[-1] == "EncryptionMethod":
+                alg = (child.attrib.get("Algorithm") or "").strip()
+                break
+        if alg not in _FONT_OBFUSCATION_ALGORITHMS:
+            return True
+    return False
+
+
+def has_adobe_drm(data: bytes) -> bool:
+    """Return True if raw EPUB bytes contain Adobe ADEPT (or other non-font) content DRM."""
+    if not data or not zipfile.is_zipfile(io.BytesIO(data)):
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            return _zip_has_drm(zf, zf.namelist())
+    except Exception:
+        return False
+
 
 @dataclass(frozen=True)
 class EpubValidation:
@@ -41,6 +89,7 @@ class EpubValidation:
     opf_path: str = ""
     entry_count: int = 0
     size_bytes: int = 0
+    has_drm: bool = False
 
 
 def _texts(root: ET.Element, local: str) -> list[str]:
@@ -222,6 +271,8 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
                 if not creator:
                     warnings.append("OPF metadata has no dc:creator.")
 
+        has_drm = _zip_has_drm(zf, names)
+
     return EpubValidation(
         valid=not errors,
         errors=errors,
@@ -235,4 +286,5 @@ def validate_epub(data: bytes, *, strict: bool = True) -> EpubValidation:
         opf_path=opf_path,
         entry_count=entry_count,
         size_bytes=size,
+        has_drm=has_drm,
     )

@@ -30,6 +30,7 @@ import type {
   DnfType,
   EpubQualityReport,
   Shelf,
+  SourceOption,
   WordStatEntry,
   WordStatsResponse,
 } from "../../api/types";
@@ -37,10 +38,12 @@ import { SPICE_SHORT_LABELS, TEARS_SHORT_LABELS } from "../../lib/constants";
 import { clothThemeFor } from "../../lib/format";
 import { cachedCoverUrl, cleanAuthorDisplay } from "../BookCover";
 import FormattedBlurb from "../FormattedBlurb";
+import SourceLinkButton from "../SourceLinkButton";
 import {
   bookDetailJustFinished,
   bookDetailState,
   closeBookDetail,
+  readerSettings,
   refreshHeaderStats,
   showToast,
 } from "../../state/app";
@@ -292,6 +295,8 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
   const [qualityRepairNote, setQualityRepairNote] = useState<string>("");
   const [qualityError, setQualityError] = useState<string>("");
   const [clippings, setClippings] = useState<Clipping[]>([]);
+  const [librarySources, setLibrarySources] = useState<SourceOption[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState<boolean>(false);
   const [coverFailed, setCoverFailed] = useState<boolean>(false);
   const [coverLoaded, setCoverLoaded] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -441,6 +446,43 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
     }, 60);
     return () => window.clearTimeout(timer);
   }, [scrollTo, book.has_epub, epubQuality]);
+
+  const hasBorrowBoxConfigured = Boolean(readerSettings.value?.borrowbox_configured);
+  const hasIndyreadsEnabled = Boolean(readerSettings.value?.indyreads_enabled);
+  const borrowBoxBaseUrl = (readerSettings.value?.borrowbox_url || "").trim().replace(/\/+$/, "");
+  const showLocalLibraryStrip = hasBorrowBoxConfigured || hasIndyreadsEnabled;
+
+  /* ----- Local library (BorrowBox / indyreads) live lookup ---------- */
+  useEffect(() => {
+    if (!showLocalLibraryStrip || !book.title) {
+      setLibrarySources([]);
+      setLibraryLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLibraryLoading(true);
+    setLibrarySources([]);
+    apiClient.sources
+      .lookup({
+        title: book.title || "",
+        author: book.author || "",
+        isbn: book.isbn || "",
+        sources: "borrowbox,indyreads",
+      })
+      .then((opts) => {
+        if (cancelled || !aliveRef.current) return;
+        setLibrarySources(Array.isArray(opts) ? opts : []);
+      })
+      .catch(() => {
+        if (!cancelled && aliveRef.current) setLibrarySources([]);
+      })
+      .finally(() => {
+        if (!cancelled && aliveRef.current) setLibraryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, book.title, book.author, book.isbn, showLocalLibraryStrip]);
 
   /* ----- Kindle highlights for this book ---------------------------- */
   useEffect(() => {
@@ -1624,6 +1666,49 @@ function BookDetailDialog({ book, justFinished, scrollTo }: BookDetailDialogProp
               ))}
             </div>
           </div>
+
+          {/* Local Library (BorrowBox & indyreads) */}
+          {showLocalLibraryStrip ? (
+            <div class="bd-library-wrap" id="bd-local-library-wrap">
+              <div class="bd-library-head">
+                <span class="oc-scale-name">Local Library</span>
+              </div>
+              {libraryLoading ? (
+                <p class="bd-library-note">Checking local library availability…</p>
+              ) : (
+                <>
+                  <div class="source-actions">
+                    {librarySources.map((source) => (
+                      <SourceLinkButton
+                        key={`${source.source_id}:${source.file_id}:${source.url}`}
+                        source={source}
+                      />
+                    ))}
+                    {hasBorrowBoxConfigured &&
+                    !librarySources.some((s) => s.source_id === "borrowbox") &&
+                    borrowBoxBaseUrl ? (
+                      <a
+                        class="btn btn-secondary btn-sm source-link-library"
+                        href={`${borrowBoxBaseUrl}/search?q=${encodeURIComponent(
+                          `${book.title || ""} ${book.author || ""}`.trim(),
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Search BorrowBox ↗
+                      </a>
+                    ) : null}
+                  </div>
+                  {hasBorrowBoxConfigured &&
+                  !librarySources.some((s) => s.source_id === "borrowbox") ? (
+                    <p class="bd-library-note">
+                      Not matched in your BorrowBox catalog — you can still search manually above.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
 
           {/* Local EPUB utilities + destructive action */}
           <div class="row-between oc-utility-row">

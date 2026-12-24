@@ -11,7 +11,9 @@ from app.db import Database
 from app.models import SourceOption
 from app.sources.amazon_kindle import AmazonKindleSource
 from app.sources.base import BookQuery, BookSource
+from app.sources.borrowbox import BorrowBoxSource
 from app.sources.gutendex import GutendexSource
+from app.sources.indyreads import IndyreadsSource
 from app.sources.libby import LibbySource
 from app.sources.libgen import LibgenSource
 from app.sources.local_folder import LocalFolderSource
@@ -28,6 +30,8 @@ _SOURCES: list[BookSource] = [
     OPDSSource(),
     GutendexSource(),
     WebSearchSource(),
+    BorrowBoxSource(),
+    IndyreadsSource(),
     AmazonKindleSource(),
     LibbySource(),
 ]
@@ -96,9 +100,15 @@ async def find_all_options(
     query: BookQuery,
     client: httpx.AsyncClient,
     db: Database,
+    *,
+    source_ids: set[str] | None = None,
 ) -> list[SourceOption]:
     """Query every configured BookSource in parallel and combine their options."""
-    active = [s for s in _SOURCES if s.is_configured(db)]
+    active = [
+        s
+        for s in _SOURCES
+        if s.is_configured(db) and (source_ids is None or s.source_id in source_ids)
+    ]
     tasks = [s.find_options(query, client, db) for s in active]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
